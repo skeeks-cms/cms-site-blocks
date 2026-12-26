@@ -1,0 +1,49 @@
+<?php
+namespace skeeks\siteblocks\cache;
+
+use yii\caching\CacheInterface;
+
+final class BlockCache
+{
+    /** Меняется вместе с тем, что лежит в кеше. */
+    private const FORMAT = 1;
+
+    public function __construct(private readonly CacheInterface $cache, private readonly int $duration) {}
+
+    /** @return mixed false — нет */
+    public function get(array $key): mixed
+    {
+        return $this->cache->get([self::class, self::FORMAT, $key]);
+    }
+
+    /** @param list<string> $tags */
+    public function depend(array $tags): FixedTagDependency
+    {
+        $dependency = new FixedTagDependency(['tags' => array_values(array_unique($tags))]);
+        $dependency->evaluateDependency($this->cache);
+
+        return $dependency;
+    }
+
+    /** @param int|null $until метка времени, после которой данные уже другие */
+    public function set(array $key, mixed $value, FixedTagDependency $dependency, ?int $until = null, ?int $duration = null): void
+    {
+        $duration = min($duration ?? $this->duration, $until === null ? PHP_INT_MAX : $until - time());
+        if ($duration > 0) { // 0 в Yii — «без срока»
+            $this->cache->set([self::class, self::FORMAT, $key], $value, $duration, $dependency);
+        }
+    }
+
+    /** @param list<string> $tags */
+    public function remember(array $key, array $tags, callable $load): mixed
+    {
+        $value = $this->get($key);
+        if ($value === false) {
+            $dependency = $this->depend($tags);
+            $value = $load();
+            $this->set($key, $value, $dependency);
+        }
+
+        return $value;
+    }
+}

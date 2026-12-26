@@ -1,0 +1,12 @@
+<div class="posts">
+{% for item in items %}
+  <article class="post{% if forloop.first %} post--main{% endif %}">
+    {% if item.image %}<a href="{{ item.url }}"><img src="{{ item.image | thumb: 640, 360 }}" alt="{{ item.name }}" loading="lazy"></a>{% endif %}
+    <p class="post__meta"><time datetime="{{ item.date | date: '%Y-%m-%d' }}">{{ item.date | date: '%-d %B %Y' }}</time>{% if item.section %} · <a href="{{ item.section.url }}">{{ item.section.name }}</a>{% endif %}</p>
+    <h3><a href="{{ item.url }}">{{ item.name }}</a></h3>
+    {% if item.intro %}<p>{{ item.intro | strip_html | truncate: 190 }}</p>{% endif %}
+  </article>
+{% else %}
+  <p>Статей пока нет</p>
+{% endfor %}
+</div>

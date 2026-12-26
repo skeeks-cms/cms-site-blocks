@@ -1,0 +1,410 @@
+[
+    {
+        "name": "Обновили PHP 8.2: закрыли две критические уязвимости",
+        "url": "https://skeeks.com/obnovlenie-php-8-2-35-bezopasnost-703",
+        "date": 1792656009,
+        "intro": "Установили PHP 8.2.35 с исправлениями двух критических уязвимостей. Рассказываем, что изменилось для обновлённых сайтов и нужны ли действия их владельцам.",
+        "image": {
+            "id": 16132,
+            "src": "/uploads/all/f1/44/01/f1440154a49bd08740aa006c3a0797a2.png",
+            "alt": "Обновили PHP 8.2: закрыли две критические уязвимости",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "Администрирование",
+            "url": "https://skeeks.com/blog/administrirovanie"
+        }
+    },
+    {
+        "name": "Доработали размеры плитки и керамогранита: основа для развития каталога и СЕО",
+        "url": "https://skeeks.com/razmery-plitki-keramogranita-katalog-seo-664",
+        "date": 1790426844,
+        "intro": "В SkeekS доработали размеры керамической плитки и керамогранита. Объясняем пользу для выбора товаров, развития каталога и СЕО плиточных сайтов.",
+        "image": {
+            "id": 15217,
+            "src": "/uploads/all/13/6b/7f/136b7fcabcb51a2aceb53acd5a739ea6.webp",
+            "alt": "Доработали размеры плитки и керамогранита: основа для развития каталога и СЕО",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "Блог",
+            "url": "https://skeeks.com/blog"
+        }
+    },
+    {
+        "name": "Роспатент одобрил регистрацию товарного знака SkeekS",
+        "url": "https://skeeks.com/rospatent-odobril-registraciyu-tovarnogo-znaka-s-661",
+        "date": 1790082751,
+        "intro": "После предыдущих попыток SkeekS получил положительное решение по товарному знаку. Рассказываем, почему ждали защиты бренда для развития собственных продуктов.",
+        "image": {
+            "id": 15172,
+            "src": "/uploads/all/ed/fa/51/edfa51c7c08f599e8f4d6438dd76240e.webp",
+            "alt": "Роспатент одобрил регистрацию товарного знака SkeekS",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "Блог",
+            "url": "https://skeeks.com/blog"
+        }
+    },
+    {
+        "name": "Сайт на Тильде за один день: готовимся к запуску рекламы в Яндексе",
+        "url": "https://skeeks.com/sajt-na-tilde-za-odin-den-alfacade-660",
+        "date": 1790078901,
+        "intro": "Разработали сайт «Фабрика фасадов» на Тильде за один день. Рассказываем, как готовим сайт и рекламу в Яндекс Директе к запуску за один-два дня.",
+        "image": {
+            "id": 15171,
+            "src": "/uploads/all/05/67/ca/0567caef3e51f0ba3a6febfab17953b8.webp",
+            "alt": "Сайт на Тильде за один день: готовимся к запуску рекламы в Яндексе",
+            "width": 1250,
+            "height": 5307
+        },
+        "section": {
+            "name": "Блог",
+            "url": "https://skeeks.com/blog"
+        }
+    },
+    {
+        "name": "Нам предложили клиентов и защиту от перехвата заявок: SkeekS разбирается в законности таких сервисов",
+        "url": "https://skeeks.com/perehvat-zayavok-zakonnost-i-zashchita-dannyh-659",
+        "date": 1789559500,
+        "intro": "К нам обратились с предложением клиентов и защиты от перехвата контактов. Разбираем разговор, законы и способы проверки таких сервисов, чтобы уберечь клиентов и партнёров от необдуманных решений.",
+        "image": {
+            "id": 15131,
+            "src": "/uploads/all/7e/14/7e/7e147e3b44b6a9b371956ff0c85f09e9.webp",
+            "alt": "Нам предложили клиентов и защиту от перехвата заявок: SkeekS разбирается в законности таких сервисов",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "Блог",
+            "url": "https://skeeks.com/blog"
+        }
+    },
+    {
+        "name": "SkeekS-AI: от рабочего календаря до управления сайтом в одном окне",
+        "url": "https://skeeks.com/skeeks-ai-seo-specialist-productivity-calendar-658",
+        "date": 1789475095,
+        "intro": "Разбираем на примере календаря SEO-специалиста, как SkeekS-AI повышает производительность команды и становится будущим модулем для управления сайтом, CRM, поддержкой и задачами в одном окне.",
+        "image": {
+            "id": 15120,
+            "src": "/uploads/all/a3/dd/26/a3dd26865302fa4133073385130a28ec.webp",
+            "alt": "SkeekS-AI: от рабочего календаря до управления сайтом в одном окне",
+            "width": 1671,
+            "height": 941
+        },
+        "section": {
+            "name": "SkeekS CMS",
+            "url": "https://skeeks.com/blog/skeeks-cms"
+        }
+    },
+    {
+        "name": "Новые бесплатные инструменты SkeekS: проверка DNS, IP, домена и SSL",
+        "url": "https://skeeks.com/besplatnye-instrumenty-skeeks-dns-ip-ssl-657",
+        "date": 1789125810,
+        "intro": "Запустили бесплатные инструменты для проверки сайтов и доменов: Мой IP, WHOIS, DNS, NSLOOKUP, DIG, PTR, Ping, Traceroute и SSL. Рассказываем, чем они полезны и как начать диагностику.",
+        "image": {
+            "id": 15094,
+            "src": "/uploads/all/f2/00/d8/f200d8a8cd64c1bf8250ba57fe778289.png",
+            "alt": "Новые бесплатные инструменты SkeekS: проверка DNS, IP, домена и SSL",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "Блог",
+            "url": "https://skeeks.com/blog"
+        }
+    },
+    {
+        "name": "Три сайта для Яндекс Директ за один день: кейс Аспект",
+        "url": "https://skeeks.com/tri-sajta-dlya-yandex-direkt-za-odin-den-kejs-as-656",
+        "date": 1788771065,
+        "intro": "Сделали три самостоятельных сайта на поддоменах для контекстной рекламы: межевание, технический план и вынос точек. Один день на сайты, один день на настройку Яндекс Директ и аналитики.",
+        "image": {
+            "id": 15069,
+            "src": "/uploads/all/15/e3/37/15e3375e7b201a3a0324186b827890fb.webp",
+            "alt": "Три сайта для Яндекс Директ за один день: кейс Аспект",
+            "width": 1671,
+            "height": 941
+        },
+        "section": {
+            "name": "SkeekS CMS",
+            "url": "https://skeeks.com/blog/skeeks-cms"
+        }
+    },
+    {
+        "name": "Лето 2026 в SkeekS: доработки, новые сервисы и планы на осень",
+        "url": "https://skeeks.com/leto-2026-v-skeeks-dorabotki-servisy-plany-na-os-655",
+        "date": 1788768101,
+        "intro": "Собрали главные доработки SkeekS за лето 2026 года: интернет-магазины, отчеты, OAuth 2.1, MCP API, ИИ-интеграции, кейсы сайтов и планы на осень.",
+        "image": {
+            "id": 15063,
+            "src": "/uploads/all/5c/75/67/5c7567ea969a2db23308cbd1fc996ebc.jpg",
+            "alt": "Лето 2026 в SkeekS: доработки, новые сервисы и планы на осень",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "SkeekS CMS",
+            "url": "https://skeeks.com/blog/skeeks-cms"
+        }
+    },
+    {
+        "name": "Новые правила торговли с 1 сентября 2026 года: что изменить в интернет-магазине",
+        "url": "https://skeeks.com/novye-pravila-torgovli-2026-internet-magazin-654",
+        "date": 1788246185,
+        "intro": "С 1 сентября 2026 года действуют новые правила розничной торговли. Разбираем, что интернет-магазину проверить на сайте, в оферте, CRM, личном кабинете и процессах поддержки.",
+        "image": {
+            "id": 15016,
+            "src": "/uploads/all/59/b7/af/59b7affa16e6f3bebd400bced2209fe8.png",
+            "alt": "Новые правила торговли с 1 сентября 2026 года: что изменить в интернет-магазине",
+            "width": 1717,
+            "height": 916
+        },
+        "section": {
+            "name": "SkeekS CMS",
+            "url": "https://skeeks.com/blog/skeeks-cms"
+        }
+    },
+    {
+        "name": "Защищённый удалённый доступ сотрудников на собственном VPS",
+        "url": "https://skeeks.com/zashchishchennyy-udalennyy-dostup-sotrudnikov-na-646",
+        "date": 1785112451,
+        "intro": "Практический опыт SkeekS: как организовать персональный и управляемый доступ сотрудников к корпоративным системам через собственный защищённый шлюз.",
+        "image": {
+            "id": 14848,
+            "src": "/uploads/all/b2/ce/6a/b2ce6a3089c31bb255c71bbc2818ef02.jpg",
+            "alt": "Защищённый удалённый доступ сотрудников на собственном VPS",
+            "width": 1536,
+            "height": 1024
+        },
+        "section": {
+            "name": "Администрирование",
+            "url": "https://skeeks.com/blog/administrirovanie"
+        }
+    },
+    {
+        "name": "От карты к живому глобусу: как мы обновили географию проектов SkeekS",
+        "url": "https://skeeks.com/ot-karty-k-zhivomu-globusu-kak-my-obnovili-geogr-642",
+        "date": 1784800305,
+        "intro": "<p>Продолжаем обновлять сайт SkeekS: рассказываем, как вместо карты России создали интерактивный ночной глобус с городами, международными проектами, плавным вращением и неоновыми маркерами.</p>",
+        "image": {
+            "id": 14808,
+            "src": "/uploads/all/bd/7a/e9/bd7ae979b9c3c8270b54edd5f9b95f31.png",
+            "alt": "От карты к живому глобусу: как мы обновили географию проектов SkeekS",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "Процесс разработки",
+            "url": "https://skeeks.com/blog/development-process"
+        }
+    },
+    {
+        "name": "Как мы обновили сайт складских услуг «Унипром» в Клину",
+        "url": "https://skeeks.com/kak-my-obnovili-sajt-skladskih-uslug-uniprom-v-k-641",
+        "date": 1784739194,
+        "intro": "<p>Кейс редизайна небольшого сайта складских услуг: разобрали старую CMS, подготовили три дизайн-направления, собрали новую структуру, оформили страницы и опубликовали современный сайт на SkeekS CMS через REST API.</p>",
+        "image": {
+            "id": 14805,
+            "src": "/uploads/all/58/99/2a/58992a2e20eaf5b9657dd4407a3b056a.png",
+            "alt": "Как мы обновили сайт складских услуг «Унипром» в Клину",
+            "width": 1280,
+            "height": 3212
+        },
+        "section": {
+            "name": "Процесс разработки",
+            "url": "https://skeeks.com/blog/development-process"
+        }
+    },
+    {
+        "name": "Как мы обновили сайт ресторана «Хинкальная» в Клину",
+        "url": "https://skeeks.com/kak-my-obnovili-sajt-restorana-hinkalnaya-v-klin-640",
+        "date": 1784738666,
+        "intro": "<p>Кейс редизайна сайта ресторана грузинской кухни: обновили визуальную подачу, пересобрали страницы, заменили неудобную листалку меню на собственный просмотрщик и подготовили сайт к дальнейшему развитию на SkeekS CMS.</p>",
+        "image": {
+            "id": 14794,
+            "src": "/uploads/all/e0/15/44/e01544bc519b7ceb12350fe4c2b02571.png",
+            "alt": "Как мы обновили сайт ресторана «Хинкальная» в Клину",
+            "width": 1521,
+            "height": 3984
+        },
+        "section": {
+            "name": "Процесс разработки",
+            "url": "https://skeeks.com/blog/development-process"
+        }
+    },
+    {
+        "name": "Как мы разработали современный сайт управляющей компании «ГРАН-СТАНДАРТ»",
+        "url": "https://skeeks.com/kak-my-razrabotali-sajt-uk-gran-standart-639",
+        "date": 1784723378,
+        "intro": "<p>Кейс разработки сайта управляющей компании: от логотипа, заглушки и набора документов до трёх дизайн-концепций, единой структуры для двух ЖК и полноценного сайта на SkeekS CMS.</p>",
+        "image": {
+            "id": 14791,
+            "src": "/uploads/all/60/44/0a/60440a514d9523ef20bb0cf0371d0e2a.png",
+            "alt": "Как мы разработали современный сайт управляющей компании «ГРАН-СТАНДАРТ»",
+            "width": 1440,
+            "height": 1100
+        },
+        "section": {
+            "name": "Процесс разработки",
+            "url": "https://skeeks.com/blog/development-process"
+        }
+    },
+    {
+        "name": "SkeekS MCP: управление сайтом, CRM и магазином через ИИ",
+        "url": "https://skeeks.com/skeeks-mcp-upravlenie-sajtom-crm-magazinom-chere-636",
+        "date": 1783967154,
+        "intro": "Новый MCP API SkeekS позволяет ИИ-ассистентам безопасно создавать страницы и публикации, работать с CRM, задачами, финансами, товарами и складами.",
+        "image": {
+            "id": 14717,
+            "src": "/uploads/all/0f/0e/0f/0f0e0f0b08f8c4db13ff3b425a365c4f.png",
+            "alt": "SkeekS MCP: управление сайтом, CRM и магазином через ИИ",
+            "width": 1536,
+            "height": 1024
+        },
+        "section": {
+            "name": "ИИ",
+            "url": "https://skeeks.com/blog/ii"
+        }
+    },
+    {
+        "name": "В SkeekS появился OAuth 2.1-сервер для безопасных интеграций",
+        "url": "https://skeeks.com/skeeks-oauth2-server-bezopasnye-integracii-635",
+        "date": 1783967036,
+        "intro": "SkeekS CMS получил собственный OAuth 2.1-сервер: безопасная авторизация внешних приложений, PKCE, изолированные ресурсы, scopes и управление подключениями из профиля.",
+        "image": {
+            "id": 14716,
+            "src": "/uploads/all/4e/55/6e/4e556ed043ba9900d3a8190bb30a89c2.png",
+            "alt": "В SkeekS появился OAuth 2.1-сервер для безопасных интеграций",
+            "width": 1536,
+            "height": 1024
+        },
+        "section": {
+            "name": "SkeekS CMS",
+            "url": "https://skeeks.com/blog/skeeks-cms"
+        }
+    },
+    {
+        "name": "Отчет по задачам в SkeekS CMS: аналитика, фильтры и экспорт",
+        "url": "https://skeeks.com/otchet-po-zadacham-v-skeeks-cms-analitika-filtry-630",
+        "date": 1783688229,
+        "intro": "<p>В SkeekS CMS появился новый отчет по задачам. Он помогает быстро собрать данные по компании, клиенту или проекту, выбрать период, исполнителя и статус, посмотреть результат в удобном формате и выгрузить его для дальнейшей работы.</p><p>Отчет можно представить в виде графиков, списка или таблицы, а готовые данные скачать в CSV, XLSX или PDF.</p>",
+        "image": {
+            "id": 14685,
+            "src": "/uploads/all/94/a7/6b/94a76b78b71ad5b39a949a28d005b203.png",
+            "alt": "Отчет по задачам в SkeekS CMS: аналитика, фильтры и экспорт",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "SkeekS CMS",
+            "url": "https://skeeks.com/blog/skeeks-cms"
+        }
+    },
+    {
+        "name": "Обновление интеграции SkeekS Товары: больше контроля над данными из API",
+        "url": "https://skeeks.com/obnovlenie-integracii-skeeks-tovary-bolshe-kontr-618",
+        "date": 1782426000,
+        "intro": "<p>Мы доработали интеграцию с сервисом SkeekS Товары: теперь владельцы интернет-магазинов могут управлять обновлением информации по товарам, брендам и коллекциям, не отключая обновление цен и остатков.</p>\r\n",
+        "image": {
+            "id": 14573,
+            "src": "/uploads/all/13/62/8f/13628f45a5af8fc577b0fe8743701c5b.png",
+            "alt": "Обновление интеграции SkeekS Товары: больше контроля над данными из API",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "SkeekS CMS",
+            "url": "https://skeeks.com/blog/skeeks-cms"
+        }
+    },
+    {
+        "name": "Новые требования к авторизации на сайтах: что нужно знать владельцам интернет-магазинов",
+        "url": "https://skeeks.com/novye-trebovaniya-k-avtorizacii-na-sajtah-chto-n-617",
+        "date": 1781522691,
+        "intro": "",
+        "image": {
+            "id": 14484,
+            "src": "/uploads/all/59/0b/d5/590bd569ab5efb4028acdefce0917736.webp",
+            "alt": "Новые требования к авторизации на сайтах: что нужно знать владельцам интернет-магазинов",
+            "width": 1672,
+            "height": 941
+        },
+        "section": {
+            "name": "Блог",
+            "url": "https://skeeks.com/blog"
+        }
+    },
+    {
+        "name": "С 1 сентября 2026 года все домены .RU, .РФ и .SU нужно подтвердить через Госуслуги: что изменится для владельцев сайтов",
+        "url": "https://skeeks.com/s-1-sentyabrya-2026-goda-vse-domeny-ru-rf-i-su-n-616",
+        "date": 1779799669,
+        "intro": "",
+        "image": {
+            "id": 3403,
+            "src": "/uploads/all/a7/44/2c/a7442c08db02163c4a2deae55fe30f83.jpg",
+            "alt": "С 1 сентября 2026 года все домены .RU, .РФ и .SU нужно подтвердить через Госуслуги: что изменится для владельцев сайтов",
+            "width": 1536,
+            "height": 1024
+        },
+        "section": {
+            "name": "Блог",
+            "url": "https://skeeks.com/blog"
+        }
+    },
+    {
+        "name": "Новые посадочные страницы по популярным размерам керамогранита",
+        "url": "https://skeeks.com/novye-posadochnye-stranicy-po-populyarnym-razmer-615",
+        "date": 1779190278,
+        "intro": "",
+        "image": {
+            "id": 3397,
+            "src": "/uploads/all/65/d3/7c/65d37cff76d66e48d114ab1f6d08b181.png",
+            "alt": "Новые посадочные страницы по популярным размерам керамогранита",
+            "width": 1000,
+            "height": 666
+        },
+        "section": {
+            "name": "Блог",
+            "url": "https://skeeks.com/blog"
+        }
+    },
+    {
+        "name": "В SkeekS добавлен новый функционал: связывание товаров и публикаций",
+        "url": "https://skeeks.com/v-skeeks-dobavlen-novyj-funkcional-svyazyvanie-t-614",
+        "date": 1773921326,
+        "intro": "",
+        "image": {
+            "id": 3328,
+            "src": "/uploads/all/56/03/7c/56037cc5c8254a1ac03a6280e4381df6.png",
+            "alt": "В SkeekS добавлен новый функционал: связывание товаров и публикаций",
+            "width": 1536,
+            "height": 1024
+        },
+        "section": {
+            "name": "Блог",
+            "url": "https://skeeks.com/blog"
+        }
+    },
+    {
+        "name": "Словарь терминов поисковой оптимизации на русском",
+        "url": "https://skeeks.com/slovar-terminov-poiskovoj-optimizacii-na-russkom-613",
+        "date": 1772316533,
+        "intro": "",
+        "image": {
+            "id": 3312,
+            "src": "/uploads/all/b4/72/4a/b4724a56476240132a7dd9afbc7e7719.png",
+            "alt": "Словарь терминов поисковой оптимизации на русском",
+            "width": 1024,
+            "height": 1024
+        },
+        "section": {
+            "name": "Инструкции",
+            "url": "https://skeeks.com/blog/instruktsii"
+        }
+    }
+]

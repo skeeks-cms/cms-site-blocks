@@ -1,0 +1,17 @@
+<nav class="menu"><ul>
+{% for item in items %}
+  <li class="menu__item{% if item.open %} is-open{% endif %}">
+    <a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.name }}</a>
+    {% if item.items.size > 0 %}<ul>
+    {% for child in item.items %}
+      <li class="menu__item{% if child.open %} is-open{% endif %}">
+        <a href="{{ child.url }}"{% if child.active %} aria-current="page"{% endif %}>{{ child.name }}</a>
+        {% if child.open and child.items.size > 0 %}<ul>
+        {% for leaf in child.items %}{% render "menu-item", item: leaf %}{% endfor %}
+        </ul>{% endif %}
+      </li>
+    {% endfor %}
+    </ul>{% endif %}
+  </li>
+{% endfor %}
+</ul></nav>

@@ -1,0 +1,664 @@
+[
+    {
+        "name": "О компании",
+        "url": "https://skeeks.com/about",
+        "active": false,
+        "open": false,
+        "items": []
+    },
+    {
+        "name": "Услуги",
+        "url": "https://skeeks.com/services",
+        "active": false,
+        "open": false,
+        "items": []
+    },
+    {
+        "name": "Продукты",
+        "url": "https://skeeks.com/products",
+        "active": false,
+        "open": false,
+        "items": []
+    },
+    {
+        "name": "Продукты",
+        "url": "https://skeeks.com/products",
+        "active": false,
+        "open": true,
+        "items": [
+            {
+                "name": "SkeekS CMS",
+                "url": "https://skeeks.com/products/skeeks-cms",
+                "active": false,
+                "open": false,
+                "items": [
+                    {
+                        "name": "SkeekS CMS — современная система управления контентом сайта",
+                        "url": "https://skeeks.com/products/skeeks-cms/yii-frejmvork-yadro-skeeks-cms",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Управление контентом сайта",
+                        "url": "https://skeeks.com/products/skeeks-cms/upravlenie-kontentom-sajta",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Управление пользователями и их доступом",
+                        "url": "https://skeeks.com/products/skeeks-cms/upravlenie-polzovatelyami-i-ih-dostupom",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    }
+                ]
+            },
+            {
+                "name": "SkeekS CRM",
+                "url": "https://skeeks.com/products/skeeks-crm",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "SkeekS OMS",
+                "url": "https://skeeks.com/products/skeeks-oms",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "SkeekS WMS",
+                "url": "https://skeeks.com/products/skeeks-wms",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "SkeekS GPD",
+                "url": "https://skeeks.com/products/skeeks-gpd",
+                "active": false,
+                "open": true,
+                "items": [
+                    {
+                        "name": "SkeekS GPD — глобальная товарная база данных!",
+                        "url": "https://skeeks.com/products/skeeks-gpd/skeeks-gpd-globalnaya-baza-tovarov",
+                        "active": true,
+                        "open": true,
+                        "items": []
+                    },
+                    {
+                        "name": "Суть нашего сервиса",
+                        "url": "https://skeeks.com/products/skeeks-gpd/dlya-kogo-ehtot-servis",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Если вы продаете товары, зачем вам этот сервис?",
+                        "url": "https://skeeks.com/products/skeeks-gpd/esli-vy-prodaete-tovary-zachem-vam-ehtot-servis",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Если вы поставщик, зачем вам этот сервис?",
+                        "url": "https://skeeks.com/products/skeeks-gpd/esli-vy-postavshchik-zachem-vam-ehtot-servis",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Подробнее про работу нашего севриса",
+                        "url": "https://skeeks.com/products/skeeks-gpd/podrobnee-pro-rabotu-nashego-sevrisa",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Классно, конечно, но что если у меня нет сайта?",
+                        "url": "https://skeeks.com/products/skeeks-gpd/klassno-konechno-no-chto-esli-u-menya-net-sajta",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Стоит это наверное... как самолет?",
+                        "url": "https://skeeks.com/products/skeeks-gpd/skolko-ehto-stoit",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    }
+                ]
+            },
+            {
+                "name": "SkeekS Shop",
+                "url": "https://skeeks.com/products/skeeks-shop",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "SkeekS App",
+                "url": "https://skeeks.com/products/skeeks-app",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "SkeekS Cloud App",
+                "url": "https://skeeks.com/products/skeeks-cloud-app",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "SkeekS VPS",
+                "url": "https://skeeks.com/products/skeeks-vps",
+                "active": false,
+                "open": false,
+                "items": []
+            }
+        ]
+    },
+    {
+        "name": "Клиенты",
+        "url": "https://skeeks.com/clients",
+        "active": false,
+        "open": false,
+        "items": []
+    },
+    {
+        "name": "Портфолио",
+        "url": "https://skeeks.com/works",
+        "active": false,
+        "open": false,
+        "items": [
+            {
+                "name": "Сайты и сервисы",
+                "url": "https://skeeks.com/works/sajty",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Продвижение",
+                "url": "https://skeeks.com/works/prodvizhenie",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Восстановление сайтов",
+                "url": "https://skeeks.com/works/vosstanovlenie",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сферы бизнеса",
+                "url": "https://skeeks.com/works/sfery",
+                "active": false,
+                "open": false,
+                "items": [
+                    {
+                        "name": "Плитка и керамогранит",
+                        "url": "https://skeeks.com/works/sfery/plitka",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Декоративные покрытия",
+                        "url": "https://skeeks.com/works/sfery/dekorativnye-pokrytiya",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Стройматериалы и отделка",
+                        "url": "https://skeeks.com/works/sfery/otdelochnye-materialy",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Строительство и ремонт",
+                        "url": "https://skeeks.com/works/sfery/stroitelstvo",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Жилые комплексы",
+                        "url": "https://skeeks.com/works/sfery/zhilye-kompleksy",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Агентства недвижимости",
+                        "url": "https://skeeks.com/works/sfery/agentstva-nedvizhimosti",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Хостинг и серверы",
+                        "url": "https://skeeks.com/works/sfery/hosting-i-servery",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Мебель",
+                        "url": "https://skeeks.com/works/sfery/mebel",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Домашний текстиль",
+                        "url": "https://skeeks.com/works/sfery/tekstil",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Рестораны и кафе",
+                        "url": "https://skeeks.com/works/sfery/restorany",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Отдых и гостиницы",
+                        "url": "https://skeeks.com/works/sfery/otdyh",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Производство",
+                        "url": "https://skeeks.com/works/sfery/proizvodstvo",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Отопление и инженерное оборудование",
+                        "url": "https://skeeks.com/works/sfery/otoplenie",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Авто и шины",
+                        "url": "https://skeeks.com/works/sfery/avto",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Склады и логистика",
+                        "url": "https://skeeks.com/works/sfery/sklady-i-logistika",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Обучение и спорт",
+                        "url": "https://skeeks.com/works/sfery/obuchenie-i-sport",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Детские товары и игрушки",
+                        "url": "https://skeeks.com/works/sfery/igrushki",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Типографии и печать",
+                        "url": "https://skeeks.com/works/sfery/tipografii",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Музыкальные инструменты",
+                        "url": "https://skeeks.com/works/sfery/muzykalnye-instrumenty",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Подарки и праздники",
+                        "url": "https://skeeks.com/works/sfery/podarki-i-prazdniki",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Юридические услуги",
+                        "url": "https://skeeks.com/works/sfery/yuridicheskie-uslugi",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Медицина и косметология",
+                        "url": "https://skeeks.com/works/sfery/medicina-i-kosmetologiya",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "name": "Контакты",
+        "url": "https://skeeks.com/contacts",
+        "active": false,
+        "open": false,
+        "items": []
+    },
+    {
+        "name": "Блог",
+        "url": "https://skeeks.com/blog",
+        "active": false,
+        "open": false,
+        "items": [
+            {
+                "name": "Инструкции",
+                "url": "https://skeeks.com/blog/instruktsii",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Процесс разработки",
+                "url": "https://skeeks.com/blog/development-process",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Администрирование",
+                "url": "https://skeeks.com/blog/administrirovanie",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Разработчикам",
+                "url": "https://skeeks.com/blog/programming",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "SkeekS CMS",
+                "url": "https://skeeks.com/blog/skeeks-cms",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "ИИ",
+                "url": "https://skeeks.com/blog/ii",
+                "active": false,
+                "open": false,
+                "items": []
+            }
+        ]
+    },
+    {
+        "name": "Инструменты",
+        "url": "https://skeeks.com/tools",
+        "active": false,
+        "open": false,
+        "items": [
+            {
+                "name": "DNS и сеть",
+                "url": "https://skeeks.com/tools/network",
+                "active": false,
+                "open": false,
+                "items": [
+                    {
+                        "name": "WHOIS домена",
+                        "url": "https://skeeks.com/tools/network/whois",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Мой IP",
+                        "url": "https://skeeks.com/tools/network/my-ip",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "NSLOOKUP",
+                        "url": "https://skeeks.com/tools/network/nslookup",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "DNS-записи",
+                        "url": "https://skeeks.com/tools/network/dns",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "DIG",
+                        "url": "https://skeeks.com/tools/network/dig",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "PTR",
+                        "url": "https://skeeks.com/tools/network/ptr",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Ping",
+                        "url": "https://skeeks.com/tools/network/ping",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "Traceroute",
+                        "url": "https://skeeks.com/tools/network/traceroute",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    },
+                    {
+                        "name": "SSL-сертификат",
+                        "url": "https://skeeks.com/tools/network/ssl",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    }
+                ]
+            },
+            {
+                "name": "DNS — прежний адрес",
+                "url": "https://skeeks.com/tools/dns",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт и закон",
+                "url": "https://skeeks.com/tools/law",
+                "active": false,
+                "open": false,
+                "items": [
+                    {
+                        "name": "Проверка сайта на 152-ФЗ",
+                        "url": "https://skeeks.com/tools/law/fz-152",
+                        "active": false,
+                        "open": false,
+                        "items": []
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "name": "Удаление аккаунта SkeekS",
+        "url": "https://skeeks.com/account-deletion",
+        "active": false,
+        "open": false,
+        "items": []
+    },
+    {
+        "name": "Политика конфиденциальности приложения SkeekS",
+        "url": "https://skeeks.com/mobile-privacy",
+        "active": false,
+        "open": false,
+        "items": []
+    },
+    {
+        "name": "Решения",
+        "url": "https://skeeks.com/solutions",
+        "active": false,
+        "open": false,
+        "items": [
+            {
+                "name": "Сайт магазина плитки и керамогранита",
+                "url": "https://skeeks.com/solutions/plitka",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт студии декоративных покрытий",
+                "url": "https://skeeks.com/solutions/dekorativnye-pokrytiya",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт магазина стройматериалов и отделки",
+                "url": "https://skeeks.com/solutions/otdelochnye-materialy",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт строительной компании",
+                "url": "https://skeeks.com/solutions/stroitelstvo",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт жилого комплекса",
+                "url": "https://skeeks.com/solutions/zhilye-kompleksy",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт агентства недвижимости",
+                "url": "https://skeeks.com/solutions/agentstva-nedvizhimosti",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт мебельного магазина",
+                "url": "https://skeeks.com/solutions/mebel",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт магазина домашнего текстиля",
+                "url": "https://skeeks.com/solutions/tekstil",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт ресторана и кафе",
+                "url": "https://skeeks.com/solutions/restorany",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт гостевого дома и базы отдыха",
+                "url": "https://skeeks.com/solutions/otdyh",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт производственной компании",
+                "url": "https://skeeks.com/solutions/proizvodstvo",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт склада и логистической компании",
+                "url": "https://skeeks.com/solutions/sklady-i-logistika",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт школы и спортивного клуба",
+                "url": "https://skeeks.com/solutions/obuchenie-i-sport",
+                "active": false,
+                "open": false,
+                "items": []
+            },
+            {
+                "name": "Сайт типографии",
+                "url": "https://skeeks.com/solutions/tipografii",
+                "active": false,
+                "open": false,
+                "items": []
+            }
+        ]
+    },
+    {
+        "name": "Партнёрство",
+        "url": "https://skeeks.com/partners",
+        "active": false,
+        "open": false,
+        "items": [
+            {
+                "name": "Запуск медицинских центров",
+                "url": "https://skeeks.com/partners/medicinskie-centry",
+                "active": false,
+                "open": false,
+                "items": []
+            }
+        ]
+    },
+    {
+        "name": "Готовые проекты",
+        "url": "https://skeeks.com/gotovye-proekty",
+        "active": false,
+        "open": false,
+        "items": []
+    }
+]

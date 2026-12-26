@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Весь набор одной командой:
+#   bash tests/run.sh            движок, разбор HTML, поломки, стенд, замеры (от полутора до трёх минут)
+#   bash tests/run.sh offline    без стенда: база и сайт не нужны, 15 секунд
+cd "$(dirname "$0")/.." || exit 1
+export MSYS_NO_PATHCONV=1
+P="$(pwd -W 2>/dev/null || pwd)"
+[ -f tests/vendor/autoload.php ] || { echo "Нет движка: docker run --rm -v \"$P:/w\" -w /w/tests composer:2 composer install"; exit 1; }
+LOG=tests/var; mkdir -p $LOG; CODE=0
+docker run --rm --name "sxblk-offline-$$" --network none -m 2g --cpus 8 -v "$P:/w:ro" skeeks-com-local-php sh -c '
+    mkdir /tmp/w; cd /w; cp -r src tests /tmp/w; cd /tmp/w; code=0
+    for s in safety checker limits cases html; do SX_SUITE=$s timeout 60 php -d memory_limit=128M tests/engine/run.php > /tmp/$s 2>&1 & eval p_$s=$!; done
+    timeout 110 php tests/engine/mutate.php > /tmp/mutate 2>&1 & p_mutate=$!
+    for s in safety checker limits cases html mutate; do eval wait \$p_$s || code=1; echo "=== $s"; cat /tmp/$s; done; exit $code' > $LOG/offline.log 2>&1 &
+OFF=$!
+if [ "$1" != offline ]; then
+    bash tests/stand/up.sh > $LOG/up.log 2>&1 && docker exec sxblk-php sh /app/new/vendor/skeeks/cms-site-blocks/tests/stand/all.sh > $LOG/stand.log 2>&1 || { CODE=1; tail -5 $LOG/up.log; }
+    [ $CODE = 0 ] && echo "OK    стенд" || echo "СБОЙ  стенд"
+    grep -hE '^(===|FAIL|ПРОПУЩЕНО|НЕТ МЕСТА|пройдено|поломок|  \||страниц)' $LOG/stand.log
+fi
+wait $OFF && echo "OK    движок" || { echo "СБОЙ  движок"; CODE=1; }
+grep -hE '^(===|FAIL|ПРОПУЩЕНО|НЕТ МЕСТА|пройдено|поломок)' $LOG/offline.log
+[ $CODE = 0 ] && echo "ИТОГ: прошло всё" || echo "ИТОГ: есть сбои, подробности в $LOG/*.log"
+exit $CODE

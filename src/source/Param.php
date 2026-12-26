@@ -1,0 +1,89 @@
+<?php
+namespace skeeks\siteblocks\source;
+
+use skeeks\siteblocks\BlockError;
+
+/** Параметр блока: что в нём пишут и как это прочитать. */
+final class Param
+{
+    private function __construct(
+        public readonly string $kind,
+        public readonly string $title,
+        public readonly array $values = [],
+        public readonly mixed $default = null,
+        public readonly bool $required = false,
+        public readonly int $max = 0,
+    ) {}
+
+    /** Символьный код, путь раздела или номер. */
+    public static function code(string $title): self { return new self('code', $title); }
+
+    public static function int(string $title, int $default, int $max): self { return new self('int', $title, [], $default, false, $max); }
+
+    /** Номера через запятую. */
+    public static function ids(string $title, int $max): self { return new self('ids', $title, [], null, false, $max); }
+
+    /** @param list<string> $values */
+    public static function enum(string $title, array $values, ?string $default = null): self { return new self('enum', $title, $values, $default); }
+
+    public static function bool(string $title, bool $default): self { return new self('bool', $title, ['yes', 'no'], $default); }
+
+    /** Несколько значений через «|». Имя такого параметра в описании источника кончается на «*»: filter-*. */
+    public static function values(string $title): self { return new self('values', $title); }
+
+    public function required(): self { return new self($this->kind, $this->title, $this->values, $this->default, true, $this->max); }
+
+    public function parse(string $name, string $text): mixed
+    {
+        $text = trim($text);
+        if (strlen($text) > 1000) {
+            throw new BlockError('param.value', "Параметр $name слишком длинный");
+        }
+        switch ($this->kind) {
+            case 'code':
+                if (!preg_match('~^[\w-]+(/[\w-]+)*$~uD', $text)) {
+                    throw new BlockError('param.value', "Параметр $name: ожидается символьный код или номер");
+                }
+
+                return $text;
+
+            case 'int':
+                if (!preg_match('~^[1-9]\d{0,8}$~D', $text)) {
+                    throw new BlockError('param.value', "Параметр $name: ожидается число от 1");
+                }
+                if ((int) $text > $this->max) {
+                    throw new BlockError('limit.items', "Параметр $name: не больше {$this->max}");
+                }
+
+                return (int) $text;
+
+            case 'ids':
+                if (!preg_match('~^\d{1,10}(\s*,\s*\d{1,10})*$~D', $text)) {
+                    throw new BlockError('param.value', "Параметр $name: номера через запятую, например 101,205");
+                }
+                $ids = array_values(array_unique(array_map('intval', explode(',', $text))));
+                if (count($ids) > $this->max) {
+                    throw new BlockError('limit.items', "Параметр $name: не больше {$this->max} номеров");
+                }
+
+                return $ids;
+
+            case 'bool':
+                return match (strtolower($text)) {
+                    'yes', '1', 'true' => true,
+                    'no', '0', 'false' => false,
+                    default => throw new BlockError('param.value', "Параметр $name: yes или no"),
+                };
+
+            case 'enum':
+                return in_array($text, $this->values, true) ? $text
+                    : throw new BlockError('param.value', "Параметр $name: есть ".implode(', ', $this->values));
+        }
+        $values = array_values(array_filter(array_map('trim', explode('|', $text)), fn ($value) => $value !== ''));
+        if (!$values || count($values) > 50 || !mb_check_encoding($text, 'UTF-8')) {
+            throw new BlockError('param.value', "Параметр $name: значение или несколько через «|», не больше 50");
+        }
+
+        return $values;
+    }
+}

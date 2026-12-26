@@ -1,0 +1,125 @@
+<?php
+/**
+ * Намеренные поломки: по одной убираем защиты в копии кода и ждём, что набор упадёт на названном испытании.
+ * Поломка, которую набор не заметил, — провал.
+ */
+$root = dirname(__DIR__, 2);
+$T = 'template/';
+$L = 'template/liquid/';
+$mutations = [
+    // имя => [файл, было, стало, набор, испытание, которое обязано упасть]
+    'экранирование снято' => [$L.'OutputNode.php', "htmlspecialchars(\$text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')", '$text', 'safety', 'escape.plain'],
+    'кавычки не экранируются' => [$L.'OutputNode.php', 'ENT_QUOTES |', 'ENT_NOQUOTES |', 'safety', 'escape.attribute'],
+    'обход без parseTreeVisitorChildren' => [$L.'SafetyPass.php', '$node instanceof HasParseTreeVisitorChildren ? $node->parseTreeVisitorChildren() : []', '[]', 'safety', 'escape.tablerow'],
+    'сверка и замена узлов отключены' => [$L.'SafetyPass.php', "        \$this->rewrite(\$node);\n        \$this->seen = new \\SplObjectStorage;\n        \$this->sweep(\$node);\n", '', 'safety', 'escape.unless'],
+    'узел вывода не заменяется в unless' => [$L.'SafetyPass.php', '$child = new OutputNode($child, $this->places[$child]);', 'isset($GLOBALS["x"]) and $child = null;', 'safety', 'escape.unless'],
+    'незнакомые теги движка разрешены' => [$L.'SiteExtension.php', 'return [...self::TAGS, ...$this->elements];', 'return [...(new \Keepsuit\Liquid\Extensions\StandardExtension)->getTags(), ...self::TAGS, ...$this->elements];', 'safety', 'lists.tags'],
+    'стандартные функции разрешены' => [$L.'SiteExtension.php', 'return [SiteFilters::class];', 'return [\Keepsuit\Liquid\Filters\StandardFilters::class, SiteFilters::class];', 'safety', 'lists.filters'],
+    'raw принимает любую строку' => [$L.'SiteFilters.php', "throw new TemplateError('filter.raw', 'raw работает только с полями, которые источник отметил как HTML');", 'return (new HtmlValue((string) $value))->ready();', 'safety', 'raw.string'],
+    'raw разрешён в атрибуте' => [$L.'SafetyPass.php', "\$place !== 'text' && in_array('raw'", "false && in_array('raw'", 'safety', 'raw.attribute'],
+    'готовый HTML через присваивание в атрибут' => [$L.'OutputNode.php', "\$this->place !== 'text'", 'false', 'safety', 'raw.attribute'],
+    'опасный адрес из данных' => [$L.'OutputNode.php', "\$this->place === 'url' &&", 'false &&', 'safety', 'url.js'],
+    'разрешена любая схема, кроме javascript' => [$L.'OutputNode.php', "in_array(strtolower(substr(\$plain, 0, \$stop)), HtmlState::SCHEMES, true)", "strtolower(substr(\$plain, 0, \$stop)) !== 'javascript'", 'safety', 'url.data'],
+    'адрес из кусков' => [$L.'HtmlState.php', "\$this->url === 'open' && \$this->prefix === ''", 'true', 'safety', 'url.template.glued'],
+    'адрес в тексте шаблона' => [$L.'HtmlState.php', "in_array(\$scheme, self::SCHEMES, true)) {\n            return new self(\$this->mode", "true) {\n            return new self(\$this->mode", 'safety', 'url.template.static'],
+    'числовая сущность без точки с запятой' => [$L.'HtmlState.php', "'&#\$1;'], \$prefix", "'\$0'], \$prefix", 'safety', 'url.template.static-entity-open'],
+    'недописанная сущность' => [$L.'HtmlState.php', "'~&[#a-z0-9]*\$~i'", "'~(?!)~'", 'safety', 'url.template.static-entity-cut'],
+    'сущность через ветвление' => [$L.'HtmlState.php', "!str_contains(\$this->prefix.\$other->prefix, '&')", 'true', 'safety', 'url.template.branch-entity'],
+    'вывод в style' => [$L.'HtmlState.php', "\$this->attribute === 'style'", 'false', 'safety', 'place.style-attribute'],
+    'вывод без кавычек' => [$L.'HtmlState.php', "\$this->mode === 'dq' || \$this->mode === 'sq'", "in_array(\$this->mode, ['dq', 'sq', 'uq', 'value'], true)", 'safety', 'place.unquoted'],
+    'script и style в шаблоне' => [$L.'HtmlState.php', "'script', 'style', 'iframe'", "'iframe'", 'safety', 'place.script'],
+    'обработчики on…' => [$L.'HtmlState.php', "str_starts_with(\$attribute, 'on')", 'false', 'safety', 'place.handler'],
+    'вывод в параметрах sx-block' => [$L.'HtmlState.php', "str_starts_with(\$this->tag, 'sx-')", 'false', 'safety', 'place.block'],
+    'ветви обрывают HTML' => [$L.'SafetyPass.php', '($result->join($state) ?? throw $this->branches($node))', '($result->join($state) ?? $result)', 'safety', 'place.quote-branch'],
+    'комментарий с выводом' => [$L.'HtmlState.php', "if (!preg_match('~\\G!--(?!-?>)((?!--!?>).)*-->~s', \$text, \$m, 0, \$i)) {", "if (!preg_match('~\\G!--((?!-->).)*(-->)?~s', \$text, \$m, 0, \$i)) {", 'safety', 'place.comment-trick'],
+    'элемент внутри тега' => [$L.'SafetyPass.php', 'if (!$state->isText()) {', 'if (false) {', 'safety', 'place.button-in-tag'],
+    'чужая запись в кнопке' => [$L.'Scope.php', "(\$this->records[\$ref][0] ?? null) !== \$kind", 'false', 'safety', 'element.foreign'],
+    'класс кнопки не проверяется' => [$L.'element/ElementTag.php', "(\$name === 'class' && ", '(false && ', 'safety', 'element.class'],
+    'лишние поля источника видны' => [$L.'ValuePreparer.php', '$result = [];
+                foreach ($type->fields()', '$result = array_filter($value, "is_scalar");
+                foreach ($type->fields()', 'safety', 'data.hidden'],
+    'объекты в данных' => [$L.'ValuePreparer.php', 'is_object($value) || is_resource($value)', 'false', 'safety', 'data.object'],
+    'связи без предела в данных' => [$L.'ValuePreparer.php', '$links > $this->maxLinks', 'false', 'checker', 'field.links'],
+    'связи без предела в проверке' => [$L.'FieldChecker.php', '$links > $this->limits->links', 'false', 'checker', 'field.links'],
+    'фрагмент сам в себе' => [$L.'FragmentStore.php', 'isset($this->read[$templateName])', 'false', 'safety', 'fragment.loop'],
+    'управляющие символы' => [$L.'LiquidEngine.php', "|| preg_match('~[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]~', \$template->source)", '', 'safety', 'source.encoding'],
+    'неизвестное поле' => [$L.'FieldChecker.php', '$this->issue(\'field.unknown\', $fields ?', 'false && $this->issue(\'field.unknown\', $fields ?', 'checker', 'field.branches'],
+    'проверяется только первая ветвь' => [$L.'FieldChecker.php', '$ends[] = $this->body($condition->body, $env);', 'if (count($ends) < 2) { $ends[] = $this->body($condition->body, $env); }', 'checker', 'field.assign-branches'],
+    'параметры фрагмента' => [$L.'FieldChecker.php', '!$type->optional &&', 'false &&', 'checker', 'fragment.params'],
+    'шаги не считаются' => [$T.'Budget.php', '$this->steps > $this->limits->steps', 'false', 'limits', 'limit.loops'],
+    'вес тела не считается' => [$L.'SafetyPass.php', '$steps += self::weight($child);', '', 'limits', 'limit.work'],
+    'текст тела не считается' => [$L.'SafetyPass.php', '$bytes += strlen($child->value);', '', 'limits', 'limit.text'],
+    'вывод не считается' => [$L.'OutputNode.php', '$scope->budget->bytes(strlen($text));', '', 'limits', 'limit.output'],
+    'готовый HTML не считается' => [$L.'OutputNode.php', '$scope->budget->bytes(strlen($value->html()));', '', 'limits', 'limit.output.raw'],
+    'элемент не считается' => [$L.'element/ElementTag.php', '$scope->budget->bytes(strlen($html));', '', 'limits', 'limit.output.element'],
+    'размер строки не проверяется заранее' => [$L.'SiteFilters.php', "        if (\$bytes > \$limit) {\n            throw new LimitError('limit.string', \"Функция создала", "        if (false) {\n            throw new LimitError('limit.string', \"Функция создала", 'limits', 'limit.replace'],
+    'цена функций не списывается' => [$L.'SiteFilters.php', '$budget->steps(1 + intdiv($bytes, 1024));', '', 'limits', 'limit.work'],
+    'время не проверяется' => [$T.'Budget.php', 'microtime(true) > $this->deadline', 'false', 'limits', 'limit.time'],
+    'размер шаблона' => [$L.'LiquidEngine.php', 'strlen($template->source) > $limits->templateBytes', 'false', 'limits', 'limit.template'],
+    'вложенность тегов' => [$L.'SafetyPass.php', '$this->depth >= $this->maxDepth', 'false', 'limits', 'limit.depth'],
+    'расход страницы не общий' => [$T.'Budget.php', '$this->page?->steps($count);', '', 'limits', 'limit.page.total'],
+    'готовый список в атрибуте' => [$L.'FieldChecker.php', '$node->place !== \'text\'', 'false', 'safety', 'markup.attribute'],
+    'блок внутри атрибута' => [$L.'HtmlState.php', 'stripos(substr($text, $i, $size), \'<sx-\') !== false', 'false', 'safety', 'block.attribute'],
+    // разбор HTML
+    'блок в комментарии' => ['html/HtmlLexer.php', "\$next === '!' || \$next === '?' || (\$next === '/' && !ctype_alpha(\$html[\$i + 2]))", 'false', 'html', 'split.not.comment'],
+    'блок в script' => ['html/HtmlLexer.php', "isset(self::RAW[\$token['name']])", 'false', 'html', 'split.not.script'],
+    'блок в атрибуте' => ['html/HtmlLexer.php', "\$quote === '\"' || \$quote === \"'\"", 'false', 'html', 'split.not.attribute'],
+    'признак автора остаётся' => ['html/AuthorHtml.php', "                if (isset(self::RESERVED[\$attribute['name']])) {\n                    \$cuts[] = [\$attribute['start'], \$attribute['end']];\n                }\n            }\n        }\n\n        return", "            }\n        }\n\n        return", 'html', 'reserved.author'],
+    'признак рядом с блоком остаётся' => ['html/AuthorHtml.php', "\$parts[] = self::cut(\$html, \$at, \$token['start'], \$cuts);", "\$parts[] = substr(\$html, \$at, \$token['start'] - \$at);", 'html', 'reserved.author'],
+    'соседние атрибуты слипаются' => ['html/AuthorHtml.php', "? ' ' : ''", "? '' : ''", 'html', 'reserved.author'],
+    'обёртка в таблице' => ['html/Markup.php', '!array_diff_key(array_flip($names), self::NO_WRAP)', 'false', 'html', 'mark.item'],
+    'значение признака не экранируется' => ['html/Markup.php', "htmlspecialchars(\$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')", '$value', 'html', 'mark.item'],
+    'чистка выключена' => ['html/HtmlCleaner.php', "        if (strpbrk(\$html, '<&') === false) {", "        return \$html;\n        if (strpbrk(\$html, '<&') === false) {", 'html', 'clean.closed'],
+    'обработчики в поле' => ['html/HtmlCleaner.php', "return '';\n        }\n        if (isset(AuthorHtml", "return ' '.\$name.'=\"'.htmlspecialchars(\$value).'\"';\n        }\n        if (isset(AuthorHtml", 'html', 'clean.dangerous'],
+    'адреса в поле не проверяются' => ['html/HtmlCleaner.php', "in_array(\$name, self::URLS, true) && !self::isAllowedUrl(\$tag, \$value)", 'false', 'html', 'clean.dangerous'],
+    'скрипт в поле' => ['html/HtmlCleaner.php', "in_array(\$tag, self::DROP, true)", 'false', 'html', 'clean.dangerous'],
+    'iframe с любым адресом' => ['html/HtmlCleaner.php', "        if (\$tag === 'iframe') {\n            return (bool)", "        if (false) {\n            return (bool)", 'html', 'clean.dangerous'],
+    'признак в поле записи' => ['html/HtmlCleaner.php', 'isset(AuthorHtml::RESERVED[$name])', 'false', 'html', 'clean.block'],
+    'параметры блока из значений' => ['html/TemplateBlocks.php', "preg_match('~\\{[%{]~', \$text)", 'false', 'html', 'template.dynamic'],
+    'кавычки в тегах шаблона' => ['html/TemplateBlocks.php', "str_repeat(\$m[0][1] === '%' ? ' ' : '_', strlen(\$m[0]))", '$m[0]', 'html', 'template.blocks'],
+    'ошибка выходит наружу' => [$L.'LiquidEngine.php', "        } catch (\\Throwable \$e) {\n            \$error = \$this->issue", "        } catch (\\Keepsuit\\Liquid\\Exceptions\\SyntaxException \$e) {\n            \$error = \$this->issue", 'limits', 'page.survives'],
+];
+
+$queue = [];
+$bad = 0;
+foreach ($mutations as $name => [$file, $from, $to, $suite, $test]) {
+    $code = file_get_contents("$root/src/$file");
+    if (substr_count($code, $from) !== 1) {
+        echo "НЕТ МЕСТА  $name: в $file искомое встречается ".substr_count($code, $from)." раз\n";
+        $bad++;
+        continue;
+    }
+    $dir = sys_get_temp_dir().'/sx-mutate/'.count($queue);
+    exec('rm -rf '.escapeshellarg($dir).' && mkdir -p '.escapeshellarg($dir).' && cp -r '.escapeshellarg("$root/src").' '.escapeshellarg($dir));
+    file_put_contents("$dir/src/$file", str_replace($from, $to, $code));
+    $queue[] = [$name, "$dir/src", $suite, $test];
+}
+$running = [];
+$parallel = (int) (getenv('SX_JOBS') ?: 6);
+while ($queue || $running) {
+    while ($queue && count($running) < $parallel) {
+        [$name, $src, $suite, $test] = array_shift($queue);
+        // Сначала только названное испытание: оно и должно упасть.
+        $process = proc_open(['timeout', '-s', 'KILL', '25', PHP_BINARY, '-d', 'memory_limit=128M', __DIR__.'/run.php'], [1 => ['file', "$src.log", 'w'], 2 => ['file', "$src.log", 'a']], $pipes, null,
+            ['SX_SRC' => $src, 'SX_SUITE' => $suite, 'SX_ONLY' => $test, 'PATH' => getenv('PATH')]);
+        $running[] = [$name, $src, $test, $process];
+    }
+    foreach ($running as $i => [$name, $src, $test, $process]) {
+        $status = proc_get_status($process);
+        if ($status['running']) {
+            continue;
+        }
+        unset($running[$i]);
+        $log = file_get_contents("$src.log");
+        $started = str_contains($log, "> $test\n");
+        // Код мутанта обязан загрузиться: синтаксическая ошибка защитой не считается.
+        $broken = (bool) preg_match('~Parse error|ParseError|not found|syntax error~', $log);
+        $caught = $started && !$broken && $status['exitcode'] !== 0;
+        $reason = str_contains($log, 'Allowed memory size') ? 'PHP упал по памяти' : ($status['exitcode'] === 137 || $status['signaled'] ? 'зависание' : 'испытание не прошло');
+        printf("%s  %s -> %s%s\n", $caught ? 'ЗАМЕЧЕНО' : 'ПРОПУЩЕНО', $name, $test, $caught ? " ($reason)" : "\n".substr($log, 0, 600));
+        $bad += $caught ? 0 : 1;
+    }
+    usleep(20000);
+}
+echo "\nполомок ".count($mutations).", не замечено $bad\n";
+exit($bad ? 1 : 0);

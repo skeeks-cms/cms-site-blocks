@@ -1,0 +1,167 @@
+<?php
+// Разбор HTML автора, служебные признаки, чистка полей: без сайта и базы.
+use skeeks\siteblocks\html\{AuthorHtml, BlockTag, HtmlCleaner, HtmlLexer, Markup, TemplateBlocks};
+
+/** Куски — строкой, блоки — [параметры, запасной текст]. */
+function pieces(string $html): array
+{
+    return array_map(fn ($part) => $part instanceof BlockTag ? [$part->attributes, $part->fallback] : $part, AuthorHtml::split($html));
+}
+const BLOCK = '<sx-block type="menu"></sx-block>';
+
+// --- лексер ничего не теряет
+test('lexer.whole', function () {
+    foreach (['', 'a', '<', '</', '<!', '<b', '<b a', '<b a=', '<b a="', '<b a="x', '</b', '<!--', '<!-- x', '<script>', '<script>x</scrip', '<?php', 'a<b>c</b><!-- d --><br/>1 < 2 <3 </ x></3>', "<a\n href='1'\t>\r\n", '<plaintext>x</plaintext>', '<b a=1/>x', '<b / a>'] as $html) {
+        $at = 0;
+        foreach (HtmlLexer::tokens($html) as $token) {
+            same($at, $token['start'], "разрыв в $html");
+            ok($token['end'] > $token['start'], "пустой кусок в $html");
+            $at = $token['end'];
+        }
+        same(strlen($html), $at, "конец $html");
+    }
+    mt_srand(7);
+    for ($i = 0; $i < 3000; $i++) {
+        $html = '';
+        for ($j = mt_rand(1, 14); $j > 0; $j--) {
+            $html .= ['<', '>', '/', '"', "'", '=', ' ', 'b', 'script', '<sx-block', '</sx-block>', '<!--', '-->', 'data-sx-item', 'x', "\n", '<b ', '<style>', '</style>'][mt_rand(0, 18)];
+        }
+        $at = 0;
+        foreach (HtmlLexer::tokens($html) as $token) {
+            same($at, $token['start'], $html);
+            $at = $token['end'];
+        }
+        same(strlen($html), $at, $html);
+    }
+});
+
+// --- где блок, а где нет
+test('split.plain', function () {
+    foreach (['<p>1</p>', "<b\r\n>x</B >&nbsp;<!-- --><script>if(a<b){}</script>", 'data-sx-other', '<b data-sx-toggle="1">'] as $html) {
+        same([$html], pieces($html));
+    }
+    same([], pieces(''));
+});
+test('split.block', function () {
+    same(['<p>', [['type' => 'content', 'limit' => '3'], 'нет'], '</p>'], pieces('<p><sx-block type="content" limit=3>нет</sx-block></p>'));
+    same([[['type' => 'a"b', 'view' => '1'], '']], pieces("<SX-Block TYPE='a&quot;b' view=1 type=2 ></SX-BLOCK >"), 'регистр, сущности, повтор атрибута');
+    same([[['type' => 'menu'], ''], 'x'], pieces('<sx-block type="menu"/>x'), 'закрыт сразу');
+    same([[['type' => 'menu'], ''], 'x', [['type' => 'contacts'], 'y']], pieces('<sx-block type="menu">x<sx-block type="contacts">y</sx-block>'), 'первый не закрыт');
+    same([[['type' => 'menu'], '<b>1</b>']], pieces('<sx-block type="menu"><b data-sx-item="5">1</b></sx-block>'), 'признаки в запасном тексте');
+});
+foreach ([
+    'comment' => '<!-- > '.BLOCK.' -->', 'script' => '<script>var x = \''.BLOCK.'\'</script>', 'style' => '<style>'.BLOCK.'</style>', 'textarea' => '<textarea>'.BLOCK.'</textarea>',
+    'title' => '<title>'.BLOCK.'</title>', 'noscript' => '<noscript>'.BLOCK.'</noscript>', 'attribute' => '<b title="> '.str_replace('"', "'", BLOCK).'">', 'escaped' => htmlspecialchars(BLOCK),
+    'other-name' => '<sx-blocks type="menu"></sx-blocks>', 'open-end' => '<sx-block type="menu"', 'unclosed-comment' => '<!-- '.BLOCK, 'unclosed-script' => '<script>'.BLOCK,
+] as $id => $html) {
+    test("split.not.$id", fn () => same([$html], pieces($html)));
+}
+
+// --- служебные признаки
+test('reserved.author', function () {
+    same('<div class="a">x</div>', AuthorHtml::withoutReserved('<div class="a" data-sx-block="content:x">x</div>'));
+    same('<div id="1">', AuthorHtml::withoutReserved('<div data-sx-item="5"id="1">'), 'без пробелов');
+    same('<div>', AuthorHtml::withoutReserved("<div\nDATA-SX-Item = 5 data-sx-list data-sx-block='a>b'>"));
+    same('<div', AuthorHtml::withoutReserved('<div data-sx-item="content_element:90'), 'тег не закончен: его закроет страница');
+    same('<br>', AuthorHtml::withoutReserved('<br data-sx-item=1/>'), '«1/» — значение без кавычек');
+    foreach (['<b title="data-sx-item=1">', '<!-- <b data-sx-item="1"> -->', '<script>x = "<b data-sx-item=1>"</script>', 'data-sx-item="1"', '<b data-sx-items="1" data-sx-="2">'] as $html) {
+        same($html, AuthorHtml::withoutReserved($html));
+    }
+    same(['<i>1</i>', [['type' => 'menu', 'data-sx-item' => '1'], ''], '<i>2</i>'], pieces('<i data-sx-item=1>1</i><sx-block type="menu" data-sx-item="1"></sx-block><i data-sx-block="x">2</i>'));
+});
+test('mark.item', function () {
+    $mark = fn (string $html) => Markup::mark($html, ['data-sx-item' => 'tree:5'], ['data-sx-list' => '']);
+    $a = ' data-sx-item="tree:5"';
+    same("<li$a class=\"x\"><b>1</b><br></li>", $mark('<li class="x"><b>1</b><br></li>'));
+    same("<!-- 1 --><img$a src=\"1\">\n", $mark("<!-- 1 --><img src=\"1\">\n"));
+    $wrapped = fn (string $html) => same("<span$a data-sx-list style=\"display:contents\">$html</span>", $mark($html), $html);
+    foreach (['<dt>1</dt><dd>2</dd>', 'текст', '<b>1</b> текст', '<b>1', '<b><i>1</b></i>', '</b>', '', '<sx-abc-0></sx-abc-0>'] as $html) {
+        $wrapped($html);
+    }
+    same("<tr$a><td>1</td></tr><tr$a><td>2</td></tr>", $mark('<tr><td>1</td></tr><tr><td>2</td></tr>'), 'в таблице обёртку ставить нельзя');
+    same('<b data-sx-item="&quot;&gt;&lt;i&gt;">1</b>', Markup::mark('<b>1</b>', ['data-sx-item' => '"><i>']));
+});
+test('mark.list', function () {
+    $place = '<sx-abc-items></sx-abc-items>';
+    same("<div><h2>1</h2><ul data-sx-list class=\"a\">$place</ul></div>", Markup::markParent("<div><h2>1</h2><ul class=\"a\">$place</ul></div>", $place, ['data-sx-list' => '']));
+    same(null, Markup::markParent("<h2>1</h2>$place", $place, ['data-sx-list' => '']));
+    same('<ul></ul>', Markup::markParent('<ul></ul>', $place, ['data-sx-list' => '']) ?? '<ul></ul>');
+});
+
+// --- чистка HTML-полей
+/** Как браузер: после чистки за полем стоит страница, и она цела. */
+function closed(string $html): string
+{
+    $clean = HtmlCleaner::clean($html);
+    $stack = [];
+    foreach (HtmlLexer::tokens($clean.'<main id="after">') as $token) {
+        ok($token['type'] !== 'other', "$html => $clean");
+        if ($token['type'] === 'open' && !in_array($token['name'], ['br', 'img', 'hr', 'col', 'source', 'track', 'wbr'], true)) {
+            $stack[] = $token['name'];
+        } elseif ($token['type'] === 'close') {
+            same(array_pop($stack), $token['name'], "$html => $clean");
+        }
+    }
+    same(['main'], $stack, "$html => $clean");
+
+    return $clean;
+}
+test('clean.closed', function () {
+    foreach (['<p>1', '<b><i>1</b></i>', '<div class="a>1', "<a href='x>1</a>", '</div></div></section>1', '<!-- 1', '<table><tr><td>1', '<ul><li>1<li>2', '<b title=">1</b>', '<', '<b', '</', '<p <b>1', '<![CDATA[ <b> ]]>', '<?php <b>', '<style>a', '<script>1', '<textarea>1', '<svg><style><b>', str_repeat('<div>', 3000).'1'] as $html) {
+        closed($html);
+    }
+    same('<p>1</p>2', closed('<p>1</p></div>2'));
+    same('<ul><li>1</li><li>2</li></ul>', closed('<ul><li>1<li>2</ul>'));
+    mt_srand(11);
+    for ($i = 0; $i < 1500; $i++) {
+        $html = '';
+        for ($j = mt_rand(1, 16); $j > 0; $j--) {
+            $html .= ['<', '>', '/', '"', "'", '=', ' ', '<p>', '</p>', '<b title="', '<a href=\'', '</div>', '<table>', '<td>', '<li>', '<!--', '-->', '<script>', '</script>', '<style>', 'x', '&', '&lt;', '<svg>', '<sx-block type=menu>', "\0", '<textarea>', '<iframe src=//a.ru>', '<img src=x onerror=alert(1)>', 'я'][mt_rand(0, 29)];
+        }
+        $clean = closed($html);
+        foreach (HtmlLexer::tokens($clean) as $token) {
+            ok(!preg_match('~^(script|style|svg|sx-|textarea)~', $token['name'] ?? ''), "$html => $clean");
+            foreach ($token['attributes'] ?? [] as $attribute) {
+                ok(!str_starts_with($attribute['name'], 'on'), "$html => $clean");
+            }
+        }
+    }
+});
+test('clean.dangerous', function () {
+    foreach (['<script>alert(1)</script>', '<img src=x onerror=alert(1)>', '<a href="javascript:alert(1)">1</a>', "<a href=\"java\nscript:alert(1)\">1</a>", '<a href="&#106;avascript:alert(1)">1</a>', '<svg onload=alert(1)>', '<math><mi xlink:href="javascript:alert(1)">', '<iframe src="javascript:alert(1)"></iframe>',
+        '<iframe src="/admin?name=evil"></iframe>', '<iframe srcdoc="<script>alert(1)</script>"></iframe>', '<form action="javascript:alert(1)"><button>1</button></form>', '<b style="background:url(javascript:alert(1))">1</b>', '<object data="x"></object>', '<base href="//evil">', '<meta http-equiv="refresh" content="0;url=//evil">', '<noscript><p title="</noscript><img src=x onerror=alert(1)>"></noscript>'] as $html) {
+        ok(!preg_match('~script|alert|onerror|onload|srcdoc|evil|<iframe|<form|<object|<base|<meta~i', closed($html)), $html.' => '.closed($html));
+    }
+    same('<img>', closed('<img srcset="a.jpg 1x, javascript:x 2x">'));
+});
+test('clean.kept', function () {
+    foreach (['<h2 id="a" class="b">Заголовок &amp; «текст»</h2><p style="text-align: center">1<br>2</p>', '<table class="t"><tbody><tr><td colspan="2">1</td></tr></tbody></table>', '<a href="/a?b=1&amp;c=2" target="_blank" rel="nofollow">1</a>', '<img src="/i.jpg" alt="&quot;1&quot;" loading="lazy">',
+        '<iframe src="https://rutube.ru/play/embed/1" width="560" allowfullscreen="allowfullscreen"></iframe>', '<video src="/v.mp4" controls="controls"></video>', '<img src="data:image/png;base64,AAAA">', '😀 текст'] as $html) {
+        same($html, closed($html));
+    }
+    same('1 &lt; 2 &amp; 3', closed('1 < 2 & 3'));
+    same('<b>1</b>текст', closed('<b>1</b><custom-tag>текст</custom-tag>'));
+});
+test('clean.block', function () {
+    // блок и служебный признак в тексте записи в список не попадают
+    same('<p>1</p>', closed('<p data-sx-item="tree:1">1'.BLOCK.'</p>'));
+});
+
+// --- блоки в шаблоне
+test('template.blocks', function () {
+    $found = TemplateBlocks::extract("<div {% if a > '\"' %}class=\"x\"{% endif %}>\n<sx-block type=\"menu\"\n view=\"a\">нет</sx-block>{{ b | default: '<sx-block>' }}</div>", 'abc');
+    same("<div {% if a > '\"' %}class=\"x\"{% endif %}>\n<sx-abc-0\n></sx-abc-0>{{ b | default: '<sx-block>' }}</div>", $found->source, 'строк столько же');
+    same([['type' => 'menu', 'view' => 'a'], 'нет'], [$found->blocks[0]->attributes, $found->blocks[0]->fallback]);
+    same(['<div>', $found->blocks[0], '<sx-block type="contacts"></sx-block><sx-xyz-0></sx-xyz-0></div>'], $found->split('<div><sx-abc-0></sx-abc-0><sx-block type="contacts"></sx-block><sx-xyz-0></sx-xyz-0></div>'), 'чужая метка и блок из данных — текст');
+});
+test('template.dynamic', function () {
+    foreach (['<sx-block type="{{ item.name }}"></sx-block>', '<sx-block {% if a %}type="menu"{% endif %}></sx-block>', '<sx-block type="menu">{{ item.name }}</sx-block>'] as $source) {
+        try {
+            TemplateBlocks::extract($source, 'abc');
+        } catch (skeeks\siteblocks\template\TemplateError $error) {
+            same('block.dynamic', $error->issueCode);
+            continue;
+        }
+        throw new Exception("не отказано: $source");
+    }
+});

@@ -1,0 +1,19 @@
+{
+    "name": "skeeks/cms-site-blocks-tests",
+    "description": "Только движок: испытания без сайта",
+    "type": "project",
+    "require": {
+        "php": "^8.2",
+        "keepsuit/liquid": "0.14.1"
+    },
+    "config": {
+        "platform": {
+            "php": "8.2.0"
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "skeeks\\siteblocks\\": "../src/"
+        }
+    }
+}

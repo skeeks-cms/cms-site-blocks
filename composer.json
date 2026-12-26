@@ -1,0 +1,43 @@
+{
+    "name": "skeeks/cms-site-blocks",
+    "description": "Live data in the text of site pages for SkeekS CMS: blocks <sx-block> with safe Liquid templates stored in the site database",
+    "keywords": ["yii", "skeeks", "cms", "blocks", "liquid", "templates"],
+    "homepage": "https://cms.skeeks.com/",
+    "type": "yii2-extension",
+    "license": "BSD-3-Clause",
+    "support": {
+        "issues": "https://skeeks.com/",
+        "wiki": "https://cms.skeeks.com/docs/",
+        "source": "https://github.com/skeeks-cms/cms-site-blocks"
+    },
+    "authors": [
+        {
+            "name": "Semenov Alexander",
+            "email": "semenov@skeeks.com"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "ext-dom": "*",
+        "ext-libxml": "*",
+        "ext-mbstring": "*",
+        "keepsuit/liquid": "0.14.1",
+        "skeeks/cms": "^6.4.9.108"
+    },
+    "autoload": {
+        "psr-4": {
+            "skeeks\\siteblocks\\": "src/"
+        }
+    },
+    "extra": {
+        "config-plugin": {
+            "web": [
+                "src/config/common.php"
+            ],
+            "console": [
+                "src/config/common.php",
+                "src/config/console.php"
+            ]
+        }
+    }
+}

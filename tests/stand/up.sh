@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Поднимает одноразовый стенд: база в памяти, код сайта — копия внутри контейнера, пакеты — из рабочих папок.
+#   bash tests/stand/up.sh          поднять или обновить код (база остаётся)
+#   bash tests/stand/up.sh fresh    ещё и база заново
+#   bash tests/stand/up.sh down     убрать всё своё
+# Берёт готовые образы и данные локального стенда skeeks.com (только чтение), сам стенд не трогает.
+#   http://localhost:8094 — новые ядро и тема, пакет подключён
+#   http://localhost:8095 — новые ядро и тема без пакета
+#   http://localhost:8096 — ядро и тема до изменений (BASE_CMS, BASE_THEME)
+cd "$(dirname "$0")/../.." || exit 1
+export MSYS_NO_PATHCONV=1
+P="$(pwd -W 2>/dev/null || pwd)"; W="$(dirname "$P")"
+CMS="${SX_CMS:-$W/cms-site-blocks-core}"; THEME="${SX_THEME:-$W/cms-theme-unify-v2-site-blocks}"
+BASE_CMS="${BASE_CMS:-6.4.9.107}"; BASE_THEME="${BASE_THEME:-2.2.2.10}"
+SITE=skeeks-com-local-php-1; SITEDB=skeeks-com-local-db-1
+if [ "$1" = down ]; then docker rm -f sxblk-php sxblk-db 2>/dev/null; docker network rm sxblk-net 2>/dev/null; exit 0; fi
+docker network inspect sxblk-net >/dev/null 2>&1 || docker network create sxblk-net >/dev/null
+[ "$1" = fresh ] && docker rm -f sxblk-db sxblk-php >/dev/null 2>&1
+if ! docker inspect sxblk-db >/dev/null 2>&1; then
+    docker run -d --name sxblk-db --network sxblk-net --network-alias db --tmpfs /var/lib/mysql:size=900m \
+        -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=skeeks_local -e MARIADB_USER=skeeks -e MARIADB_PASSWORD=skeeks mariadb:10.5 \
+        --skip-log-bin --performance-schema=OFF --innodb-log-file-size=32M --innodb-buffer-pool-size=128M --innodb-flush-log-at-trx-commit=0 \
+        --innodb-compression-default=OFF --character-set-server=utf8mb4 >/dev/null || exit 1
+    until docker exec sxblk-db mysql -uskeeks -pskeeks skeeks_local -e 'select 1' >/dev/null 2>&1; do sleep 1; done
+    # Структура — всей базы, строки — только у таблиц сайта: без журналов, клиентов и переписки.
+    docker exec $SITEDB sh -c 'P="-uroot -p$MYSQL_ROOT_PASSWORD$MARIADB_ROOT_PASSWORD"; mysqldump $P --no-data --skip-comments skeeks_local
+        D=$(mysql $P -N -e "select table_name from information_schema.tables where table_schema=\"skeeks_local\" and (table_name in (\"migration\",\"auth_item\",\"auth_item_child\",\"auth_rule\",\"cms_site\",\"cms_site_domain\",\"cms_site_address\",\"cms_site_phone\",\"cms_site_email\",\"cms_site_social\",\"cms_lang\",\"cms_theme\",\"cms_component_settings\",\"cms_storage_file\",\"cms_country\",\"cms_measure\",\"cms_saved_filter\",\"money_currency\",\"cms_faq\",\"cms_faq2tree\") or table_name like \"cms_tree%\" or table_name like \"cms_content%\" or table_name like \"shop_site%\" or table_name like \"shop_type_price%\" or table_name = \"shop_store\" or table_name like \"shop_product%\" or table_name in (\"form2_form\",\"form2_form_property\"))")
+        mysqldump $P --no-create-info --skip-comments --single-transaction skeeks_local $D' 2>/dev/null \
+        | sed "s/\`PAGE_COMPRESSED\`='ON'//" | (echo "SET FOREIGN_KEY_CHECKS=0;"; cat) | docker exec -i sxblk-db mysql -uroot -proot skeeks_local || exit 1
+    # Штатная тема вместо своей темы skeeks.com, ключей и паролей в настройках нет.
+    docker exec sxblk-db mysql -uroot -proot skeeks_local -e "GRANT ALL ON *.* TO 'skeeks'@'%';
+        UPDATE cms_theme SET is_active=NULL WHERE cms_site_id IN (1,6); UPDATE cms_theme SET is_active=1 WHERE cms_site_id IN (1,6) AND code='unify';
+        UPDATE cms_site_domain SET is_main=NULL;
+        DELETE FROM cms_component_settings WHERE component NOT LIKE '%cmsWidgets%' AND component NOT LIKE '%components%Seo%' AND component NOT LIKE '%components%Cms'"
+fi
+if ! docker inspect sxblk-php >/dev/null 2>&1; then
+    docker run -d --name sxblk-php --network sxblk-net -p 127.0.0.1:8094:8094 -p 127.0.0.1:8095:8095 -p 127.0.0.1:8096:8096 --tmpfs /app/state:size=300m \
+        -v skeeks-com-local_app-fast-data:/ro/app:ro -v skeeks-com-local_vendor-data:/ro/vendor:ro -v skeeks-com-local_shared-vendor-fast-data:/ro/shared:ro \
+        -v "$P:/wt/cms-site-blocks:ro" -v "$CMS:/wt/cms:ro" -v "$THEME:/wt/cms-theme-unify-v2:ro" \
+        -e ENV=dev -w /app skeeks-com-local-php sleep infinity >/dev/null || exit 1
+fi
+for x in "$CMS $BASE_CMS cms" "$THEME $BASE_THEME cms-theme-unify-v2"; do set -- $x
+    git -C "$1" archive "$2" | docker exec -i sxblk-php sh -c "rm -rf /base/$3; mkdir -p /base/$3; tar x -C /base/$3" || exit 1
+done
+docker exec sxblk-php sh /wt/cms-site-blocks/tests/stand/build.sh
