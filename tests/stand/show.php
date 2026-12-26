@@ -109,6 +109,16 @@ test('content.off', function () {
     Yii::$app->cache->flush();
 });
 
+test('content.section.off', function () {
+    // запись видна, а её выключенный раздел — нет
+    view('of', 'content', '{{ item.name }}{% if item.section %}: {{ item.section.name }}{% endif %}');
+    $id = Fixture::element('inoff', ['name' => 'Запись', 'tree_id' => Fixture::$trees[Fixture::$site->id.'/blog/hidden']->id]);
+    same('Запись', show(block(news("view=\"of\" ids=\"$id\""))));
+    $foreign = Fixture::element('inforeign', ['name' => 'Запись', 'tree_id' => Fixture::$trees[Fixture::$other->id.'/blog']->id]);
+    same('Запись', show(block(news("view=\"of\" ids=\"$foreign\""))), 'раздел чужого сайта');
+    Yii::$app->db->createCommand()->delete('{{%cms_content_element}}', ['id' => [$id, $foreign]])->execute();
+});
+
 // --- разделы
 test('section.list', function () {
     view('sections', 'section', '<i>{{ item.name }}{% for child in item.items %}+{{ child.name }}{% endfor %}</i>');

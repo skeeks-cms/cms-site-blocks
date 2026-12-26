@@ -66,6 +66,8 @@ $mutations = [
     'блок в атрибуте' => ['html/HtmlLexer.php', "\$quote === '\"' || \$quote === \"'\"", 'false', 'html', 'split.not.attribute'],
     'признак автора остаётся' => ['html/AuthorHtml.php', "                if (isset(self::RESERVED[\$attribute['name']])) {\n                    \$cuts[] = [\$attribute['start'], \$attribute['end']];\n                }\n            }\n        }\n\n        return", "            }\n        }\n\n        return", 'html', 'reserved.author'],
     'признак рядом с блоком остаётся' => ['html/AuthorHtml.php', "\$parts[] = self::cut(\$html, \$at, \$token['start'], \$cuts);", "\$parts[] = substr(\$html, \$at, \$token['start'] - \$at);", 'html', 'reserved.author'],
+    'признак в запасном тексте' => ['html/AuthorHtml.php', 'new BlockTag($attributes, self::cut($html, $fallbackStart, $fallbackEnd, $cuts),', 'new BlockTag($attributes, substr($html, $fallbackStart, $fallbackEnd - $fallbackStart),', 'html', 'split.block'],
+    'рамка на свою страницу' => ['html/HtmlCleaner.php', "return (bool) preg_match('~^\\s*(https?:)?//[^\\s/]~i', \$url);", 'return OutputNode::isSafeUrl($url);', 'html', 'clean.kept'],
     'соседние атрибуты слипаются' => ['html/AuthorHtml.php', "? ' ' : ''", "? '' : ''", 'html', 'reserved.author'],
     'обёртка в таблице' => ['html/Markup.php', '!array_diff_key(array_flip($names), self::NO_WRAP)', 'false', 'html', 'mark.item'],
     'значение признака не экранируется' => ['html/Markup.php', "htmlspecialchars(\$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')", '$value', 'html', 'mark.item'],

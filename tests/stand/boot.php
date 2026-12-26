@@ -48,8 +48,12 @@ final class Fixture
     public static array $ids = [];
     public static int $image;
 
+    /** Каждый набор начинает со своего сайта: порядок наборов на них не влияет. */
     public static function make(): void
     {
+        self::$trees = self::$ids = [];
+        Yii::$app->cache->flush();
+        (function () { $this->_tree = null; })->call(Yii::$app->cms);
         self::$key = 'b'.getmypid().dechex(random_int(4096, 65535));
         $db = Yii::$app->db;
         foreach (['site', 'other'] as $name) {
@@ -196,4 +200,3 @@ function queries(callable $call): array
 
     return $list;
 }
-Fixture::make();

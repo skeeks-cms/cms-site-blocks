@@ -32,7 +32,7 @@ function normal(string $html): string
 {
     preg_match('~name="csrf-token" content="([^"]+)"~', $html, $m);
 
-    return preg_replace(['~/assets/[0-9a-f]{5,8}/~', '~(\.(?:css|js))\?v=\d+~', '~(unify-default-template-)[0-9a-f]{32}~', '~/uploads/og/../[0-9a-f]{32}~'], ['/assets/X/', '$1?v=X', '$1X', '/uploads/og/X'], isset($m[1]) ? str_replace([$m[1], htmlspecialchars($m[1])], 'CSRF', $html) : $html);
+    return preg_replace(['~/assets/[0-9a-f]{5,8}/~', '~([\w-]\.\w{2,5})\?v=\d+~', '~(unify-default-template-)[0-9a-f]{32}~', '~/uploads/og/../[0-9a-f]{32}~'], ['/assets/X/', '$1?v=X', '$1X', '/uploads/og/X'], isset($m[1]) ? str_replace([$m[1], htmlspecialchars($m[1])], 'CSRF', $html) : $html);
 }
 function put(PDO $db, string $code, string $view, string $text, array $more = []): string
 {

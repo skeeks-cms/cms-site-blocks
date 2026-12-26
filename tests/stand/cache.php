@@ -47,6 +47,20 @@ test('cache.content', function () use ($list, $first) {
     changes($list, function () { $value = CmsContentElementProperty::find()->andWhere(['element_id' => Fixture::$ids['first'], 'property_id' => Fixture::$ids['prop.city']])->one(); $value->value = 'Клин'; Fixture::saved($value); }, 'поле записи, без сохранения самой записи');
     changes($list, function () { $tree = CmsTree::findOne(Fixture::$trees[Fixture::$site->id.'/blog']->id); $tree->name = 'Журнал'; Fixture::saved($tree); }, 'раздел записи');
 });
+test('cache.moved', function () use ($list) {
+    // запись ушла в другой вид содержимого, на другой сайт: обновиться обязаны оба списка
+    $other = new skeeks\cms\models\CmsContent(['name' => 'Другой вид', 'code' => Fixture::$key.'-other']);
+    Fixture::saved($other);
+    $there = block('type="content" content="'.$other->code.'" view="line"');
+    $id = Fixture::element('mover', ['name' => 'Переезд', 'tree_id' => null]);
+    Yii::$app->cache->flush();
+    look($there);
+    $text = changes($list, function () use ($id, $other) { $item = CmsContentElement::findOne($id); $item->content_id = $other->id; Fixture::saved($item); }, 'прежний вид');
+    ok(!str_contains($text, 'Переезд') && str_contains(look($there)[0], 'Переезд'), 'переехала');
+    look($there);
+    changes($there, function () use ($id) { $item = CmsContentElement::findOne($id); $item->cms_site_id = Fixture::$other->id; Fixture::saved($item); }, 'прежний сайт');
+    CmsContentElement::findOne($id)->delete();
+});
 test('cache.transaction', function () use ($list) {
     // внутри транзакции посетитель ещё видит прежнее и кладёт его в кеш: после неё кеш сбрасывается ещё раз
     look($list);

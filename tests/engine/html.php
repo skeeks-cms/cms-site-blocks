@@ -47,7 +47,9 @@ test('split.block', function () {
     same([[['type' => 'a"b', 'view' => '1'], '']], pieces("<SX-Block TYPE='a&quot;b' view=1 type=2 ></SX-BLOCK >"), 'регистр, сущности, повтор атрибута');
     same([[['type' => 'menu'], ''], 'x'], pieces('<sx-block type="menu"/>x'), 'закрыт сразу');
     same([[['type' => 'menu'], ''], 'x', [['type' => 'contacts'], 'y']], pieces('<sx-block type="menu">x<sx-block type="contacts">y</sx-block>'), 'первый не закрыт');
-    same([[['type' => 'menu'], '<b>1</b>']], pieces('<sx-block type="menu"><b data-sx-item="5">1</b></sx-block>'), 'признаки в запасном тексте');
+    foreach (['data-sx-item="5"', "DATA-SX-BLOCK='content:x'", 'data-sx-list'] as $mark) {
+        same([[['type' => 'menu'], '<b>1</b>']], pieces("<sx-block type=\"menu\"><b $mark>1</b></sx-block>"), "признак в запасном тексте: $mark");
+    }
 });
 foreach ([
     'comment' => '<!-- > '.BLOCK.' -->', 'script' => '<script>var x = \''.BLOCK.'\'</script>', 'style' => '<style>'.BLOCK.'</style>', 'textarea' => '<textarea>'.BLOCK.'</textarea>',
@@ -138,6 +140,9 @@ test('clean.kept', function () {
     foreach (['<h2 id="a" class="b">Заголовок &amp; «текст»</h2><p style="text-align: center">1<br>2</p>', '<table class="t"><tbody><tr><td colspan="2">1</td></tr></tbody></table>', '<a href="/a?b=1&amp;c=2" target="_blank" rel="nofollow">1</a>', '<img src="/i.jpg" alt="&quot;1&quot;" loading="lazy">',
         '<iframe src="https://rutube.ru/play/embed/1" width="560" allowfullscreen="allowfullscreen"></iframe>', '<video src="/v.mp4" controls="controls"></video>', '<img src="data:image/png;base64,AAAA">', '😀 текст'] as $html) {
         same($html, closed($html));
+    }
+    foreach (['/admin', 'player.html', '', '?a=1', 'https:/a.ru', 'http://', 'about:blank'] as $src) {
+        same('', closed("<iframe src=\"$src\"></iframe>"), "рамка без внешнего адреса: $src");
     }
     same('1 &lt; 2 &amp; 3', closed('1 < 2 & 3'));
     same('<b>1</b>текст', closed('<b>1</b><custom-tag>текст</custom-tag>'));
