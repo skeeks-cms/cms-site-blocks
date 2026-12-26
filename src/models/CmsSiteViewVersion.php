@@ -14,6 +14,7 @@ use yii\base\NotSupportedException;
  * @property string|null $empty_html
  * @property string|null $css
  * @property string|null $js
+ * @property string|null $params у фрагмента: JSON «имя => вид»
  * @property string $note
  */
 class CmsSiteViewVersion extends ActiveRecord
@@ -31,7 +32,7 @@ class CmsSiteViewVersion extends ActiveRecord
         return array_merge(parent::rules(), [
             [['cms_site_view_id', 'version'], 'required'],
             [['cms_site_view_id', 'version'], 'integer'],
-            [array_values(self::PARTS), 'string'],
+            [[...array_values(self::PARTS), 'params'], 'string'],
             ['note', 'default', 'value' => ''],
             ['note', 'string', 'max' => 500],
         ]);
@@ -55,5 +56,13 @@ class CmsSiteViewVersion extends ActiveRecord
     public function parts(): array
     {
         return array_map(fn ($field) => (string) $this->$field, self::PARTS);
+    }
+
+    /** @return array<string, string> имя параметра фрагмента => вид */
+    public function fragmentParams(): array
+    {
+        $params = $this->params ? json_decode($this->params, true) : null;
+
+        return is_array($params) ? $params : [];
     }
 }

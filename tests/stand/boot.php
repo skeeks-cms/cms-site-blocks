@@ -54,10 +54,11 @@ final class Fixture
         self::$trees = self::$ids = [];
         Yii::$app->cache->flush();
         (function () { $this->_tree = null; })->call(Yii::$app->cms);
+        Yii::$app->controller = null;
         self::$key = 'b'.getmypid().dechex(random_int(4096, 65535));
         $db = Yii::$app->db;
         foreach (['site', 'other'] as $name) {
-            $db->createCommand()->insert('{{%cms_site}}', ['name' => "Сайт $name", 'is_active' => 1, 'code' => bin2hex(random_bytes(2)).($name === 'other' ? 'o' : 's'), 'work_time' => '[{"day":["1","2","3","4","5"],"startHour":"09","startMinutes":"00","endHour":"18","endMinutes":"30"},{"day":["7"],"startHour":"10","startMinutes":"0","endHour":"15","endMinutes":"0"}]'])->execute();
+            $db->createCommand()->insert('{{%cms_site}}', ['name' => "Сайт $name", 'is_active' => 1, 'code' => null, 'work_time' => '[{"day":["1","2","3","4","5"],"startHour":"09","startMinutes":"00","endHour":"18","endMinutes":"30"},{"day":["7"],"startHour":"10","startMinutes":"0","endHour":"15","endMinutes":"0"}]'])->execute();
             self::${$name} = CmsSite::findOne((int) $db->lastInsertID);
         }
         self::enter(self::$site);
@@ -137,6 +138,16 @@ final class Fixture
         return $id;
     }
 
+    /** Поле-ссылка: на записи вида $target или на раздел. */
+    public static function linkField(CmsContent $content, string $code, ?CmsContent $target, bool $multiple = false): void
+    {
+        $db = Yii::$app->db;
+        $db->createCommand()->insert('{{%cms_content_property}}', ['name' => "Связь $code", 'code' => $code, 'property_type' => $target ? 'E' : 'T', 'is_multiple' => (int) $multiple, 'cms_site_id' => self::$site->id,
+            'component' => 'skeeks\\cms\\relatedProperties\\propertyTypes\\PropertyType'.($target ? 'Element' : 'Tree'), 'component_settings' => serialize(['content_id' => (string) $target?->id])])->execute();
+        self::$ids["prop.$code"] = (int) $db->lastInsertID;
+        $db->createCommand()->insert('{{%cms_content_property2content}}', ['cms_content_property_id' => self::$ids["prop.$code"], 'cms_content_id' => $content->id])->execute();
+    }
+
     public static function saved(yii\db\ActiveRecord $record): void
     {
         ok($record->save(), get_class($record).': '.implode(' ', $record->getFirstErrors()));
@@ -160,6 +171,42 @@ function view(string $code, string $source, string|array $parts, bool $publish =
 
     return $view;
 }
+function fragment(string $code, string $text, array $params = [], string $css = ''): skeeks\siteblocks\models\CmsSiteView
+{
+    $store = Fixture::page()->views();
+    $view = $store->find($code) ?? $store->create($code, $code, '', 'fragment');
+    $store->publish($view, $store->addVersion($view, ['item' => $text, 'css' => $css], '', $params));
+
+    return $view;
+}
+/** Код отказа службы. */
+function refusal(callable $call): string
+{
+    try {
+        $call();
+    } catch (skeeks\siteblocks\BlockError $error) {
+        return $error->issueCode.' '.$error->getMessage();
+    }
+
+    return 'не отказано';
+}
+/** Открывает страницу раздела или записи так, как это делает контроллер сайта; null — посторонняя страница. */
+function visit(?string $dir = null, ?int $element = null): void
+{
+    (function ($tree) { $this->_tree = $tree; })->call(Yii::$app->cms, $dir === null ? null : skeeks\cms\models\CmsTree::findOne(Fixture::$trees[Fixture::$site->id.'/'.$dir]->id));
+    if ($dir === null && !$element) {
+        Yii::$app->controller = null;
+
+        return;
+    }
+    $class = $element ? skeeks\cms\controllers\ContentElementController::class : skeeks\cms\controllers\TreeController::class;
+    $controller = (new ReflectionClass($class))->newInstanceWithoutConstructor();
+    $controller->id = $element ? 'content-element' : 'tree';
+    $controller->_model = $element ? CmsContentElement::findOne($element) : Yii::$app->cms->currentTree;
+    $controller->action = new yii\base\InlineAction('view', $controller, 'actionView');
+    Yii::$app->controller = $controller;
+}
+
 /** Текст страницы с блоком: без служебной разметки, чтобы сравнивать содержание. */
 function show(string $html, ?SiteBlocks $page = null): string
 {

@@ -16,7 +16,7 @@ final class SiteExtension extends Extension
         Tags\ForTag::class,
         Tags\IfTag::class,
         Tags\RawTag::class,
-        Tags\RenderTag::class,
+        SiteRenderTag::class,
         Tags\TableRowTag::class,
         Tags\UnlessTag::class,
     ];

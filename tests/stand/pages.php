@@ -182,6 +182,54 @@ test('pages.places', function () use ($db, $flush) {
     $flush();
     same(['раздел' => 3, 'преимущества' => 4, 'лендинг' => 4, 'запись' => 4], $result, 'шапка, подвал и тексты');
 });
+test('pages.part-b', function () use ($db, $flush) {
+    // настоящая страница статьи: current, данные страницы, стили в <head>, разметка вопросов
+    $dir = '/tmp/sxt-views';
+    foreach (['tag/item.liquid' => '<u class="tag">{{ text }}</u>', 'tag/params.json' => '{"text": "string"}', 'tag/style.css' => '.tag{color:red}',
+        'more/wrapper.liquid' => '<section class="more"><h2>{{ page.name }}|{{ page.kind }}|{{ section.name }}</h2>{{ items }}</section>', 'more/item.liquid' => '<p>{{ item.name }}{% render "tag", text: item.section.name %}</p>', 'more/style.css' => ".more{background:url(/uploads/x.png)}",
+        'ask/item.liquid' => '<details><summary>{{ item.name }}</summary>{{ item.text | strip_html }}</details>'] as $file => $text) {
+        @mkdir(dirname("$dir/$file"), 0777, true);
+        file_put_contents("$dir/$file", $text);
+    }
+    $yii = function (string $arguments) {
+        exec("cd /app/new && php yii $arguments --site=6 --publish 2>&1", $out, $exit);
+        same(0, $exit, implode("\n", $out));
+    };
+    $yii("site-blocks/fragment tag $dir/tag");
+    $yii("site-blocks/save content more $dir/more");
+    $yii("site-blocks/save content ask $dir/ask");
+    $db->exec("DELETE FROM cms_content_element WHERE code LIKE 'sxt-%'"); // остаток прерванного прогона
+    [$tree, $name] = $db->query("SELECT id, name FROM cms_tree WHERE cms_site_id=6 AND dir='blog'")->fetch(PDO::FETCH_NUM);
+    $ids = [];
+    foreach (['a', 'b'] as $key) {
+        $text = '<p>Текст</p><sx-block type="content" content="news" section="current" exclude="current" sort="date" limit="3" view="more">запасной</sx-block><sx-block type="content" content="news" sort="date" limit="2" schema="faq" view="ask"></sx-block>';
+        $db->prepare("INSERT INTO cms_content_element (cms_site_id,content_id,tree_id,code,name,active,published_at,meta_title,seo_h1,description_full) VALUES (6,1,?,?,?,'Y',?,'','',?)")->execute([$tree, "sxt-$key", "Испытание $key", time() - 5, $text]);
+        $ids[$key] = $db->lastInsertId();
+    }
+    $flush();
+    exec('rm -rf /app/new/frontend/web/uploads/site-blocks');
+    foreach (['первый показ', 'из кеша'] as $try) {
+        $html = fetch([[8094, "/sxt-a-{$ids['a']}"]])[0][1];
+        ok((bool) preg_match('~<section[^>]*class="more">.*?</section>~s', $html, $m), "$try: ".substr($html, 0, 300));
+        ok(str_contains($m[0], "<h2>Испытание a|record|$name</h2>") && str_contains($m[0], 'Испытание b') && substr_count($m[0], 'Испытание a') === 1, "$try: ".$m[0]);
+        $head = strstr($html, '</head>', true);
+        same(2, preg_match_all('~<link href="(/uploads/site-blocks/[^"]+)" rel="stylesheet">~', $head, $css), "$try: стили в head");
+        ok(str_contains($css[1][0], '/tag-') && str_contains($css[1][1], '/more-') && strpos($head, '/uploads/site-blocks/') > strrpos($head, '.css?v='), "$try: после темы, фрагмент раньше шаблона");
+        ok(!str_contains(strstr($html, '</head>'), '/uploads/site-blocks/'), $try);
+        same(1, substr_count($html, '"@type":"FAQPage"'), $try);
+    }
+    foreach ($css[1] as $path) {
+        [$status, $text] = fetch([[8094, $path]])[0];
+        same(200, $status, $path);
+        ok(str_contains($text, '{'), $text);
+    }
+    // на странице раздела current — сам раздел, исключать нечего
+    $path = put($db, 'sxt-now', 'html-content', '<sx-block type="content" content="news" section="current" view="more">запасной</sx-block>');
+    $flush();
+    ok(str_contains($html = fetch([[8094, $path]])[0][1], '<h2>') === false && !str_contains($html, 'запасной'), 'в разделе нет статей — нет и обёртки');
+    same(0, preg_match_all('~/uploads/site-blocks/~', $html), 'и стилей');
+    $db->exec("DELETE FROM cms_content_element WHERE code LIKE 'sxt-%'");
+});
 $db->exec("DELETE FROM cms_tree WHERE code='sxt-part'");
 $db->exec("DELETE FROM cms_tree WHERE code LIKE 'sxt-%' AND code<>'sxt-live'");
 finish();

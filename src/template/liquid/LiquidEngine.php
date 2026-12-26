@@ -60,7 +60,7 @@ final class LiquidEngine implements TemplateEngine
 
             return $checker->check($template, $parsed);
         } catch (\Throwable $error) {
-            return new CheckResult([$this->issue($error, $template->code)]);
+            return new CheckResult([$this->issue($error, $template->code)], [], [], false);
         }
     }
 
@@ -92,7 +92,7 @@ final class LiquidEngine implements TemplateEngine
             $budget->stop();
         }
 
-        return new RenderResult($error ? '' : $html, $error, array_values($scope->notices), $budget->steps - $steps, $budget->bytes - $bytes);
+        return new RenderResult($error ? '' : $html, $error, array_values($scope->notices), $budget->steps - $steps, $budget->bytes - $bytes, array_map('strval', array_keys($scope->fragments)));
     }
 
     private function parse(Template $template): ParsedTemplate

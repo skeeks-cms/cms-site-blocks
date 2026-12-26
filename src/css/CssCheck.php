@@ -1,0 +1,126 @@
+<?php
+namespace skeeks\siteblocks\css;
+
+/**
+ * Можно ли отдать этот CSS посетителю. Запрещено то, чем стиль выходит за свой файл: чужой адрес (через него же утекает содержимое
+ * полей страницы), подключение других файлов и незакрытые скобки, кавычки и комментарии, которые испортили бы стили после него.
+ * Как выглядит страница, проверка не судит: стиль пишет тот, кому доверено её менять.
+ */
+final class CssCheck
+{
+    /** Подключают файл или меняют чтение всего текста. */
+    private const AT_RULES = ['import', 'charset', 'namespace'];
+    /** Строка внутри них — адрес, как в url(). */
+    private const URL_FUNCTIONS = ['url', 'src', 'image', 'image-set', '-webkit-image-set', 'cross-fade', '-webkit-cross-fade', 'url-prefix', 'domain'];
+
+    private const NAME = '(?:[a-z0-9_-]|[^\x00-\x7F]|\\\\(?:[0-9a-f]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-f\r\n\f]))';
+
+    /** @return array{0: string, 1: string, 2: int}|null код, сообщение и строка первой ошибки */
+    public static function error(string $css): ?array
+    {
+        $length = strlen($css);
+        $line = fn (int $at) => substr_count($css, "\n", 0, min($at, $length)) + 1;
+        if (!mb_check_encoding($css, 'UTF-8') || preg_match('~[\x00-\x08\x0B\x0E-\x1F\x7F]~', $css)) {
+            return ['css.encoding', 'В стилях есть управляющие символы или неверная кодировка', 1];
+        }
+        // В файле это безвредно, но те же стили могут попасть в тег style.
+        if (preg_match('~</|<!--|-->~', $css, $m, PREG_OFFSET_CAPTURE)) {
+            return ['css.html', 'В стилях нет места тегам и комментариям HTML', $line($m[0][1])];
+        }
+        $stack = [];
+        $i = 0;
+        while ($i < $length) {
+            $char = $css[$i];
+            if ($char === '/' && ($css[$i + 1] ?? '') === '*') {
+                $end = strpos($css, '*/', $i + 2);
+                if ($end === false) {
+                    return ['css.syntax', 'Комментарий не закрыт', $line($i)];
+                }
+                $i = $end + 2;
+                continue;
+            }
+            if ($char === '"' || $char === "'") {
+                // Перевод строки внутри кавычек браузер считает их концом и ошибкой.
+                if (!preg_match($char === '"' ? '~\G"((?:[^"\\\\\r\n\f]|\\\\(?:\r\n|.))*+)"~s' : "~\\G'((?:[^'\\\\\r\n\f]|\\\\(?:\r\n|.))*+)'~s", $css, $m, 0, $i)) {
+                    return ['css.syntax', 'Кавычки не закрыты', $line($i)];
+                }
+                if (in_array(end($stack)[1] ?? '', self::URL_FUNCTIONS, true) && !self::isOwnUrl(self::decode($m[1]))) {
+                    return self::foreign($m[1], $line($i));
+                }
+                $i += strlen($m[0]);
+                continue;
+            }
+            if (preg_match('~\G(@?)('.self::NAME.'+)(\(?)~i', $css, $m, 0, $i)) {
+                $name = strtolower(self::decode($m[2]));
+                if ($m[1] === '@' && in_array($name, self::AT_RULES, true)) {
+                    return ['css.import', "Правило @$name не ставится: стили пишутся в самом шаблоне", $line($i)];
+                }
+                if (in_array($name, ['expression', 'behavior', '-moz-binding'], true)) {
+                    return ['css.code', "Стиль $name выполняет код в старых браузерах", $line($i)];
+                }
+                $i += strlen($m[0]);
+                if ($m[3] === '(') {
+                    // Адрес без кавычек браузер читает целиком, до скобки.
+                    if (in_array($name, ['url', 'url-prefix', 'domain'], true) && !preg_match('~\G\s*["\']~', $css, $q, 0, $i)) {
+                        if (!preg_match('~\G\s*((?:[^\s"\'()\\\\]|\\\\(?:[0-9a-f]{1,6}\s?|.))*)\s*\)~is', $css, $q, 0, $i)) {
+                            return ['css.syntax', 'Адрес в url() записан неверно', $line($i)];
+                        }
+                        if (!self::isOwnUrl(self::decode($q[1]))) {
+                            return self::foreign($q[1], $line($i));
+                        }
+                        $i += strlen($q[0]);
+                        continue;
+                    }
+                    $stack[] = ['(', $name];
+                }
+                continue;
+            }
+            if ($char === '(' || $char === '[' || $char === '{') {
+                $stack[] = [$char, ''];
+            } elseif ($char === ')' || $char === ']' || $char === '}') {
+                $open = array_pop($stack);
+                if ($open === null || $open[0] !== ['}' => '{', ']' => '[', ')' => '('][$char]) {
+                    return ['css.syntax', "Лишняя скобка «{$char}»", $line($i)];
+                }
+            } elseif ($char === '\\') {
+                return ['css.syntax', 'Непонятный знак «\\»', $line($i)];
+            }
+            $i++;
+        }
+
+        return $stack ? ['css.syntax', 'Не закрыта скобка «'.end($stack)[0].'»', $line($length)] : null;
+    }
+
+    /**
+     * Свой адрес: от корня сайта, метка внутри страницы или картинка и шрифт прямо в стиле. Относительный адрес считался бы от папки
+     * файла стилей, а не от страницы, — его автор почти наверняка имел в виду другим.
+     */
+    private static function isOwnUrl(string $url): bool
+    {
+        $url = trim($url);
+        // Браузер выбрасывает табуляцию и переводы строк и читает «\» как «/»: /\t/чужой.сайт — чужой.
+        if (preg_match('~[\x00-\x20\\\\]~', $url)) {
+            return false;
+        }
+
+        return (bool) preg_match('~^(/(?!/)|\#|data:(image/(png|gif|jpeg|webp|avif|svg\+xml)|font/[\w.+-]+|application/(x-)?font[\w.+-]*)[;,])~i', $url);
+    }
+
+    private static function foreign(string $url, int $line): array
+    {
+        return ['css.url', 'Адрес «'.mb_substr($url, 0, 60).'» в стилях не ставится: только файлы этого сайта от корня, например /uploads/…', $line];
+    }
+
+    private static function decode(string $text): string
+    {
+        return (string) preg_replace_callback('~\\\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\r\n\f])|(.))~isu', function ($m) {
+            if ($m[1] !== '') {
+                $code = hexdec($m[1]);
+
+                return $code > 0 && $code <= 0x10FFFF && ($code < 0xD800 || $code > 0xDFFF) ? mb_chr($code, 'UTF-8') : "\u{FFFD}";
+            }
+
+            return ($m[2] ?? '') !== '' ? '' : $m[3];
+        }, $text);
+    }
+}

@@ -49,7 +49,7 @@ final class FieldChecker
         $uses = array_keys($this->uses);
         sort($uses);
 
-        return new CheckResult(array_values($this->issues), $uses);
+        return new CheckResult(array_values($this->issues), $uses, array_map('strval', array_keys($this->fragmentUses)));
     }
 
     private function template(Template $template, ParsedTemplate $parsed): void
@@ -139,7 +139,10 @@ final class FieldChecker
                 return $env;
 
             case $node instanceof ElementTag:
-                [$type] = $this->lookup($node->record, $env);
+                [$type, , $path] = $this->lookup($node->record, $env);
+                if ($path !== '') { // элементу пакета может понадобиться любое поле записи
+                    $this->uses[$path.'.*'] = true;
+                }
                 if ($type !== null && !($type->kind === 'object' && $type->name === $node::RECORD)) {
                     $this->issue('element.record', "{$node->debugLabel()} принимает запись «".$node::RECORD."», здесь {$type->label()}");
                 }

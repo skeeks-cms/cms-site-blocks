@@ -170,3 +170,23 @@ test('template.dynamic', function () {
         throw new Exception("не отказано: $source");
     }
 });
+
+// --- стили шаблона
+use skeeks\siteblocks\css\CssCheck;
+test('css.good', function () {
+    foreach (['', '.a{color:red}', "@media (width < 600px) and (min-width: 10px) {\n .a > b::before { content: \"\\201C\"; }\n}", '.w-1\/2{width:50%}', '.a{background:url(/uploads/a.png) no-repeat, url("/i.svg#x"), url( \'data:image/png;base64,AA==\' )}', '.a{mask:url(#m)}', '@font-face{font-family:x;src:url(/uploads/x.woff2) format("woff2")}',
+        '.a{background:image-set("/a.png" 1x, "/b.png" 2x type("image/png"))}', ':root{--x:calc((1px + 2px) * 3)}', '/* @import "x"; url(//evil) } */ .a{}', '.a{background:url(/**//b.png)}', '.a[data-x="http://a.ru"]{color:red}', '.a{content:"https://a.ru"}', '@supports (display:grid){.a{}}', '.a{transition:all .2s;margin:-1px}'] as $css) {
+        same(null, CssCheck::error($css), $css);
+    }
+});
+foreach ([
+    'import' => ['css.import', '@import "/a.css";'], 'import-case' => ['css.import', '@ImPoRt url(/a.css);'], 'import-escape' => ['css.import', '@\69mport "/a.css";'], 'import-escape2' => ['css.import', '@i\6d port "/a.css";'], 'charset' => ['css.import', '@charset "utf-7";'],
+    'url' => ['css.url', '.a{background:url(https://evil.test/x)}'], 'url-double' => ['css.url', '.a{background:url(//evil.test/x)}'], 'url-quoted' => ['css.url', '.a{background:url( "//evil.test/x" )}'], 'url-escape-name' => ['css.url', '.a{background:\75rl(//evil.test/x)}'], 'url-escape' => ['css.url', '.a{background:url(\2f\2f evil.test/x)}'],
+    'url-escape-quoted' => ['css.url', '.a{background:url("/\2f evil.test/x")}'], 'url-backslash' => ['css.url', '.a{background:url("/\\\\evil.test/x")}'], 'url-tab' => ['css.url', ".a{background:url(\"/\t/evil.test\")}"], 'url-continued' => ['css.url', ".a{background:url(\"/\\\n/evil.test\")}"], 'url-relative' => ['css.url', '.a{background:url(a.png)}'], 'url-js' => ['css.url', '.a{background:url("javascript:alert(1)")}'],
+    'url-html' => ['css.url', '.a{background:url("data:text/html,1")}'], 'url-var' => ['css.url', ':root{--x:url(//evil.test)}'], 'image-set' => ['css.url', '.a{background:image-set("//evil.test/x" 1x)}'], 'image-set-webkit' => ['css.url', '.a{background:-webkit-image-set("//evil.test/x" 1x)}'], 'image' => ['css.url', '.a{background:image("https://evil.test")}'], 'src' => ['css.url', '.a{background:src("//evil.test/x")}'],
+    'comment-open' => ['css.syntax', '.a{} /* x'], 'brace-open' => ['css.syntax', '.a{color:red'], 'brace-extra' => ['css.syntax', '.a{}}'], 'brace-mixed' => ['css.syntax', '.a{(}'], 'quote-open' => ['css.syntax', '.a{content:"x}'], 'quote-line' => ['css.syntax', ".a{content:\"x\n\"}"],
+    'style-close' => ['css.html', '.a{}</style><script>1</script>'], 'style-close-string' => ['css.html', '.a{content:"</style>"}'], 'html-comment' => ['css.html', '<!-- .a{} -->'], 'null' => ['css.encoding', ".a\0{}"], 'expression' => ['css.code', '.a{width:expression(alert(1))}'], 'binding' => ['css.code', '.a{-moz-binding:url(/x.xml)}'], 'url-space' => ['css.syntax', '.a{background:url(/a b)}'],
+] as $id => [$code, $css]) {
+    test("css.bad.$id", fn () => same($code, CssCheck::error($css)[0] ?? null, $css));
+}
+test('css.line', fn () => same(3, CssCheck::error(".a{}\n/* 1 */\n@import \"x\";")[2]));

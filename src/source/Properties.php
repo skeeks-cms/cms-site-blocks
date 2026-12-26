@@ -16,13 +16,13 @@ use yii\db\Query;
  * Дополнительные поля записей и разделов: item.props.<код>. Вид поля берётся из его настройки, поэтому поле,
  * созданное сегодня, работает в шаблоне без кода. Значения всего списка читаются одним запросом.
  *
- * Поля-ссылки на записи и разделы не описаны: их нет в шаблоне, пока нет связей (Ш2-2б).
+ * Поле-ссылка отдаёт поля связанной записи или раздела, до двух связей от элемента: item.props.city.props.region.name.
  */
 final class Properties
 {
     private const MANY = 100;
 
-    /** @param array<string, array{ids: list<int>, kind: string, multiple: bool, name: string}> $fields код => поле */
+    /** @param array<string, array{ids: list<int>, kind: string, multiple: bool, name: string, target: ?int}> $fields код => поле */
     private function __construct(
         private readonly string $valueTable,
         private readonly string $enumTable,
@@ -39,7 +39,7 @@ final class Properties
 
     private static function contentFields(int $siteId, ?int $contentId): array
     {
-        $query = (new Query)->select(['p.id', 'p.code', 'p.name', 'p.property_type', 'p.component', 'p.is_multiple', 'p.cms_site_id'])
+        $query = (new Query)->select(['p.id', 'p.code', 'p.name', 'p.property_type', 'p.component', 'p.component_settings', 'p.is_multiple', 'p.cms_site_id'])
             ->from(['p' => '{{%cms_content_property}}'])->andWhere(['p.is_active' => 1])
             ->andWhere(['or', ['p.cms_site_id' => null], ['p.cms_site_id' => $siteId]])
             // Поле сайта важнее общего с тем же кодом.
@@ -54,7 +54,7 @@ final class Properties
     /** Поля разделов всех типов: в одном списке бывают разделы разных типов. */
     public static function tree(SourceContext $context): self
     {
-        $fields = $context->cache->remember(['tree-props'], [DataTags::schema()], fn () => self::fields((new Query)->select(['id', 'code', 'name', 'property_type', 'component', 'is_multiple'])->from('{{%cms_tree_type_property}}')
+        $fields = $context->cache->remember(['tree-props'], [DataTags::schema()], fn () => self::fields((new Query)->select(['id', 'code', 'name', 'property_type', 'component', 'component_settings', 'is_multiple'])->from('{{%cms_tree_type_property}}')
             ->andWhere(['is_active' => 1])->orderBy(['priority' => SORT_ASC, 'id' => SORT_ASC])->all(\Yii::$app->db), true));
 
         return new self('{{%cms_tree_property}}', '{{%cms_tree_type_property_enum}}', $fields);
@@ -69,10 +69,11 @@ final class Properties
             if ($kind === null || !preg_match('~^[a-zA-Z]\w*$~D', $code)) {
                 continue;
             }
+            $target = $kind === 'content' ? self::target((string) $row['component_settings']) : null;
             $known = $fields[$code] ?? null;
             if ($known === null) {
-                $fields[$code] = ['ids' => [(int) $row['id']], 'kind' => $kind, 'multiple' => (bool) $row['is_multiple'], 'name' => (string) $row['name']];
-            } elseif ($together && $known['kind'] === $kind && $known['multiple'] === (bool) $row['is_multiple']) {
+                $fields[$code] = ['ids' => [(int) $row['id']], 'kind' => $kind, 'multiple' => (bool) $row['is_multiple'], 'name' => (string) $row['name'], 'target' => $target];
+            } elseif ($together && $known['kind'] === $kind && $known['multiple'] === (bool) $row['is_multiple'] && $known['target'] === $target) {
                 $fields[$code]['ids'][] = (int) $row['id'];
             } elseif ($together) {
                 // Один код, разный смысл у разных типов разделов: поле, которое значит то одно, то другое, в шаблон не идёт.
@@ -81,6 +82,14 @@ final class Properties
         }
 
         return array_diff_key($fields, $mixed);
+    }
+
+    /** Вид содержимого, на который ссылается поле; null — любой. */
+    private static function target(string $settings): ?int
+    {
+        $data = str_starts_with($settings, '{') ? json_decode($settings, true) : @unserialize($settings, ['allowed_classes' => false]);
+
+        return is_array($data) && is_scalar($data['content_id'] ?? null) ? ((int) $data['content_id'] ?: null) : null;
     }
 
     private static function kind(string $type, string $component): ?string
@@ -98,12 +107,14 @@ final class Properties
                 PropertyType::CODE_LIST => 'enum',
                 PropertyType::CODE_BOOL => 'bool',
                 PropertyType::CODE_STORAGE_FILE => 'file',
+                PropertyType::CODE_ELEMENT => 'content',
+                PropertyType::CODE_TREE => 'section',
                 default => null,
             },
         };
     }
 
-    public function type(): Type
+    public function type(SourceContext $context): Type
     {
         $types = [];
         foreach ($this->fields as $code => $field) {
@@ -114,6 +125,8 @@ final class Properties
                 'date' => Type::date(),
                 'number' => Type::float(),
                 'bool' => Type::bool(),
+                'content' => Type::link('content', fn () => ContentRecords::fields($context, $field['target'])),
+                'section' => Type::link('section', fn () => SectionRecords::fields($context)),
                 'point' => Type::object('point', ['lat' => Type::float(), 'lng' => Type::float()]),
                 'file' => Type::object('file', ['name' => Type::string(), 'url' => Type::url(), 'size' => Type::int(), 'ext' => Type::string(), 'image' => Type::image()]),
             };
@@ -138,9 +151,19 @@ final class Properties
         $rows = (new Query)->select(['element_id', 'property_id', 'value'])->from($this->valueTable)
             ->andWhere(['element_id' => $ownerIds, 'property_id' => array_keys($codes)])->orderBy(['id' => SORT_ASC])->limit(20000)->all(\Yii::$app->db);
 
-        $enumIds = $fileIds = [];
+        $enumIds = $fileIds = $links = $seen = [];
         foreach ($rows as $row) {
-            $kind = $this->fields[$codes[$row['property_id']]]['kind'];
+            $code = $codes[$row['property_id']];
+            $kind = $this->fields[$code]['kind'];
+            if ($kind === 'content' || $kind === 'section') {
+                // Предел — до загрузки: 60 дилеров по 100 брендов — это уже 6 тысяч записей.
+                if (($seen[$code][$row['element_id']] = ($seen[$code][$row['element_id']] ?? 0) + 1) > $context->links->perField) {
+                    $context->notice('limit.links', "В поле «{$code}» больше {$context->links->perField} связей, остальные не выведены");
+                } else {
+                    $links[$code][(int) $row['value']] = true;
+                }
+                continue;
+            }
             if ($kind === 'enum') {
                 $enumIds[(int) $row['value']] = true;
             } elseif ($kind === 'file') {
@@ -149,12 +172,21 @@ final class Properties
         }
         $enums = $enumIds ? (new Query)->select(['value', 'id'])->from($this->enumTable)->andWhere(['id' => array_keys($enumIds)])->indexBy('id')->column(\Yii::$app->db) : [];
         $files = Files::load(array_keys($fileIds));
+        $linked = $this->linked($links, $context, $prefix);
+        $seen = [];
 
         $result = [];
         foreach ($rows as $row) {
             $code = $codes[$row['property_id']];
             $field = $this->fields[$code];
-            $value = $this->value($field['kind'], (string) $row['value'], $enums, $files, $context);
+            if ($field['kind'] === 'content' || $field['kind'] === 'section') {
+                if (($seen[$code][$row['element_id']] = ($seen[$code][$row['element_id']] ?? 0) + 1) > $context->links->perField) {
+                    continue;
+                }
+                $value = $linked[$code][(int) $row['value']] ?? null;
+            } else {
+                $value = $this->value($field['kind'], (string) $row['value'], $enums, $files, $context);
+            }
             if ($value === null) {
                 continue;
             }
@@ -168,6 +200,50 @@ final class Properties
         }
 
         return $result;
+    }
+
+    /**
+     * Связанные записи каждого поля — одной загрузкой на весь список. Недоступной посетителю записи здесь просто нет.
+     *
+     * @param array<string, array<int, true>> $links код поля => номера
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    private function linked(array $links, SourceContext $context, string $prefix): array
+    {
+        $result = [];
+        foreach ($links as $code => $ids) {
+            $ids = array_keys(array_filter($ids, fn ($id) => $id > 0, ARRAY_FILTER_USE_KEY));
+            $granted = $context->links->take(count($ids));
+            if ($granted < count($ids)) {
+                $context->notice('limit.links', 'Связанных записей слишком много, часть не выведена: поле «'.$code.'»');
+                $context->incomplete = $context->incomplete || $context->links->pageIsFull();
+                $ids = array_slice($ids, 0, $granted);
+            }
+            $field = $this->fields[$code];
+            $path = "$prefix.$code".($field['multiple'] ? '[]' : '');
+            $result[$code] = $field['kind'] === 'content' ? ContentRecords::linked($ids, $field['target'], $context, $path) : SectionRecords::linked($ids, $context, $path);
+        }
+
+        return $result;
+    }
+
+    /** @return list<string>|null метки данных по связям, названным в шаблоне; null — кешировать нельзя */
+    public function tags(SourceContext $context, string $prefix): ?array
+    {
+        $tags = [];
+        foreach ($this->fields as $code => $field) {
+            if (($field['kind'] !== 'content' && $field['kind'] !== 'section') || !$context->uses("$prefix.$code")) {
+                continue;
+            }
+            $path = "$prefix.$code".($field['multiple'] ? '[]' : '');
+            $more = $field['kind'] === 'content' ? ContentRecords::tags($field['target'], $context, $path) : SectionRecords::tags($context, $path);
+            if ($more === null) {
+                return null;
+            }
+            array_push($tags, ...$more);
+        }
+
+        return $tags;
     }
 
     /** @param array<int, StorageFile> $files */
@@ -206,13 +282,16 @@ final class Properties
      * @param string $name код, каким он пришёл из HTML: имена атрибутов браузер и разборщик приводят к строчным
      * @param list<string> $values
      */
-    public function filter(ActiveQuery $query, string $owner, string $name, array $values): void
+    public function filter(ActiveQuery $query, string $owner, string $name, array $values, SourceContext $context): void
     {
         $codes = array_values(array_filter(array_keys($this->fields), fn ($code) => strcasecmp($code, $name) === 0));
         if (count($codes) !== 1) {
             throw new BlockError('param.filter', $codes ? "Полей с кодом $name несколько: они различаются только регистром" : "Поля $name для отбора нет, есть: ".implode(', ', array_keys($this->fields)));
         }
         $field = $this->fields[$codes[0]];
+        if (in_array('current', $values, true) && $field['kind'] !== 'content' && $field['kind'] !== 'section') {
+            throw new BlockError('param.filter', "Поле $name — не ссылка: current отбирает по открытой записи или разделу");
+        }
         $found = (new Query)->select('element_id')->from($this->valueTable)->andWhere(['property_id' => $field['ids']]);
         switch ($field['kind']) {
             case 'string':
@@ -237,9 +316,42 @@ final class Properties
                     return;
                 }
                 break;
+            case 'content':
+                $found->andWhere(['value_enum' => $this->elements($field['target'], $values, $name, $context)]);
+                break;
+            case 'section':
+                $found->andWhere(['value_enum' => array_map(fn ($value) => $value === 'current'
+                    ? (int) ($context->page->section?->id ?? throw new BlockError('current.missing', 'На этой странице нет открытого раздела'))
+                    : (int) Sections::find($value, (int) $context->site->id)->id, $values)]);
+                break;
             default:
                 throw new BlockError('param.filter', "По полю $name отбирать нельзя");
         }
         $query->andWhere([$owner => $found]);
+    }
+
+    /** Записи, на которые ссылается поле: номера, коды или открытая сейчас. */
+    private function elements(?int $target, array $values, string $name, SourceContext $context): array|Query
+    {
+        $ids = $codes = [];
+        foreach ($values as $value) {
+            if ($value === 'current') {
+                $element = $context->page->element;
+                if (!$element || ($target && (int) $element->content_id !== $target)) {
+                    throw new BlockError('current.missing', "На этой странице не открыта запись, на которую ссылается поле $name");
+                }
+                $ids[] = (int) $element->id;
+            } elseif (ctype_digit($value)) {
+                $ids[] = (int) $value;
+            } else {
+                $codes[] = $value;
+            }
+        }
+        if (!$codes) {
+            return $ids;
+        }
+
+        return (new Query)->select('id')->from('{{%cms_content_element}}')->andWhere(['cms_site_id' => $context->site->id])
+            ->andFilterWhere(['content_id' => $target])->andWhere(['or', ['id' => $ids], ['code' => $codes]]);
     }
 }

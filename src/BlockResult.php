@@ -7,7 +7,7 @@ final class BlockResult
     /** @param list<array{0: string, 1: string}> $notices */
     public function __construct(
         public readonly string $html,
-        /** ok, empty, error */
+        /** ok, empty, off (вне срока from — until), error */
         public readonly string $status,
         public readonly string $code = '',
         public readonly string $message = '',

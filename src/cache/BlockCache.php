@@ -6,7 +6,10 @@ use yii\caching\CacheInterface;
 final class BlockCache
 {
     /** Меняется вместе с тем, что лежит в кеше. */
-    private const FORMAT = 1;
+    private const FORMAT = 2;
+
+    /** @var array<string, mixed> прочитанное этим блоком: одно и то же описание полей нужно ему много раз */
+    private array $memo = [];
 
     public function __construct(private readonly CacheInterface $cache, private readonly int $duration) {}
 
@@ -37,6 +40,10 @@ final class BlockCache
     /** @param list<string> $tags */
     public function remember(array $key, array $tags, callable $load): mixed
     {
+        $name = serialize($key);
+        if (array_key_exists($name, $this->memo)) {
+            return $this->memo[$name];
+        }
         $value = $this->get($key);
         if ($value === false) {
             $dependency = $this->depend($tags);
@@ -44,6 +51,6 @@ final class BlockCache
             $this->set($key, $value, $dependency);
         }
 
-        return $value;
+        return $this->memo[$name] = $value;
     }
 }

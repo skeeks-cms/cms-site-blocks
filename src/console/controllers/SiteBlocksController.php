@@ -30,6 +30,7 @@ class SiteBlocksController extends Controller
     {
         return array_merge(parent::options($actionID), ['site'], match ($actionID) {
             'save' => ['note', 'name', 'with', 'publish'],
+            'fragment' => ['note', 'name', 'publish'],
             'publish', 'source' => ['with'],
             default => [],
         });
@@ -84,7 +85,7 @@ class SiteBlocksController extends Controller
     {
         foreach ($this->views()->all() as $view) {
             $current = $view->currentVersion;
-            $this->stdout(str_pad($view->code, 24).str_pad($view->source, 12).($current ? "редакция {$current->version}" : 'не опубликован').($view->is_active ? '' : ', выключен')."  {$view->name}\n");
+            $this->stdout(str_pad($view->code, 24).str_pad($view->purpose === 'fragment' ? 'фрагмент' : $view->source, 12).($current ? "редакция {$current->version}" : 'не опубликован').($view->is_active ? '' : ', выключен')."  {$view->name}\n");
         }
 
         return ExitCode::OK;
@@ -120,6 +121,49 @@ class SiteBlocksController extends Controller
         if ($this->publish) {
             $this->views()->publish($view, $version, $this->attributes());
             $this->stdout("Опубликована\n");
+        }
+
+        return ExitCode::OK;
+    }
+
+    /**
+     * Сохраняет фрагмент из папки: item.liquid, params.json ({"text": "string", "url": "url?"}), style.css.
+     */
+    public function actionFragment(string $code, string $dir): int
+    {
+        $read = fn (string $file) => is_file("$dir/$file") ? (string) file_get_contents("$dir/$file") : '';
+        $params = $read('params.json') === '' ? [] : json_decode($read('params.json'), true);
+        if (!is_array($params)) {
+            throw new BlockError('fragment.params', "$dir/params.json — не JSON вида {\"имя\": \"вид\"}");
+        }
+        $parts = ['item' => $read('item.liquid'), 'css' => $read('style.css'), 'js' => $read('script.js')];
+        $issues = $this->blocks()->checkFragment($code, $parts, $params);
+        foreach ($issues as $issue) {
+            $this->stderr("$issue\n", Console::FG_RED);
+        }
+        if ($issues) {
+            return ExitCode::DATAERR;
+        }
+        $view = $this->views()->find($code) ?? $this->views()->create($code, $this->name ?: $code, '', 'fragment');
+        if ($view->purpose !== 'fragment') {
+            throw new BlockError('view.source', "«{$code}» — шаблон блока, а не фрагмент");
+        }
+        $version = $this->views()->addVersion($view, $parts, $this->note, $params);
+        $this->stdout("Фрагмент {$view->code}: редакция {$version->version}\n");
+        if ($this->publish) {
+            $this->views()->publish($view, $version);
+            $this->stdout("Опубликована\n");
+        }
+
+        return ExitCode::OK;
+    }
+
+    /** Где стоит фрагмент: шаблоны и другие фрагменты. */
+    public function actionUsage(string $code): int
+    {
+        $this->view($code);
+        foreach ($this->views()->usage($code) as $view) {
+            $this->stdout("{$view->code}  {$view->name}\n");
         }
 
         return ExitCode::OK;

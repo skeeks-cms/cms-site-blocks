@@ -13,15 +13,20 @@ final class Param
         public readonly mixed $default = null,
         public readonly bool $required = false,
         public readonly int $max = 0,
+        /** принимает значение current: то, что открыто */
+        public readonly bool $current = false,
     ) {}
 
     /** Символьный код, путь раздела или номер. */
     public static function code(string $title): self { return new self('code', $title); }
 
+    /** Раздел: код, путь, номер или current. */
+    public static function section(string $title): self { return new self('section', $title, [], null, false, 0, true); }
+
     public static function int(string $title, int $default, int $max): self { return new self('int', $title, [], $default, false, $max); }
 
     /** Номера через запятую. */
-    public static function ids(string $title, int $max): self { return new self('ids', $title, [], null, false, $max); }
+    public static function ids(string $title, int $max, bool $current = false): self { return new self('ids', $title, [], null, false, $max, $current); }
 
     /** @param list<string> $values */
     public static function enum(string $title, array $values, ?string $default = null): self { return new self('enum', $title, $values, $default); }
@@ -29,9 +34,9 @@ final class Param
     public static function bool(string $title, bool $default): self { return new self('bool', $title, ['yes', 'no'], $default); }
 
     /** Несколько значений через «|». Имя такого параметра в описании источника кончается на «*»: filter-*. */
-    public static function values(string $title): self { return new self('values', $title); }
+    public static function values(string $title): self { return new self('values', $title, [], null, false, 0, true); }
 
-    public function required(): self { return new self($this->kind, $this->title, $this->values, $this->default, true, $this->max); }
+    public function required(): self { return new self($this->kind, $this->title, $this->values, $this->default, true, $this->max, $this->current); }
 
     public function parse(string $name, string $text): mixed
     {
@@ -41,6 +46,7 @@ final class Param
         }
         switch ($this->kind) {
             case 'code':
+            case 'section':
                 if (!preg_match('~^[\w-]+(/[\w-]+)*$~uD', $text)) {
                     throw new BlockError('param.value', "Параметр $name: ожидается символьный код или номер");
                 }
@@ -58,6 +64,11 @@ final class Param
                 return (int) $text;
 
             case 'ids':
+                $current = $this->current && preg_match('~(^|,)\s*current\s*(,|$)~', $text);
+                if ($current && preg_match('~^\s*current\s*$~', $text)) {
+                    return ['current'];
+                }
+                $text = $current ? trim(preg_replace('~(^|,)\s*current\s*(?=,|$)~', '', $text), ', ') : $text;
                 if (!preg_match('~^\d{1,10}(\s*,\s*\d{1,10})*$~D', $text)) {
                     throw new BlockError('param.value', "Параметр $name: номера через запятую, например 101,205");
                 }
@@ -66,7 +77,7 @@ final class Param
                     throw new BlockError('limit.items', "Параметр $name: не больше {$this->max} номеров");
                 }
 
-                return $ids;
+                return $current ? [...$ids, 'current'] : $ids;
 
             case 'bool':
                 return match (strtolower($text)) {

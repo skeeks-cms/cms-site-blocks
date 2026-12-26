@@ -42,4 +42,6 @@ fi
 for x in "$CMS $BASE_CMS cms" "$THEME $BASE_THEME cms-theme-unify-v2"; do set -- $x
     git -C "$1" archive "$2" | docker exec -i sxblk-php sh -c "rm -rf /base/$3; mkdir -p /base/$3; tar x -C /base/$3" || exit 1
 done
+# Composer для проверки настоящей установки: берётся из образа, сеть ему не нужна.
+docker exec sxblk-php test -s /tmp/composer.phar || docker run --rm --network none --entrypoint cat composer:2 /usr/bin/composer | docker exec -i sxblk-php sh -c 'cat > /tmp/composer.phar'
 docker exec sxblk-php sh /wt/cms-site-blocks/tests/stand/build.sh

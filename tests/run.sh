@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Весь набор одной командой:
-#   bash tests/run.sh            движок, разбор HTML, поломки, стенд, замеры (от полутора до трёх минут)
+#   bash tests/run.sh            движок, разбор HTML, поломки, стенд, замеры (от двух до трёх минут)
 #   bash tests/run.sh offline    без стенда: база и сайт не нужны, 15 секунд
 cd "$(dirname "$0")/.." || exit 1
 export MSYS_NO_PATHCONV=1

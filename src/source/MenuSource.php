@@ -24,7 +24,7 @@ final class MenuSource implements SourceInterface
     public function params(): array
     {
         return [
-            'root' => Param::code('Раздел, подразделы которого составляют меню: код или путь. Не указан — первый уровень сайта'),
+            'root' => Param::section('Раздел, подразделы которого составляют меню: код, путь или current — открытый. Не указан — первый уровень сайта'),
             'limit' => Param::int('Пунктов на первом уровне', 60, 60),
         ];
     }

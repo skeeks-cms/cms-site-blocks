@@ -46,7 +46,7 @@ $mutations = [
     'неизвестное поле' => [$L.'FieldChecker.php', '$this->issue(\'field.unknown\', $fields ?', 'false && $this->issue(\'field.unknown\', $fields ?', 'checker', 'field.branches'],
     'проверяется только первая ветвь' => [$L.'FieldChecker.php', '$ends[] = $this->body($condition->body, $env);', 'if (count($ends) < 2) { $ends[] = $this->body($condition->body, $env); }', 'checker', 'field.assign-branches'],
     'параметры фрагмента' => [$L.'FieldChecker.php', '!$type->optional &&', 'false &&', 'checker', 'fragment.params'],
-    'шаги не считаются' => [$T.'Budget.php', '$this->steps > $this->limits->steps', 'false', 'limits', 'limit.loops'],
+    'шаги не считаются' => [$T.'Budget.php', "        if (\$this->steps > \$this->limits->steps) {", '        if (false) {', 'limits', 'limit.loops'],
     'вес тела не считается' => [$L.'SafetyPass.php', '$steps += self::weight($child);', '', 'limits', 'limit.work'],
     'текст тела не считается' => [$L.'SafetyPass.php', '$bytes += strlen($child->value);', '', 'limits', 'limit.text'],
     'вывод не считается' => [$L.'OutputNode.php', '$scope->budget->bytes(strlen($text));', '', 'limits', 'limit.output'],

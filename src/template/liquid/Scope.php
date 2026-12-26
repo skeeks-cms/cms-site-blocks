@@ -20,6 +20,9 @@ final class Scope
     /** @var array<string, Issue> */
     public array $notices = [];
 
+    /** @var array<string, true> выведенные фрагменты */
+    public array $fragments = [];
+
     public function __construct(
         public readonly Budget $budget,
         public readonly RenderHost $host,

@@ -4,12 +4,12 @@ $root = dirname(__DIR__, 2);
 $S = 'source/';
 $mutations = [
     // имя => [файл, было, стало, набор, испытание]
-    'чужой сайт в записях' => [$S.'ContentSource.php', '->cmsSite($context->site)->active()', '->active()', 'show', 'content.published'],
-    'выключенные записи' => [$S.'ContentSource.php', '->cmsSite($context->site)->active()', '->cmsSite($context->site)', 'show', 'content.published'],
-    'будущие записи' => [$S.'ContentSource.php', "['<=', \"\$table.published_at\", \$now]", "['<=', \"\$table.published_at\", \$now + 99999]", 'show', 'content.published'],
-    'снятые записи' => [$S.'ContentSource.php', "['>=', \"\$table.published_to\", \$now]", "['>=', \"\$table.published_to\", 0]", 'show', 'content.published'],
-    'доступ к записи' => [$S.'ContentSource.php', "\$content['restricted'] && (\$hidden", 'false && ($hidden', 'show', 'content.access'],
-    'закрытые записи в общем кеше' => [$S.'ContentSource.php', "if (\$content['restricted']) {", 'if (false) {', 'show', 'content.access'],
+    'чужой сайт в записях' => [$S.'ContentRecords.php', '->cmsSite($context->site)->active()', '->active()', 'show', 'content.published'],
+    'выключенные записи' => [$S.'ContentRecords.php', '->cmsSite($context->site)->active()', '->cmsSite($context->site)', 'show', 'content.published'],
+    'будущие записи' => [$S.'ContentRecords.php', "['<=', \"\$table.published_at\", \$context->now]", "['<=', \"\$table.published_at\", \$context->now + 99999]", 'show', 'content.published'],
+    'снятые записи' => [$S.'ContentRecords.php', "['>=', \"\$table.published_to\", \$context->now]", "['>=', \"\$table.published_to\", 0]", 'show', 'content.published'],
+    'доступ к записи' => [$S.'ContentRecords.php', '$restricted && ($hidden', 'false && ($hidden', 'show', 'content.access'],
+    'закрытые записи в общем кеше' => [$S.'ContentRecords.php', "\$type && \$type['active'] && \$type['restricted']", 'false', 'show', 'content.access'],
     'порядок без номера' => [$S.'ContentSource.php', "'popular' => [\"\$table.show_counter\" => SORT_DESC, \"\$table.id\" => SORT_DESC]", "'popular' => [\"\$table.show_counter\" => SORT_DESC, \"\$table.id\" => SORT_ASC]", 'show', 'content.sort'],
     'перечень без порядка' => [$S.'ListTrait.php', "isset(\$params['ids']) && !isset(\$params['sort'])", 'false', 'show', 'content.ids'],
     'выключенный вид содержимого' => [$S.'ContentTypes.php', "!\$found || !\$found['active']", '!$found', 'show', 'content.off'],
@@ -17,7 +17,7 @@ $mutations = [
     'выключенный раздел' => [$S.'Sections.php', "->andWhere(['cms_site_id' => \$siteId, 'active' => 'Y'])\n            ->andWhere(['or', ['dir'", "->andWhere(['cms_site_id' => \$siteId])\n            ->andWhere(['or', ['dir'", 'show', 'content.section.errors'],
     'подразделы под выключенным' => [$S.'Sections.php', "isset(\$open[(int) \$row['pid']])", 'true', 'show', 'content.section'],
     'ссылки разделов по кругу' => [$S.'Sections.php', 'isset($seen[(int) $target->id]) || count($seen) > self::REDIRECTS', 'count($seen) > 3 && ($target->redirect_tree_id = null) === null && false', 'show', 'section.url'],
-    'разделы чужого сайта карточками' => [$S.'SectionSource.php', "\"\$table.cms_site_id\" => \$siteId, \"\$table.active\" => 'Y'", "\"\$table.active\" => 'Y'", 'show', 'section.list'],
+    'разделы чужого сайта карточками' => [$S.'SectionRecords.php', "\"\$table.cms_site_id\" => (int) \$context->site->id, \"\$table.active\" => 'Y'", "\"\$table.active\" => 'Y'", 'show', 'section.list'],
     'контакты чужого сайта' => [$S.'ContactsSource.php', "\$where ?: ['cms_site_id' => \$siteId]", '$where', 'attack', 'attack.foreign'],
     'неизвестный параметр' => ['SiteBlocks.php', 'if (!$param) {', "if (!\$param && \$name === 'x') {", 'show', 'error.fallback'],
     'предел элементов' => [$S.'Param.php', '(int) $text > $this->max', 'false', 'show', 'error.fallback'],
@@ -32,11 +32,11 @@ $mutations = [
     'чужой шаблон источника' => ['services/ViewStore.php', "\$view['source'] !== \$source || ", '', 'show', 'error.fallback'],
     'выключенный шаблон' => ['services/ViewStore.php', "if (!\$view['active']) {", 'if (false) {', 'show', 'views.publish'],
     'публикация без проверки' => ['services/ViewStore.php', 'if ($issues) {', 'if (false) {', 'show', 'views.publish'],
-    'шаблон чужого сайта' => ['services/ViewStore.php', "->andWhere(['cms_site_id' => \$this->siteId, 'code' => \$codes])", "->andWhere(['code' => \$codes])->orderBy(['id' => SORT_ASC])", 'attack', 'attack.foreign'],
+    'шаблон чужого сайта' => ['services/ViewStore.php', "->andWhere(['cms_site_id' => \$this->siteId])->andWhere(\$where)->all(", "->andWhere(\$where)->orderBy(['id' => SORT_DESC])->all(", 'attack', 'attack.foreign'],
     'правка чужого шаблона' => ['services/ViewStore.php', '(int) $view->cms_site_id !== $this->siteId || ', '', 'show', 'views.publish'],
     'редакция чужого шаблона' => ['services/ViewStore.php', '$version && (int) $version->cms_site_view_id !== (int) $view->id', 'false', 'show', 'views.publish'],
     'редакция меняется' => ['models/CmsSiteViewVersion.php', 'if (!$insert) {', 'if (false) {', 'show', 'views.versions'],
-    'кеш без языка' => ['SiteBlocks.php', '$rule->variant, \Yii::$app->language, self::address()', '$rule->variant, self::address()', 'cache', 'cache.key'],
+    'кеш без языка' => ['SiteBlocks.php', "array_diff_key(\$variables, ['site' => 1]), \\Yii::\$app->language,", "array_diff_key(\$variables, ['site' => 1]),", 'cache', 'cache.key'],
     'кеш без адреса сайта' => ['SiteBlocks.php', ', self::address(), self::imaging()]', ', self::imaging()]', 'cache', 'cache.key'],
     'кеш без вида картинок' => ['SiteBlocks.php', ', self::address(), self::imaging()]', ', self::address()]', 'cache', 'cache.key'],
     'кеш без редакции' => ['SiteBlocks.php', "['block', (int) \$site->id, \$view['version'],", "['block', (int) \$site->id, \$view['id'],", 'cache', 'cache.key'],
@@ -47,20 +47,67 @@ $mutations = [
     'поле записи не сбрасывает' => ['cache/DataTags.php', "            case 'cms_content_element_property':\n", '', 'cache', 'cache.content'],
     'прежний вид записи не сбрасывает' => ['cache/DataTags.php', "[\$record->content_id, \$old['content_id'] ?? null]", '[$record->content_id]', 'cache', 'cache.moved'],
     'прежний сайт записи не сбрасывает' => ['cache/DataTags.php', "foreach ([\$record->cms_site_id, \$old['cms_site_id'] ?? null] as \$site) {", 'foreach ([$record->cms_site_id] as $site) {', 'cache', 'cache.moved'],
-    'выключенный раздел записи' => [$S.'ContentSource.php', "'cms_site_id' => \$siteId, 'active' => 'Y'])->all() : [];", "'cms_site_id' => \$siteId])->all() : [];", 'show', 'content.section.off'],
-    'чужой раздел записи' => [$S.'ContentSource.php', "'cms_site_id' => \$siteId, 'active' => 'Y'])->all() : [];", "'active' => 'Y'])->all() : [];", 'show', 'content.section.off'],
+    'выключенный раздел записи' => [$S.'SectionRecords.php', ", \"\$table.active\" => 'Y'", '', 'show', 'content.section.off'],
+    'чужой раздел записи' => [$S.'SectionRecords.php', "\"\$table.cms_site_id\" => (int) \$context->site->id, ", '', 'show', 'content.section.off'],
     'раздел не сбрасывает' => ['cache/DataTags.php', "return array_map(fn (\$site) => self::tree(", "return [] ?: array_map(fn (\$site) => 'x'.self::tree(", 'cache', 'cache.menu'],
     'удаление не сбрасывает' => ['cache/DataTags.php', 'BaseActiveRecord::EVENT_AFTER_UPDATE, BaseActiveRecord::EVENT_AFTER_DELETE]', 'BaseActiveRecord::EVENT_AFTER_UPDATE]', 'cache', 'cache.contacts'],
-    'ошибка не помнится' => ['SiteBlocks.php', "\$cache->set(\$key, ['error'", "false && \$cache->set(\$key, ['error'", 'cache', 'cache.error'],
-    'запрос на каждую запись' => [$S.'ContentSource.php', ": Url::to(['/cms/content-element/view', 'model' => \$model]);", ": \$model->cmsTree?->name.Url::to(['/cms/content-element/view', 'model' => \$model]);", 'load', 'load.content'],
+    'ошибка не помнится' => ['SiteBlocks.php', 'if (!$this->pageIsFull()) {', 'if (false) {', 'cache', 'cache.error'],
+    'запрос на каждую запись' => [$S.'ContentRecords.php', ": Url::to(['/cms/content-element/view', 'model' => \$model]);", ": \$model->cmsTree?->name.Url::to(['/cms/content-element/view', 'model' => \$model]);", 'load', 'load.content'],
     'загружается лишнее' => [$S.'SourceContext.php', 'if ($this->uses === null) {', 'if (true) {', 'load', 'load.uses'],
+    // --- часть «б»: связи
+    'связанная запись чужого сайта и выключенная' => [$S.'ContentRecords.php', "\$query->cmsSite(\$context->site)->active()->andWhere(", '$query->andWhere(', 'links', 'links.access'],
+    'связанная запись без срока' => [$S.'ContentRecords.php', "['<=', \"\$table.published_at\", \$context->now]", "['<=', \"\$table.published_at\", \$context->now + 99999]", 'links', 'links.access'],
+    'связанная запись без доступа' => [$S.'ContentRecords.php', "\$restricted && (\$hidden", 'false && ($hidden', 'links', 'links.permission'],
+    'связь с доступом в общем кеше' => [$S.'ContentRecords.php', "\$type && \$type['active'] && \$type['restricted']", 'false', 'links', 'links.permission'],
+    'связанная запись не сбрасывает кеш' => [$S.'Properties.php', "            array_push(\$tags, ...\$more);\n        }\n\n        return \$tags;", "        }\n\n        return \$tags;", 'links', 'links.cache'],
+    'срок связанной записи' => [$S.'ContentRecords.php', "        foreach (\$types as \$type) {\n            \$context->watch(\$type['id']);", "        foreach (\$context->watched() ? [] : \$types as \$type) {\n            \$context->watch(\$type['id']);", 'links', 'links.cache'],
+    'предел поля' => [$S.'Properties.php', "(\$seen[\$code][\$row['element_id']] ?? 0) + 1) > \$context->links->perField) {\n                    \$context->notice", "(\$seen[\$code][\$row['element_id']] ?? 0) + 1) > 9999) {\n                    \$context->notice", 'links', 'links.limits'],
+    'предел блока' => [$S.'LinkLimits.php', 'min($wanted, max(0, $this->limit - $this->taken))', '$wanted', 'links', 'links.limits'],
+    'неполный блок в общем кеше' => ['SiteBlocks.php', '$dependency && !$context->incomplete', '$dependency', 'links', 'links.limits'],
+    'запрос на каждую связь' => [$S.'SectionRecords.php', "'code' => \$tree->code, 'name' => (string) \$tree->name, 'url'", "'code' => \$tree->code, 'name' => (string) CmsTree::find()->select('name')->andWhere(['id' => \$id])->scalar(), 'url'", 'load', 'load.section'],
+    'запрос на каждую связанную запись' => [$S.'ContentRecords.php', ": Url::to(['/cms/content-element/view', 'model' => \$model]);", ": \$model->cmsSite?->id.Url::to(['/cms/content-element/view', 'model' => \$model]);", 'links', 'links.queries'],
+    'загружаются все связи' => [$S.'SourceContext.php', 'if ($this->uses === null) {', 'if (true) {', 'fragments', 'fragment.loads'],
+    // текущая страница
+    'нет раздела — список без отбора' => ['SiteBlocks.php', "\$params[\$name] = (string) (\$page->section?->id ?? throw", "if (!\$page->section) { unset(\$params[\$name]); continue; }\n                \$params[\$name] = (string) (\$page->section?->id ?? throw", 'current', 'current.section'],
+    'раздел чужого сайта открыт' => [$S.'CurrentPage.php', '$section instanceof CmsTree && (int) $section->cms_site_id === $siteId', '$section instanceof CmsTree', 'current', 'current.section'],
+    'кеш без текущей страницы' => ['SiteBlocks.php', "\$rule->variant, \$pageMatters ? \$page->key() : '',", '$rule->variant,', 'current', 'current.exclude'],
+    'кеш без данных страницы' => ['SiteBlocks.php', "array_diff_key(\$variables, ['site' => 1])", '[]', 'current', 'page.variables'],
+    'запись другого вида в current' => [$S.'Properties.php', '!$element || ($target && (int) $element->content_id !== $target)', '!$element', 'current', 'current.filter'],
+    // сроки, min-items, вопросы
+    'until входит' => ['Period.php', '$now < $end', '$now <= $end', 'current', 'period.parse'],
+    'время сервера' => ['Period.php', 'new \DateTimeZone(\Yii::$app->timeZone)', "new \\DateTimeZone('UTC')", 'current', 'period.parse'],
+    'несуществующая дата' => ['Period.php', "\$date && \$date->format(substr(\$format, 1)) === str_replace('T', ' ', \$text)", '$date', 'current', 'period.parse'],
+    'вне срока — запасной текст' => ['SiteBlocks.php', "return new BlockResult('', 'off');", "return new BlockResult(\$tag->fallback, 'off');", 'current', 'period.show'],
+    'min-items не действует' => ['SiteBlocks.php', '$empty = $count < $minItems;', '$empty = $count < 1;', 'current', 'min-items'],
+    'обёртка пустой секции' => ['SiteBlocks.php', '$result = $inner ? $this->wrap(', '$result = true ? $this->wrap(', 'current', 'min-items'],
+    'скрипт в разметке вопросов' => ['SiteBlocks.php', ' | JSON_HEX_TAG', '', 'current', 'faq.markup'],
+    'вопрос повторяется' => ['SiteBlocks.php', '$questions[md5(serialize($question))]', '$questions[uniqid("", true)]', 'current', 'faq.markup'],
+    'разметка автора повторяется' => ['SiteBlocks.php', '!$questions || $this->ownFaq ||', '!$questions ||', 'current', 'faq.markup'],
+    'вопросы невыведенного блока' => ['SiteBlocks.php', '$empty ? [] : $list->questions', '$list->questions', 'current', 'faq.markup'],
+    // фрагменты
+    'фрагмент не проверяет зависимых' => ['services/ViewStore.php', "\$view->purpose === 'fragment' && (\$broken", "false && (\$broken", 'fragments', 'fragment.dependents'],
+    'зависимые через фрагмент' => ['services/ViewStore.php', 'isset($fragments[$user]) and $queue[] = $user;', '', 'fragments', 'fragment.dependents'],
+    'стоящий фрагмент выключается' => ['services/ViewStore.php', "!\$active && \$view->purpose === 'fragment' &&", 'false &&', 'fragments', 'fragment.dependents'],
+    'кеш без редакций фрагментов' => ['SiteBlocks.php', "\$view['version'], \$facts['fragments'], \$type", "\$view['version'], \$type", 'fragments', 'fragment.version'],
+    'фрагменты двух сайтов в одном движке' => ['SiteBlocks.php', '$this->engine === null || $this->engineSite !== (int) $site->id', '$this->engine === null', 'fragments', 'fragment.site'],
+    'блок во фрагменте' => ['SiteBlocks.php', "            if (stripos(\$text, '<'.AuthorHtml::TAG) !== false) {\n                throw new TemplateError('fragment.block', 'Блок во", "            if (false) {\n                throw new TemplateError('fragment.block', 'Блок во", 'fragments', 'fragment.params'],
+    'вид параметра не проверяется' => ['services/SiteFragments.php', "                throw new TemplateError('fragment.params', \"Параметр фрагмента «{\$name}»: вида", "                \$type = Type::string();\n                false and throw new TemplateError('fragment.params', \"Параметр фрагмента «{\$name}»: вида", 'fragments', 'fragment.params'],
+    // стили
+    'стили без проверки при записи' => ['css/Stylesheets.php', "\$css === '' || \$error ||", "\$css === '' ||", 'fragments', 'css.unsafe'],
+    'стили без проверки при публикации' => ['SiteBlocks.php', "return \$error ? [new Issue(\$error[0], \$error[1], 'css', \$error[2])] : [];", 'return [];', 'fragments', 'css.unsafe'],
+    'стили раньше темы' => ['css/Stylesheets.php', "['depends' => \$after, 'appendTimestamp' => false]", "['appendTimestamp' => false]", 'fragments', 'css.page'],
+    'стили шаблона раньше фрагмента' => ['css/Stylesheets.php', '$this->files[self::FRAGMENT] + $this->files[self::VIEW]', '$this->files[self::VIEW] + $this->files[self::FRAGMENT]', 'fragments', 'css.page'],
+    'стили невыведенного фрагмента' => ['SiteBlocks.php', 'foreach (array_keys($fragments) as $code) {', 'foreach (array_keys($pointers) as $code) {
+            $this->fragments->preload("{% render \'".$code."\' %}");', 'fragments', 'css.page'],
+    'файл стилей не восстанавливается' => ['css/Stylesheets.php', '!is_file($file) && !$this->write($file, $css(), $name)', 'false', 'fragments', 'css.version'],
+    'стили пустого блока' => ['SiteBlocks.php', "        if (\$entry['parts']) {\n            foreach (\$entry['css']", "        if (true) {\n            foreach (\$entry['css']", 'fragments', 'css.page'],
 ];
 
 $queue = [];
 $bad = 0;
 $tmp = '/tmp/sx-stand-mutate';
 exec('rm -rf '.$tmp);
-foreach ($mutations as $name => [$file, $from, $to, $suite, $test]) {
+foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => [$file, $from, $to, $suite, $test]) {
     $code = file_get_contents("$root/src/$file");
     if (substr_count($code, $from) !== 1) {
         echo "НЕТ МЕСТА  $name: в $file искомое встречается ".substr_count($code, $from)." раз\n";

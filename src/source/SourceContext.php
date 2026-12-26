@@ -17,13 +17,40 @@ final class SourceContext
     /** @var list<array{0: string, 1: string}> показ состоялся, но автору стоит знать */
     public array $notices = [];
 
+    /** Одно «сейчас» на весь блок: сроки публикации сверяются с ним. */
+    public readonly int $now;
+    public readonly CurrentPage $page;
+    public readonly LinkLimits $links;
+    /** Блок вышел неполным из-за предела страницы: хранить его для других страниц нельзя. */
+    public bool $incomplete = false;
+    /** @var array<int, true> */
+    private array $watched = [];
+
     /** @param list<string>|null $uses поля, названные в шаблоне: item.name, item.props.city. null — нужны все */
     public function __construct(
         public readonly CmsSite $site,
         /** для данных, которые нужны и при показе из кеша */
         public readonly BlockCache $cache,
         private readonly ?array $uses = null,
-    ) {}
+        ?CurrentPage $page = null,
+        ?LinkLimits $links = null,
+    ) {
+        $this->now = time();
+        $this->page = $page ?? CurrentPage::detect((int) $site->id);
+        $this->links = $links ?? new LinkLimits(20, 500);
+    }
+
+    /** Вид содержимого, от сроков публикации которого зависит блок. */
+    public function watch(int $contentId): void
+    {
+        $this->watched[$contentId] = true;
+    }
+
+    /** @return list<int> */
+    public function watched(): array
+    {
+        return array_keys($this->watched);
+    }
 
     /** Назвал ли шаблон это поле. Чего не назвал, того источник не загружает. */
     public function uses(string $path): bool
@@ -32,8 +59,11 @@ final class SourceContext
             return true;
         }
         foreach ($this->uses as $use) {
-            // Запись целиком получает рабочий элемент: ему может понадобиться любое поле.
-            if ($use === 'item' || $use === "item.$path" || str_starts_with($use, "item.$path.") || str_starts_with($use, "item.{$path}[")) {
+            // «item.props.city.*» — запись целиком получает рабочий элемент: ему может понадобиться любое её поле.
+            if (str_ends_with($use, '.*') && str_starts_with("item.$path.", substr($use, 0, -1))) {
+                return true;
+            }
+            if ($use === "item.$path" || str_starts_with($use, "item.$path.") || str_starts_with($use, "item.{$path}[")) {
                 return true;
             }
         }

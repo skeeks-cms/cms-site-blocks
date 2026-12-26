@@ -11,24 +11,30 @@ trait ListTrait
     {
         return [
             'ids' => Param::ids('Выбранные вручную: номера через запятую, порядок — как перечислены', 60),
+            'exclude' => Param::ids('Кроме этих номеров; current — кроме открытой страницы', 60, true),
             'has' => Param::enum('Только элементы с картинкой', ['image']),
             'sort' => Param::enum('Порядок: own — свой, date и popular — сначала новые и популярные', $sorts),
             'limit' => Param::int('Сколько вывести', $limit, 60),
-            'filter-*' => Param::values('Значение дополнительного поля, несколько — через «|»'),
+            'filter-*' => Param::values('Значение дополнительного поля, несколько — через «|»; у поля-ссылки — номер, код или current'),
         ];
     }
 
-    private function filterList(ActiveQuery $query, array $params, string $table, Properties $properties): void
+    private function filterList(ActiveQuery $query, array $params, string $table, Properties $properties, SourceContext $context, ?int $currentId): void
     {
         if (isset($params['ids'])) {
             $query->andWhere(["$table.id" => $params['ids']]);
+        }
+        // На странице, где исключать нечего, список остаётся целым: «кроме открытой» — не отбор.
+        $exclude = array_values(array_filter(array_map(fn ($id) => $id === 'current' ? $currentId : $id, $params['exclude'] ?? [])));
+        if ($exclude) {
+            $query->andWhere(['not in', "$table.id", $exclude]);
         }
         if (isset($params['has'])) {
             $query->andWhere(['>', "$table.image_id", 0]);
         }
         foreach ($params as $name => $values) {
             if (str_starts_with($name, 'filter-')) {
-                $properties->filter($query, "$table.id", substr($name, 7), $values);
+                $properties->filter($query, "$table.id", substr($name, 7), $values, $context);
             }
         }
     }

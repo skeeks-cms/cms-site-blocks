@@ -4,15 +4,19 @@ namespace skeeks\siteblocks;
 use skeeks\cms\models\CmsSite;
 use skeeks\siteblocks\cache\BlockCache;
 use skeeks\siteblocks\cache\DataTags;
+use skeeks\siteblocks\css\CssCheck;
+use skeeks\siteblocks\css\Stylesheets;
 use skeeks\siteblocks\html\AuthorHtml;
 use skeeks\siteblocks\html\BlockTag;
 use skeeks\siteblocks\html\Markup;
 use skeeks\siteblocks\html\TemplateBlocks;
+use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
+use skeeks\siteblocks\source\CurrentPage;
+use skeeks\siteblocks\source\LinkLimits;
 use skeeks\siteblocks\source\Param;
 use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\source\SourceInterface;
-use skeeks\siteblocks\template\ArrayFragments;
 use skeeks\siteblocks\template\Budget;
 use skeeks\siteblocks\template\Issue;
 use skeeks\siteblocks\template\Limits;
@@ -22,6 +26,7 @@ use skeeks\siteblocks\template\TemplateEngine;
 use skeeks\siteblocks\template\TemplateError;
 use skeeks\siteblocks\template\Type;
 use yii\base\Component;
+use yii\web\View;
 
 /**
  * Живые данные в тексте страницы: <sx-block type="content" content="news" view="post-card"></sx-block>.
@@ -48,7 +53,27 @@ class SiteBlocks extends Component
     /** @var Limits|array общий расход страницы */
     public $pageLimits = ['steps' => 200000, 'outputBytes' => 4194304, 'seconds' => 3.0];
 
+    private const MIN_ITEMS = 'min-items';
+
+    /** Связанных записей в одном множественном поле, в блоке и на странице. */
+    public int $maxLinksInField = 20;
+    public int $maxLinks = 500;
+    public int $maxPageLinks = 2000;
+    /** Файлы стилей шаблонов. Папку пишет сайт, поэтому на общей установке у каждого она своя. */
+    public string $cssPath = '@webroot/uploads/site-blocks';
+    public string $cssUrl = '@web/uploads/site-blocks';
+
     private Budget $page;
+    private LinkLimits $pageLinks;
+    private Stylesheets $stylesheets;
+    /** @var array<string, array{question: string, answer: string}> */
+    private array $questions = [];
+    private bool $ownFaq = false;
+    private bool $attached = false;
+    private ?SiteFragments $fragments = null;
+    private int $engineSite = 0;
+    /** @var array<int, array<string, string>> */
+    private array $texts = [];
     private int $count = 0;
     private string $mark;
     private ?TemplateEngine $engine = null;
@@ -79,13 +104,18 @@ class SiteBlocks extends Component
     public function beginPage(): void
     {
         $this->page = new Budget($this->pageLimits);
+        $this->pageLinks = new LinkLimits($this->maxLinksInField, $this->maxPageLinks);
+        $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl);
         $this->count = 0;
-        $this->results = [];
+        $this->results = $this->questions = $this->texts = [];
+        $this->ownFaq = false;
     }
 
     /** Доверенный HTML с выполненными блоками. Без блоков — тот же текст, байт в байт. */
     public function prepare(string $html): string
     {
+        $this->ownFaq = $this->ownFaq || str_contains($html, 'FAQPage');
+
         return $this->join(AuthorHtml::split($html), 1);
     }
 
@@ -177,85 +207,155 @@ class SiteBlocks extends Component
         $type = $tag->attributes['type'] ?? throw new BlockError('param.missing', 'У блока нет параметра type');
         $source = $this->source($type);
         $params = $this->params($source, $tag->attributes);
+        // Срок сверяется при каждом показе, до кеша: блок появляется и пропадает в свою минуту. Запасной текст вне срока не нужен.
+        if (!Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, time())) {
+            return new BlockResult('', 'off');
+        }
         $cache = new BlockCache(\Yii::$app->cache, $this->cacheDuration);
-        $context = new SourceContext($site, $cache);
+        $page = CurrentPage::detect((int) $site->id);
+        [$params, $pageMatters] = self::resolveCurrent($source, $params, $page);
+        $context = new SourceContext($site, $cache, null, $page);
 
         $views = $this->views($site);
         $code = $tag->attributes['view'] ?? $views->placed($type, $source->placeScopes($params, $context))
             ?? throw new BlockError('view.missing', 'Не указан шаблон (view), а места для этого источника не заданы');
         $view = $views->published($code, $type);
+        $minItems = $params[self::MIN_ITEMS] ?? 1;
 
-        $rule = $source->cache($params, $context);
-        $key = null;
-        $entry = false;
-        if ($rule) {
-            ksort($params);
-            $key = ['block', (int) $site->id, $view['version'], $type, $params, $rule->variant, \Yii::$app->language, self::address(), self::imaging()];
-            $entry = $cache->get($key);
+        $errorKey = ['error', (int) $site->id, $view['version'], $views->fragments(), $params, $pageMatters ? $page->key() : ''];
+        $error = $cache->get($errorKey);
+        if ($error !== false) {
+            throw new BlockError(...$error);
         }
-        $cached = $entry !== false;
-        if ($cached) {
-            if (isset($entry['error'])) {
-                throw new BlockError(...$entry['error']);
+        $tags = [DataTags::site(), $site->getCacheTag()];
+        try {
+            $facts = $this->facts($view, $source, $site, $cache, $page);
+            $variables = $this->variables($facts, $page, $context);
+            $context = new SourceContext($site, $cache, $facts['uses'], $page, new LinkLimits($this->maxLinksInField, $this->maxLinks, $this->pageLinks));
+            $rule = $source->cache($params, $context);
+            $key = null;
+            $entry = false;
+            if ($rule) {
+                ksort($params);
+                $key = ['block', (int) $site->id, $view['version'], $facts['fragments'], $type, $params, $rule->variant, $pageMatters ? $page->key() : '',
+                    // Данные страницы, а не её номер: переименовали раздел — кусок другой, а страницам с одним разделом он общий.
+                    array_diff_key($variables, ['site' => 1]), \Yii::$app->language, self::address(), self::imaging()];
+                $entry = $cache->get($key);
             }
-            $this->page->bytes(array_sum(array_map(fn ($part) => is_string($part) ? strlen($part) : 0, $entry['parts'])));
-        } else {
-            $dependency = $rule ? $cache->depend([...$rule->tags, DataTags::site(), $site->getCacheTag()]) : null;
-            try {
-                [$entry, $until] = $this->build($view, $source, $params, $site, $cache);
-            } catch (TemplateError|BlockError $error) {
-                if ($dependency) {
-                    $cache->set($key, ['error' => [$error->issueCode, $error->getMessage()]], $dependency, null, $this->errorDuration);
+            $cached = $entry !== false;
+            if ($cached) {
+                $this->page->bytes(array_sum(array_map(fn ($part) => is_string($part) ? strlen($part) : 0, $entry['parts'])));
+            } else {
+                $dependency = $rule ? $cache->depend([...$rule->tags, ...$tags, ...($facts['logo'] ? [DataTags::files()] : [])]) : null;
+                [$entry, $until] = $this->build($view, $source, $params, $minItems, $variables, $context);
+                // Из-за предела страницы блок вышел неполным: другим страницам такой не годится.
+                if ($dependency && !$context->incomplete) {
+                    $cache->set($key, $entry, $dependency, $until);
                 }
-                throw $error;
             }
-            if ($dependency) {
-                $cache->set($key, $entry, $dependency, $until);
+        } catch (TemplateError|BlockError $error) {
+            // Предел страницы — беда этой страницы, а не блока. Нет открытой записи — беда именно её: страница есть в ключе.
+            if (!$this->pageIsFull()) {
+                $cache->set($errorKey, [$error->issueCode, $error->getMessage()], $cache->depend([DataTags::schema(), ...$tags]), null, $this->errorDuration);
+            }
+            throw $error;
+        }
+
+        $html = $this->join($entry['parts'], $depth + 1);
+        if ($entry['parts']) {
+            foreach ($entry['css'] as [$order, $name, $viewId, $versionId]) {
+                $this->stylesheets->add($order, $name, fn () => $views->parts($viewId, $versionId)['css']);
+            }
+            $this->questions += $entry['questions'];
+            if ($entry['css'] || $entry['questions']) {
+                $this->attach();
             }
         }
 
-        return new BlockResult($this->join($entry['parts'], $depth + 1), $entry['empty'] ? 'empty' : 'ok', '', '', $entry['notices'], $cached);
+        return new BlockResult($html, $entry['empty'] ? 'empty' : 'ok', '', '', $entry['notices'], $cached);
     }
 
-    /** @return array{0: array{parts: list<string|BlockTag>, empty: bool, notices: list<array{0: string, 1: string}>}, 1: int|null} */
-    private function build(array $view, SourceInterface $source, array $params, CmsSite $site, BlockCache $cache): array
+    /**
+     * Что нужно шаблону: поля, фрагменты, данные страницы. Зависит только от редакций и описания полей, поэтому хранится отдельно
+     * от готового HTML и известно ещё до загрузки данных.
+     *
+     * @return array{uses: list<string>, page: bool, section: bool, site: bool, logo: bool, fragments: array<string, int>, notices: list<array{0: string, 1: string}>}
+     */
+    private function facts(array $view, SourceInterface $source, CmsSite $site, BlockCache $cache, CurrentPage $page): array
     {
-        $parts = $this->views($site)->parts($view['id'], $view['version']);
-        if (trim($parts['item']) === '') {
-            throw new BlockError('view.item', "В шаблоне «{$view['code']}» нет вида элемента");
-        }
-        $engine = $this->engine();
-        $type = $source->type($params, new SourceContext($site, $cache));
+        $pointers = $this->views($site)->fragments();
+
+        return $cache->remember(['facts', (int) $site->id, $view['version'], array_column($pointers, 'version')], [DataTags::schema()], function () use ($view, $source, $site, $cache, $page, $pointers) {
+            $parts = $this->text($view, $site);
+            if (trim($parts['item']) === '') {
+                throw new BlockError('view.item', "В шаблоне «{$view['code']}» нет вида элемента");
+            }
+            $uses = $fragments = $notices = [];
+            foreach (['item', 'wrapper', 'empty'] as $part) {
+                if (trim($parts[$part]) === '') {
+                    continue;
+                }
+                $blocks = TemplateBlocks::extract($parts[$part], $this->mark);
+                $check = $this->engine($site, $parts)->check(self::template($view['code'], $blocks->source, $part, $part === 'item' ? $source->type(null, new SourceContext($site, $cache, null, $page)) : null));
+                if (!$check->parsed) {
+                    throw self::error($check->issues[0]);
+                }
+                $uses += array_fill_keys($check->uses, true);
+                $fragments += array_fill_keys($check->fragments, true);
+                array_push($notices, ...array_map(fn (Issue $issue) => [$issue->code, (string) $issue], $check->issues));
+            }
+            $uses = array_keys($uses);
+            $about = fn (string $name) => (bool) preg_grep('~^'.$name.'(\.|$)~', $uses);
+            ksort($fragments);
+
+            return ['uses' => $uses, 'page' => $about('page'), 'section' => $about('section'), 'site' => $about('site'), 'logo' => $about('site\.logo'),
+                'fragments' => array_map(fn ($code) => $pointers[$code]['version'] ?? 0, array_combine(array_keys($fragments), array_keys($fragments))), 'notices' => $notices];
+        });
+    }
+
+    /** page, section и site — только названные в шаблоне: от них зависит, сколько разных кусков ляжет в кеш. */
+    private function variables(array $facts, CurrentPage $page, SourceContext $context): array
+    {
+        $site = $context->site;
+
+        return ($facts['page'] ? ['page' => $page->page()] : []) + ($facts['section'] ? ['section' => $page->section()] : [])
+            + ($facts['site'] ? ['site' => ['name' => (string) $site->name, 'url' => (string) $site->url]] : []);
+    }
+
+    /** @return array{0: array{parts: list<string|BlockTag>, empty: bool, notices: list<array{0: string, 1: string}>, css: list<array>, questions: array<string, array>}, 1: int|null} */
+    private function build(array $view, SourceInterface $source, array $params, int $minItems, array $variables, SourceContext $context): array
+    {
+        $site = $context->site;
+        $parts = $this->text($view, $site);
+        $engine = $this->engine($site, $parts);
         $itemBlocks = TemplateBlocks::extract($parts['item'], $this->mark);
-        $itemTemplate = self::template($view['code'], $itemBlocks->source, 'item', $type);
-
-        // Поля, названные в шаблоне: остальное источник не загружает.
-        $check = $engine->check($itemTemplate);
-        if ($check->issues && !$check->uses) {
-            throw self::error($check->issues[0]);
+        $itemTemplate = self::template($view['code'], $itemBlocks->source, 'item', $source->type($params, $context));
+        if (isset($variables['site'])) {
+            $variables['site']['logo'] = $context->image($site->image, (string) $site->name);
         }
-        $notices = array_map(fn (Issue $issue) => [$issue->code, (string) $issue], $check->issues);
 
-        $context = new SourceContext($site, $cache, $check->uses);
         $list = $source->load($params, $context);
+        $count = count($list->items);
+        // Набралось меньше min-items — всё равно что ничего.
+        $empty = $count < $minItems;
+        $notices = $fragments = [];
         $host = new BlockHost($context);
         $budget = new Budget($this->limits, $this->page);
-        $run = function (Template $template, array $data) use ($engine, $host, $budget, &$notices): string {
-            $result = $engine->render($template, $data, $host, $budget);
+        $run = function (Template $template, array $data) use ($engine, $host, $budget, $variables, &$notices, &$fragments): string {
+            $result = $engine->render($template, $data + $variables, $host, $budget);
             if ($result->error) {
                 throw self::error($result->error);
             }
             foreach ($result->notices as $issue) {
                 $notices[$issue->code] = [$issue->code, (string) $issue];
             }
+            $fragments += array_fill_keys($result->fragments, true);
 
             // Признаки ставит платформа. Имя атрибута из значения собрать нельзя, но написать его в шаблоне можно.
             return AuthorHtml::withoutReserved($result->html);
         };
 
-        $count = count($list->items);
-        $result = [];
-        if ($count) {
+        if (!$empty) {
             $items = [];
             foreach ($list->items as $i => $item) {
                 $html = $run($itemTemplate, ['item' => $item, 'loop' => ['index' => $i + 1, 'first' => $i === 0, 'last' => $i === $count - 1, 'count' => $count]]);
@@ -266,14 +366,41 @@ class SiteBlocks extends Component
             $emptyBlocks = TemplateBlocks::extract($parts['empty'], $this->mark);
             $inner = trim($parts['empty']) === '' ? [] : $emptyBlocks->split(trim($run(self::template($view['code'], $emptyBlocks->source, 'empty'), [])));
         }
-        if ($inner) {
-            $result = $this->wrap($view, $parts['wrapper'], $inner, $count, $run, $budget);
-        }
+        // Нет элементов и нечего сказать о пустом списке — нет и обёртки с её заголовком и отступами.
+        $result = $inner ? $this->wrap($view, $parts['wrapper'], $inner, $empty ? 0 : $count, $run, $budget) : [];
         foreach ($context->notices as $notice) {
             $notices[$notice[0]] = $notice;
         }
 
-        return [['parts' => $result, 'empty' => $count === 0, 'notices' => array_values($notices)], $list->until];
+        $css = [];
+        $pointers = $this->views($site)->fragments();
+        foreach (array_keys($fragments) as $code) {
+            $text = $this->fragments->css($code);
+            if (trim($text) !== '' && isset($pointers[$code])) {
+                $css[] = [Stylesheets::FRAGMENT, Stylesheets::fileName($code, $pointers[$code]['version'], $text), $pointers[$code]['id'], $pointers[$code]['version']];
+            }
+        }
+        if (trim($parts['css']) !== '') {
+            $css[] = [Stylesheets::VIEW, Stylesheets::fileName($view['code'], $view['version'], $parts['css']), $view['id'], $view['version']];
+        }
+        $questions = [];
+        foreach ($empty ? [] : $list->questions as $question) {
+            $questions[md5(serialize($question))] = $question;
+        }
+
+        return [['parts' => $result, 'empty' => $empty, 'notices' => array_values($notices), 'css' => $css, 'questions' => $questions], $list->until];
+    }
+
+    /** Предел страницы исчерпан: ошибки и пропуски дальше — не от самого блока. */
+    private function pageIsFull(): bool
+    {
+        return $this->page->isFull();
+    }
+
+    /** @return array<string, string> текст редакции: за показ он нужен не один раз */
+    private function text(array $view, CmsSite $site): array
+    {
+        return $this->texts[$view['version']] ??= $this->views($site)->parts($view['id'], $view['version']);
     }
 
     /**
@@ -314,31 +441,33 @@ class SiteBlocks extends Component
      *
      * @param array<string, string> $parts wrapper, item, empty, css, js
      * @param array<string, string> $attributes параметры блока, если шаблон делают под определённые данные
+     * @param array<string, array{text: string, params: array<string, string>}> $drafts фрагменты вместо опубликованных
      * @return list<Issue>
      */
-    public function checkParts(string $sourceCode, array $parts, array $attributes = []): array
+    public function checkParts(string $sourceCode, array $parts, array $attributes = [], array $drafts = []): array
     {
         $source = $this->source($sourceCode);
-        $site = \Yii::$app->skeeks->site;
-        $context = new SourceContext($site, new BlockCache(\Yii::$app->cache, $this->cacheDuration));
+        $context = $this->plainContext();
         $params = $attributes ? $this->params($source, $attributes + ['type' => $sourceCode]) : null;
-        $issues = [];
+        $issues = $this->checkCss($parts);
         if (trim($parts['item'] ?? '') === '') {
             $issues[] = new Issue('view.item', 'Нет вида элемента', 'item');
         }
+        $engine = $this->checkEngine($parts, $drafts);
         foreach (['item', 'wrapper', 'empty'] as $part) {
             if (trim($parts[$part] ?? '') === '') {
                 continue;
             }
             try {
                 $blocks = TemplateBlocks::extract($parts[$part], $this->mark);
-                $check = $this->engine()->check(self::template('', $blocks->source, $part, $part === 'item' ? $source->type($params, $context) : null));
+                $check = $engine->check(self::template('', $blocks->source, $part, $part === 'item' ? $source->type($params, $context) : null));
                 array_push($issues, ...$check->issues);
                 if ($part === 'wrapper' && $check->ok() && !in_array('items', $check->uses, true)) {
                     $issues[] = new Issue('view.items', 'Обёртка не выводит элементы: {{ items }}', $part);
                 }
                 foreach ($blocks->blocks as $tag) {
                     $this->params($this->source($tag->attributes['type'] ?? ''), $tag->attributes);
+                    Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, 0);
                 }
             } catch (TemplateError|BlockError $error) {
                 $issues[] = new Issue($error->issueCode, $error->getMessage(), $part, $error instanceof TemplateError ? $error->lineNumber : null);
@@ -348,18 +477,75 @@ class SiteBlocks extends Component
         return $issues;
     }
 
+    /**
+     * Проверка фрагмента: текст, параметры, стили.
+     *
+     * @param array<string, string> $parts item, css, js
+     * @param array<string, string> $params имя => вид
+     * @return list<Issue>
+     */
+    public function checkFragment(string $code, array $parts, array $params, array $drafts = []): array
+    {
+        $issues = $this->checkCss($parts);
+        $text = (string) ($parts['item'] ?? '');
+        if (trim($text) === '') {
+            $issues[] = new Issue('view.item', 'Фрагмент пустой', $code);
+        }
+        // Сам он тоже в наборе: иначе фрагмент, который вставляет себя, нашёл бы прежнюю редакцию.
+        $drafts += [$code => ['text' => $text, 'params' => $params]];
+        try {
+            $types = SiteFragments::types($params, $this, $this->plainContext());
+            if (stripos($text, '<'.AuthorHtml::TAG) !== false) {
+                throw new TemplateError('fragment.block', 'Блок во фрагменте не ставится: блоки ставятся в шаблоне, а во фрагмент передают готовые значения');
+            }
+            array_push($issues, ...$this->checkEngine($parts, $drafts)->check(new Template($code, $text, $types))->issues);
+        } catch (TemplateError|BlockError $error) {
+            $issues[] = new Issue($error->issueCode, $error->getMessage(), $code);
+        }
+
+        return $issues;
+    }
+
+    /** @return list<Issue> */
+    private function checkCss(array $parts): array
+    {
+        $error = CssCheck::error((string) ($parts['css'] ?? ''));
+
+        return $error ? [new Issue($error[0], $error[1], 'css', $error[2])] : [];
+    }
+
+    /** Отдельный движок: проверка черновика не должна запомнить его как опубликованный фрагмент. */
+    private function checkEngine(array $parts, array $drafts): TemplateEngine
+    {
+        $fragments = new SiteFragments($this, $this->views()->fragments(), $this->plainContext(), $drafts);
+        $fragments->preload($parts['item'] ?? '', $parts['wrapper'] ?? '', $parts['empty'] ?? '');
+
+        return new LiquidEngine($fragments, $this->limits);
+    }
+
+    private function plainContext(): SourceContext
+    {
+        return new SourceContext(\Yii::$app->skeeks->site, new BlockCache(\Yii::$app->cache, $this->cacheDuration));
+    }
+
+    /** Новая редакция опубликована: разобранное до неё больше не годится. */
+    public function forgetTemplates(): void
+    {
+        $this->engine = $this->fragments = null;
+    }
+
     /** Описание источника: параметры и поля с подписями. */
     public function describe(string $sourceCode, array $attributes = []): array
     {
         $source = $this->source($sourceCode);
-        $context = new SourceContext(\Yii::$app->skeeks->site, new BlockCache(\Yii::$app->cache, $this->cacheDuration));
+        $context = $this->plainContext();
         $fields = function (Type $type, string $path = 'item') use (&$fields): array {
             $result = [];
             foreach ($type->fields() as $name => $field) {
-                $result["$path.$name"] = trim($field->label().($field->kind === 'list' ? ' из: '.$field->item->label() : '').($field->title === '' ? '' : ' — '.$field->title));
+                $result["$path.$name"] = trim($field->label().($field->kind === 'list' ? ' из: '.$field->item->label() : '').(($field->item ?? $field)->link ? ', связь' : '').($field->title === '' ? '' : ' — '.$field->title));
                 $inner = $field->kind === 'list' ? $field->item : $field;
-                // Вложенные разделы и пункты меню повторяют те же поля.
-                if ($inner->isRecord() && !($field->kind === 'list' && $inner->name === $type->name)) {
+                // Вложенные разделы и пункты меню повторяют те же поля, а связанная запись — поля своего источника.
+                if ($inner->isRecord() && !$inner->link && !($field->kind === 'list' && $inner->name === $type->name)) {
                     $result += $fields($inner, "$path.$name".($field->kind === 'list' ? '[]' : ''));
                 }
             }
@@ -377,10 +563,10 @@ class SiteBlocks extends Component
     /** @return array<string, mixed> */
     private function params(SourceInterface $source, array $attributes): array
     {
-        $known = $source->params();
+        $known = $source->params() + [self::MIN_ITEMS => Param::int('Меньше стольких элементов — блок не выводится', 1, 60)];
         $result = [];
         foreach ($attributes as $name => $text) {
-            if ($name === 'type' || $name === 'view') {
+            if (in_array($name, ['type', 'view', 'from', 'until'], true)) {
                 continue;
             }
             $param = $known[$name] ?? null;
@@ -404,14 +590,57 @@ class SiteBlocks extends Component
                 }
             }
         }
+        if (isset($result['limit']) && $result[self::MIN_ITEMS] > $result['limit']) {
+            throw new BlockError('param.value', self::MIN_ITEMS.' больше limit: блок не вывелся бы никогда');
+        }
 
         return $result;
     }
 
-    private function engine(): TemplateEngine
+    /**
+     * Раздел current заменяется номером сразу: страницам одного раздела достаётся общий кусок кеша. Остальные current
+     * источник читает сам, а ключ тогда зависит от страницы.
+     *
+     * @return array{0: array<string, mixed>, 1: bool}
+     */
+    private static function resolveCurrent(SourceInterface $source, array $params, CurrentPage $page): array
     {
-        // Фрагменты появятся в Ш2-2б: пока render внутри шаблона отвечает «фрагмента нет».
-        return $this->engine ??= new LiquidEngine(new ArrayFragments, $this->limits);
+        $matters = false;
+        foreach ($source->params() as $name => $param) {
+            if ($param->kind === 'section' && ($params[$name] ?? null) === 'current') {
+                $params[$name] = (string) ($page->section?->id ?? throw new BlockError('current.missing', "Параметр $name=\"current\": на этой странице нет открытого раздела"));
+            }
+        }
+        foreach ($params as $value) {
+            $matters = $matters || $value === 'current' || (is_array($value) && in_array('current', $value, true));
+        }
+
+        return [$params, $matters];
+    }
+
+    private function engine(CmsSite $site, array $parts): TemplateEngine
+    {
+        // Один движок — один сайт: разобранные фрагменты живут в нём до конца страницы.
+        if ($this->engine === null || $this->engineSite !== (int) $site->id) {
+            $this->engineSite = (int) $site->id;
+            $this->fragments = new SiteFragments($this, $this->views($site)->fragments(), $this->plainContext());
+            $this->engine = new LiquidEngine($this->fragments, $this->limits);
+        }
+        $this->fragments->preload($parts['item'], $parts['wrapper'], $parts['empty']);
+
+        return $this->engine;
+    }
+
+    /** Закрытый перечень данных страницы, одинаковый во всех частях шаблона. Во фрагмент они сами не попадают. */
+    private static function common(): array
+    {
+        static $types;
+
+        return $types ??= [
+            'page' => Type::object('page', ['name' => Type::string(), 'url' => Type::url(), 'kind' => Type::string()]),
+            'section' => Type::object('current-section', ['id' => Type::int(), 'code' => Type::string(), 'name' => Type::string(), 'url' => Type::url()]),
+            'site' => Type::object('site', ['name' => Type::string(), 'url' => Type::url(), 'logo' => Type::image()]),
+        ];
     }
 
     private static function template(string $code, string $source, string $part, ?Type $item = null): Template
@@ -420,7 +649,41 @@ class SiteBlocks extends Component
             'item' => ['item' => $item, 'loop' => Type::object('loop', ['index' => Type::int(), 'first' => Type::bool(), 'last' => Type::bool(), 'count' => Type::int()])],
             'wrapper' => ['items' => Type::markup(), 'count' => Type::int()],
             default => [],
+        } + self::common());
+    }
+
+    /** Стили и разметка для поисковиков выводятся один раз, когда вся страница уже собрана. */
+    private function attach(): void
+    {
+        $view = \Yii::$app->get('view', false);
+        if ($this->attached || !$view instanceof View || !\Yii::$app instanceof \yii\web\Application) {
+            return;
+        }
+        $this->attached = true;
+        $view->on(View::EVENT_END_BODY, function () use ($view) {
+            try {
+                $this->stylesheets->register($view);
+                echo $this->faq();
+            } catch (\Throwable $e) {
+                \Yii::error('Стили блоков не подключены: '.$e, self::LOG);
+            }
         });
+    }
+
+    /** Одна разметка FAQPage на страницу, сколько бы блоков её ни просили. */
+    private function faq(): string
+    {
+        $questions = array_values($this->questions);
+        $this->questions = [];
+        // Подгруженный кусок поисковик не читает, а разметку, написанную автором руками, платформа не повторяет.
+        if (!$questions || $this->ownFaq || \Yii::$app->request->isAjax) {
+            return '';
+        }
+        $json = json_encode(['@context' => 'https://schema.org', '@type' => 'FAQPage', 'mainEntity' => array_map(fn ($question) => [
+            '@type' => 'Question', 'name' => $question['question'], 'acceptedAnswer' => ['@type' => 'Answer', 'text' => $question['answer']],
+        ], $questions)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+
+        return "\n<script type=\"application/ld+json\">$json</script>\n";
     }
 
     private static function error(Issue $issue): TemplateError

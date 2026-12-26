@@ -25,6 +25,11 @@ final class Budget
         $this->page?->stop();
     }
 
+    public function isFull(): bool
+    {
+        return $this->steps > $this->limits->steps || $this->bytes > $this->limits->outputBytes || $this->spent > $this->limits->seconds;
+    }
+
     public function steps(int $count): void
     {
         $this->steps += $count;

@@ -27,12 +27,15 @@ class CmsSiteView extends ActiveRecord
     public function rules()
     {
         return array_merge(parent::rules(), [
-            [['cms_site_id', 'code', 'name', 'source'], 'required'],
+            [['cms_site_id', 'code', 'name'], 'required'],
+            ['purpose', 'default', 'value' => 'card'],
+            ['source', 'default', 'value' => ''],
+            ['source', 'required', 'when' => fn (self $view) => $view->purpose !== 'fragment', 'message' => 'Укажите источник данных шаблона.'],
             [['cms_site_id', 'current_version_id'], 'integer'],
             ['is_active', 'boolean'],
             ['code', 'match', 'pattern' => '~^[a-z0-9][a-z0-9_-]{0,63}$~D', 'message' => 'Код шаблона: строчные латинские буквы, цифры, «-» и «_», до 64 знаков.'],
             // Код стоит в HTML страниц, а поля шаблона описаны источником: после создания это не меняется.
-            [['code', 'source', 'cms_site_id'], function ($attribute) {
+            [['code', 'source', 'purpose', 'cms_site_id'], function ($attribute) {
                 if (!$this->isNewRecord && $this->isAttributeChanged($attribute, false)) {
                     $this->addError($attribute, $this->getAttributeLabel($attribute).' шаблона не меняется.');
                 }
@@ -40,7 +43,6 @@ class CmsSiteView extends ActiveRecord
             ['code', 'unique', 'targetAttribute' => ['cms_site_id', 'code'], 'message' => 'Шаблон с таким кодом на сайте уже есть.'],
             ['name', 'string', 'max' => 255],
             ['source', 'match', 'pattern' => '~^[a-z][a-z0-9_-]{0,63}$~D'],
-            ['purpose', 'default', 'value' => 'card'],
             ['purpose', 'in', 'range' => self::PURPOSES],
         ]);
     }

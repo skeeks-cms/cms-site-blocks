@@ -25,6 +25,8 @@ final class DataTags
     private static ?array $lastElement = null;
 
     public static function content(int $siteId, int $contentId): string { return self::PREFIX."content:$siteId:$contentId"; }
+    /** Записи любого вида: поле-ссылка без указанного вида содержимого. */
+    public static function contents(int $siteId): string { return self::PREFIX."contents:$siteId"; }
     public static function tree(int $siteId): string { return self::PREFIX."tree:$siteId"; }
     public static function contacts(int $siteId): string { return self::PREFIX."contacts:$siteId"; }
     public static function site(): string { return self::PREFIX.'site'; }
@@ -97,6 +99,9 @@ final class DataTags
                 $tags = [];
                 $old = $event instanceof AfterSaveEvent ? $event->changedAttributes : [];
                 foreach ([$record->cms_site_id, $old['cms_site_id'] ?? null] as $site) {
+                    if ($site) {
+                        $tags[self::contents((int) $site)] = true;
+                    }
                     foreach ([$record->content_id, $old['content_id'] ?? null] as $content) {
                         if ($site && $content) {
                             $tags[self::content((int) $site, (int) $content)] = true;
@@ -163,7 +168,7 @@ final class DataTags
     {
         if (self::$lastElement === null || self::$lastElement[0] !== $id) {
             $row = (new Query)->select(['cms_site_id', 'content_id'])->from('{{%cms_content_element}}')->where(['id' => $id])->one(CmsContentElement::getDb());
-            self::$lastElement = [$id, $row && $row['cms_site_id'] && $row['content_id'] ? [self::content((int) $row['cms_site_id'], (int) $row['content_id'])] : []];
+            self::$lastElement = [$id, $row && $row['cms_site_id'] && $row['content_id'] ? [self::content((int) $row['cms_site_id'], (int) $row['content_id']), self::contents((int) $row['cms_site_id'])] : []];
         }
 
         return self::$lastElement[1];

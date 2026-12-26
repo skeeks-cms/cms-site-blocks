@@ -33,7 +33,7 @@ class m261226_200000__create_tables__cms_site_view extends Migration
             'cms_site_id' => $this->integer()->notNull(),
             'code' => $code(64, ''),
             'name' => $this->string(255)->notNull(),
-            'source' => $code(64, " COMMENT 'Источник данных: content, menu'"),
+            'source' => $code(64, " DEFAULT '' COMMENT 'Источник данных: content, menu; у фрагмента пусто'"),
             'purpose' => $code(16, " DEFAULT 'card' COMMENT 'card, page, fragment, header, footer'"),
             'current_version_id' => $this->integer()->null()->comment('Показывается эта редакция; NULL — ещё не опубликован'),
             'is_active' => $this->tinyInteger(1)->notNull()->defaultValue(1),
@@ -54,6 +54,7 @@ class m261226_200000__create_tables__cms_site_view extends Migration
             'empty_html' => $text('Пустой список'),
             'css' => $text('Стили шаблона'),
             'js' => $text('Скрипт шаблона. До Ш2-3а никуда не выводится'),
+            'params' => $text('Параметры фрагмента: JSON, имя и вид'),
             'note' => $this->string(500)->notNull()->defaultValue('')->comment('Примечание автора'),
         ], $options);
         $this->createIndexIfMissing('cms_site_view_version__version', self::VERSION, ['cms_site_view_id', 'version'], true);

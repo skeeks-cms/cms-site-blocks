@@ -16,6 +16,8 @@ final class ViewStore
 {
     /** @var array<string, array|null> шаблоны, прочитанные в этом запросе */
     private array $published = [];
+    /** @var array<string, array{id: int, version: int}>|null */
+    private ?array $fragments = null;
 
     public function __construct(private readonly SiteBlocks $blocks, private readonly int $siteId) {}
 
@@ -30,9 +32,14 @@ final class ViewStore
         return CmsSiteView::find()->andWhere(['cms_site_id' => $this->siteId])->orderBy(['code' => SORT_ASC])->all();
     }
 
+    /** @param string $source у фрагмента пусто: данные ему передаёт шаблон */
     public function create(string $code, string $name, string $source, string $purpose = 'card'): CmsSiteView
     {
-        $this->blocks->source($source);
+        if ($purpose !== 'fragment') {
+            $this->blocks->source($source);
+        } elseif ($source !== '') {
+            throw new BlockError('view.source', 'У фрагмента нет источника данных');
+        }
         $view = new CmsSiteView(['cms_site_id' => $this->siteId, 'code' => $code, 'name' => $name, 'source' => $source, 'purpose' => $purpose]);
         $this->save($view);
 
@@ -42,19 +49,26 @@ final class ViewStore
     /**
      * Новая редакция. На сайте ничего не меняется, пока её не опубликуют.
      *
-     * @param array<string, string|null> $parts wrapper, item, empty, css, js; часть, которой нет, берётся из текущей редакции
+     * @param array<string, string|null> $parts wrapper, item, empty, css, js; часть, которой нет, берётся из текущей редакции. Текст фрагмента — item
+     * @param array<string, string>|null $params параметры фрагмента, имя => вид (SiteFragments::types()); null — как в текущей редакции
      */
-    public function addVersion(CmsSiteView $view, array $parts, string $note = ''): CmsSiteViewVersion
+    public function addVersion(CmsSiteView $view, array $parts, string $note = '', ?array $params = null): CmsSiteViewVersion
     {
         $this->own($view);
         if ($unknown = array_diff_key($parts, CmsSiteViewVersion::PARTS)) {
             throw new BlockError('view.part', 'Нет такой части шаблона: '.implode(', ', array_keys($unknown)).'. Есть: '.implode(', ', array_keys(CmsSiteViewVersion::PARTS)));
         }
 
-        return CmsSiteView::getDb()->transaction(function () use ($view, $parts, $note) {
+        $fragment = $view->purpose === 'fragment';
+        if ($fragment ? array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null]) : $params) {
+            throw new BlockError('view.part', $fragment ? 'У фрагмента один текст — item, обёртки и пустого списка нет' : 'Параметры бывают только у фрагмента');
+        }
+
+        return CmsSiteView::getDb()->transaction(function () use ($view, $parts, $note, $params, $fragment) {
             // Две записи подряд не получат один номер: редакции одного шаблона добавляются по очереди.
             $row = CmsSiteView::getDb()->createCommand('SELECT [[current_version_id]] FROM '.CmsSiteView::tableName().' WHERE [[id]] = :id FOR UPDATE', [':id' => $view->id])->queryOne();
-            $base = $row['current_version_id'] ? CmsSiteViewVersion::findOne($row['current_version_id'])->parts() : [];
+            $current = $row['current_version_id'] ? CmsSiteViewVersion::findOne($row['current_version_id']) : null;
+            $base = $current ? $current->parts() : [];
             $version = new CmsSiteViewVersion([
                 'cms_site_view_id' => $view->id, 'note' => $note,
                 'version' => 1 + (int) CmsSiteViewVersion::find()->andWhere(['cms_site_view_id' => $view->id])->max('version'),
@@ -65,6 +79,9 @@ final class ViewStore
                     throw new BlockError('limit.template', "Часть $part больше {$this->blocks->limits->templateBytes} байт");
                 }
                 $version->$field = $text === '' ? null : $text;
+            }
+            if ($fragment) {
+                $version->params = json_encode((object) ($params ?? ($current ? $current->fragmentParams() : [])), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             }
             $this->save($version);
 
@@ -82,6 +99,10 @@ final class ViewStore
     {
         $this->own($view, $version);
 
+        if ($view->purpose === 'fragment') {
+            return $this->blocks->checkFragment($view->code, $version->parts(), $version->fragmentParams());
+        }
+
         return $this->blocks->checkParts($view->source, $version->parts(), $params);
     }
 
@@ -92,17 +113,23 @@ final class ViewStore
         if ($issues) {
             throw new BlockError('view.invalid', "Редакция {$version->version} шаблона «{$view->code}» не опубликована: ".implode('; ', $issues));
         }
+        if ($view->purpose === 'fragment' && ($broken = $this->broken($view->code, ['text' => (string) $version->item_html, 'params' => $version->fragmentParams()]))) {
+            throw new BlockError('view.used', "Редакция {$version->version} фрагмента «{$view->code}» не опубликована, с ней сломались бы шаблоны: ".implode('; ', $broken));
+        }
         $view->current_version_id = $version->id;
         $this->save($view);
-        $this->published = [];
+        $this->forget();
     }
 
     public function setActive(CmsSiteView $view, bool $active): void
     {
         $this->own($view);
+        if (!$active && $view->purpose === 'fragment' && ($used = $this->usage($view->code))) {
+            throw new BlockError('view.used', "Фрагмент «{$view->code}» стоит в шаблонах: ".implode(', ', array_keys($used)));
+        }
         $view->is_active = (int) $active;
         $this->save($view);
-        $this->published = [];
+        $this->forget();
     }
 
     /**
@@ -113,7 +140,7 @@ final class ViewStore
     public function setPlace(string $source, CmsSiteView $view, string $scope = '', int $scopeId = 0): CmsSiteViewPlace
     {
         $this->own($view);
-        if ($view->source !== $source) {
+        if ($view->source !== $source || $view->purpose !== 'card') {
             throw new BlockError('view.source', "Шаблон «{$view->code}» сделан для источника {$view->source}, а не $source");
         }
         if (($scope === '') !== ($scopeId === 0)) {
@@ -147,7 +174,7 @@ final class ViewStore
         return null;
     }
 
-    /** Одним запросом читает шаблоны всех блоков текста. */
+    /** Одним запросом читает шаблоны всех блоков текста, вместе с ними — указатели на фрагменты сайта. */
     public function preload(array $codes): void
     {
         $codes = array_values(array_diff(array_unique(array_filter($codes, fn ($code) => preg_match('~^[a-z0-9][a-z0-9_-]{0,63}$~D', $code))), array_keys($this->published)));
@@ -155,12 +182,37 @@ final class ViewStore
             return;
         }
         $this->published += array_fill_keys($codes, null);
+        $where = ['code' => $codes];
+        if ($this->fragments === null) {
+            $this->fragments = [];
+            $where = ['or', $where, ['purpose' => 'fragment']];
+        }
         $rows = (new Query)->select(['id', 'code', 'source', 'purpose', 'current_version_id', 'is_active'])->from(CmsSiteView::tableName())
-            ->andWhere(['cms_site_id' => $this->siteId, 'code' => $codes])->all(CmsSiteView::getDb());
+            ->andWhere(['cms_site_id' => $this->siteId])->andWhere($where)->all(CmsSiteView::getDb());
         foreach ($rows as $row) {
+            if ($row['purpose'] === 'fragment' && $row['is_active'] && $row['current_version_id']) {
+                $this->fragments[$row['code']] = ['id' => (int) $row['id'], 'version' => (int) $row['current_version_id']];
+            }
+            if (!in_array($row['code'], $codes, true)) {
+                continue;
+            }
             $this->published[$row['code']] = ['id' => (int) $row['id'], 'code' => $row['code'], 'source' => $row['source'], 'purpose' => $row['purpose'],
                 'version' => (int) $row['current_version_id'], 'active' => (bool) $row['is_active']];
         }
+    }
+
+    /** @return array<string, array{id: int, version: int}> опубликованные фрагменты: код => редакция */
+    public function fragments(): array
+    {
+        if ($this->fragments === null) {
+            $this->fragments = [];
+            foreach (CmsSiteView::find()->andWhere(['cms_site_id' => $this->siteId, 'purpose' => 'fragment', 'is_active' => 1])->andWhere(['not', ['current_version_id' => null]])->all() as $view) {
+                $this->fragments[$view->code] = ['id' => (int) $view->id, 'version' => (int) $view->current_version_id];
+            }
+        }
+        ksort($this->fragments);
+
+        return $this->fragments;
     }
 
     /** @return array{id: int, code: string, source: string, purpose: string, version: int, active: bool} что видит посетитель; текст редакции — отдельно */
@@ -190,6 +242,62 @@ final class ViewStore
         $version = CmsSiteViewVersion::find()->andWhere(['id' => $versionId, 'cms_site_view_id' => $viewId])->one();
 
         return $version ? $version->parts() : throw new BlockError('view.version', 'Редакции шаблона нет');
+    }
+
+    /**
+     * Опубликованные шаблоны и фрагменты, до которых доходит этот фрагмент, в том числе через другие фрагменты.
+     *
+     * @return array<string, CmsSiteView>
+     */
+    public function usage(string $code): array
+    {
+        $views = CmsSiteView::find()->andWhere(['cms_site_id' => $this->siteId, 'is_active' => 1])->andWhere(['not', ['current_version_id' => null]])->with('currentVersion')->all();
+        $names = [];
+        foreach ($views as $view) {
+            $names[$view->code] = SiteFragments::named(implode("\n", [$view->currentVersion->wrapper_html, $view->currentVersion->item_html, $view->currentVersion->empty_html]));
+        }
+        $fragments = array_flip(array_column(array_filter($views, fn ($view) => $view->purpose === 'fragment'), 'code'));
+        $found = [];
+        $queue = [$code];
+        while ($queue) { // дальше тянется только через фрагменты: шаблон блока в другой шаблон не вставляют
+            $name = array_shift($queue);
+            foreach ($names as $user => $used) {
+                if (in_array($name, $used, true) && !isset($found[$user]) && $user !== $code) {
+                    $found[$user] = true;
+                    isset($fragments[$user]) and $queue[] = $user;
+                }
+            }
+        }
+
+        return array_intersect_key(array_column(array_map(fn ($view) => [$view->code, $view], $views), 1, 0), $found);
+    }
+
+    /**
+     * Что сломает новая редакция фрагмента. Ошибки, которые были у шаблона и без неё, публикации не мешают.
+     *
+     * @param array{text: string, params: array<string, string>} $draft
+     * @return list<string>
+     */
+    private function broken(string $code, array $draft): array
+    {
+        $result = [];
+        foreach ($this->usage($code) as $view) {
+            $check = fn (array $drafts) => array_map('strval', $view->purpose === 'fragment'
+                ? $this->blocks->checkFragment($view->code, $view->currentVersion->parts(), $view->currentVersion->fragmentParams(), $drafts)
+                : $this->blocks->checkParts($view->source, $view->currentVersion->parts(), [], $drafts));
+            foreach (array_diff($check([$code => $draft]), $check([])) as $issue) {
+                $result[] = "«{$view->code}» — $issue";
+            }
+        }
+
+        return $result;
+    }
+
+    private function forget(): void
+    {
+        $this->published = [];
+        $this->fragments = null;
+        $this->blocks->forgetTemplates();
     }
 
     private function own(CmsSiteView $view, ?CmsSiteViewVersion $version = null): void

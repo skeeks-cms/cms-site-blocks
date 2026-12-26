@@ -57,7 +57,7 @@ test('content.filter', function () use ($names) {
     same('Третья Вторая', $names('filter-isTop="no"'));
     same('Первая', $names('filter-rate="4.5" filter-city="Химки"'));
     same('Первая', $names('has="image"'));
-    foreach (['filter-net="1"' => 'param.filter', 'filter-photo="1"' => 'param.filter', 'filter-client="1"' => 'param.filter', 'filter-rate="много"' => 'param.value', 'filter-="1"' => 'param.unknown'] as $more => $code) {
+    foreach (['filter-net="1"' => 'param.filter', 'filter-photo="1"' => 'param.filter', 'filter-client="current"' => 'current.missing', 'filter-city="current"' => 'param.filter', 'filter-rate="много"' => 'param.value', 'filter-="1"' => 'param.unknown'] as $more => $code) {
         same("error:$code", reason(block(news('view="line" '.$more))), $more);
     }
 });
@@ -75,7 +75,6 @@ test('content.fields', function () {
     // те же адреса, что у ядра
     same(skeeks\cms\models\CmsContentElement::findOne($id)->getUrl(), html_entity_decode($parts[8]));
 });
-test('content.links', fn () => same(['field.unknown'], array_map(fn ($issue) => $issue->code, Fixture::page()->checkParts('content', ['item' => '{{ item.props.client }}'], ['content' => Fixture::$news->code])), 'связи — Ш2-2б'));
 test('content.loop', function () {
     view('loop', 'content', ['wrapper' => '<div>{{ count }}:{{ items }}</div>', 'item' => '<b>{{ loop.index }}{% if loop.first %}первая{% endif %}{% if loop.last %}последняя{% endif %}</b>']);
     same('<div>3:<b>1первая</b> <b>2</b> <b>3последняя</b></div>', show(block(news('view="loop"'))));
