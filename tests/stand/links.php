@@ -81,6 +81,27 @@ test('links.any', function () use ($only, $db) {
     }
     view('any', 'content', '{% for x in item.props.anything %}<i>{{ x.name }}</i>{% endfor %}');
     same('<i>Московская</i><i>Химки</i>', show($only('any', 'shop')));
+    withoutForeignAccess();
+    // вид неизвестен и ключу кеша: сбросить обязана правка записи любого вида, как самой записи, так и её поля
+    foreach (['mo' => 'Московская', 'khimki' => 'Химки'] as $key => $name) {
+        show($only('any', 'shop'));
+        show($only('any', 'shop'), $page = Fixture::page());
+        same(true, $page->results()[0]->cached);
+        $item = CmsContentElement::findOne(Fixture::$ids[$key]);
+        $item->name = "$name!";
+        Fixture::saved($item);
+        ok(str_contains(show($only('any', 'shop')), "$name!"), "изменилась запись $key");
+        $item->name = $name;
+        Fixture::saved($item);
+    }
+    view('anyprops', 'content', '{% for x in item.props.anything %}{{ x.props.region.name }}{% endfor %}');
+    same('Московская', show($only('anyprops', 'shop')));
+    show($only('anyprops', 'shop'), $page = Fixture::page());
+    same(true, $page->results()[0]->cached);
+    skeeks\cms\models\CmsContentElementProperty::find()->andWhere(['element_id' => Fixture::$ids['khimki'], 'property_id' => Fixture::$ids['prop.region']])->one()->delete();
+    same('', show($only('anyprops', 'shop')), 'изменилось поле связанной записи');
+    $db->createCommand()->insert('{{%cms_content_element_property}}', ['element_id' => Fixture::$ids['khimki'], 'property_id' => Fixture::$ids['prop.region'], 'value' => Fixture::$ids['mo'], 'value_enum' => Fixture::$ids['mo']])->execute();
+    Yii::$app->cache->flush();
 });
 test('links.cache', function () use ($only) {
     $look = function () use ($only) {

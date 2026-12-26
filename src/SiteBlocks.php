@@ -506,6 +506,36 @@ class SiteBlocks extends Component
         return $issues;
     }
 
+    /**
+     * Фрагменты, до которых доходит шаблон: по разобранному тексту, а не по его записи — движок понимает и render"код" без пробела.
+     *
+     * @param string|null $sourceCode null — это сам фрагмент
+     * @return list<string>
+     */
+    public function fragmentsOf(?string $sourceCode, array $parts, array $params = []): array
+    {
+        $found = [];
+        foreach (['item', 'wrapper', 'empty'] as $part) {
+            $text = $parts[$part] ?? '';
+            if (trim($text) === '') {
+                continue;
+            }
+            try {
+                $template = $sourceCode === null
+                    ? new Template('fragment', $text, SiteFragments::types($params, $this, $this->plainContext()))
+                    : self::template('', TemplateBlocks::extract($text, $this->mark)->source, $part, $part === 'item' ? $this->source($sourceCode)->type(null, $this->plainContext()) : null);
+                $check = $this->checkEngine($parts, [])->check($template);
+                $names = $check->parsed ? $check->fragments : null;
+            } catch (TemplateError|BlockError) {
+                $names = null;
+            }
+            // Шаблон не разбирается: остаётся его запись.
+            $found += array_fill_keys($names ?? SiteFragments::named($text), true);
+        }
+
+        return array_map('strval', array_keys($found));
+    }
+
     /** @return list<Issue> */
     private function checkCss(array $parts): array
     {

@@ -82,6 +82,32 @@ test('fragment.dependents', function () {
     Yii::$app->db->createCommand()->update('{{%cms_site_view_version}}', ['item_html' => '{{ item.gone }}{% render "one" %}'], ['id' => $store->find('loop')->current_version_id])->execute();
     same('не отказано', refusal(fn () => $store->publish($store->find('one'), $store->addVersion($store->find('one'), ['item' => '2']))));
 });
+test('fragment.usage', function () {
+    // движок понимает разную запись, и каждая считается применением
+    $store = Fixture::page()->views();
+    foreach (['{% render"used", text: item.name %}', "{%render'used',text:item.name%}", "{%-\n  render\n  \"used\", text: item.name -%}", '{% if item.id %}{% else %}{% render"used", text: "1" %}{% endif %}'] as $text) {
+        fragment('used', '<i>{{ text }}</i>', ['text' => 'string']);
+        view('spelling', 'content', $text);
+        same(['spelling'], array_keys($store->usage('used')), $text);
+        ok(str_starts_with(refusal(fn () => $store->setActive($store->find('used'), false)), 'view.used'), "выключается: $text");
+        ok(str_starts_with(refusal(fn () => fragment('used', '{{ text }}{{ size }}', ['text' => 'string', 'size' => 'int'])), 'view.used'), "ломается: $text");
+    }
+    same('', show(block(news('view="spelling" limit="1"'))), 'ветвь не выполнена, а применение есть');
+    // названо, но не вставлено
+    view('spelling', 'content', '1{% raw %}{% render "used" %}{% endraw %}{% comment %}{% render "used" %}{% endcomment %}');
+    same([], $store->usage('used'));
+    // в обёртке, пустом списке и в другом фрагменте
+    fragment('through', '{% render"used", text: "1" %}');
+    view('spelling', 'content', ['item' => '1', 'wrapper' => '{{ items }}{% render"through" %}']);
+    view('spelling2', 'content', ['item' => '1', 'empty' => '{% render"used", text: "1" %}']);
+    $codes = array_keys($store->usage('used'));
+    sort($codes);
+    same(['spelling', 'spelling2', 'through'], $codes);
+    // шаблон, который не разбирается: применение видно по записи
+    Yii::$app->db->createCommand()->update('{{%cms_site_view_version}}', ['item_html' => '{{ item.name {% render"through" %}'], ['id' => $store->find('spelling2')->current_version_id])->execute();
+    Yii::$app->db->createCommand()->update('{{%cms_site_view_version}}', ['empty_html' => null], ['id' => $store->find('spelling2')->current_version_id])->execute();
+    ok(isset($store->usage('used')['spelling2']), 'сломанный шаблон, через другой фрагмент');
+});
 test('fragment.site', function () {
     Fixture::enter(Fixture::$other);
     same(['fragment.unknown'], array_map(fn ($issue) => $issue->code, Fixture::page()->checkParts('content', ['item' => '{% render "one" %}'])), 'фрагмент чужого сайта');

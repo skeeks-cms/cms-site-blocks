@@ -254,7 +254,7 @@ final class ViewStore
         $views = CmsSiteView::find()->andWhere(['cms_site_id' => $this->siteId, 'is_active' => 1])->andWhere(['not', ['current_version_id' => null]])->with('currentVersion')->all();
         $names = [];
         foreach ($views as $view) {
-            $names[$view->code] = SiteFragments::named(implode("\n", [$view->currentVersion->wrapper_html, $view->currentVersion->item_html, $view->currentVersion->empty_html]));
+            $names[$view->code] = $this->blocks->fragmentsOf($view->purpose === 'fragment' ? null : $view->source, $view->currentVersion->parts(), $view->currentVersion->fragmentParams());
         }
         $fragments = array_flip(array_column(array_filter($views, fn ($view) => $view->purpose === 'fragment'), 'code'));
         $found = [];

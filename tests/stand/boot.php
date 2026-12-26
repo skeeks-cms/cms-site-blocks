@@ -179,6 +179,17 @@ function fragment(string $code, string $text, array $params = [], string $css = 
 
     return $view;
 }
+/**
+ * Виды содержимого общие на всю базу, и соседний процесс как раз проверяет доступ к своим. Связь без указанного вида из-за них
+ * честно не кешируется, поэтому такому испытанию чужие закрытые виды не показываются.
+ */
+function withoutForeignAccess(): void
+{
+    $cache = new skeeks\siteblocks\cache\BlockCache(Yii::$app->cache, 600);
+    $context = new skeeks\siteblocks\source\SourceContext(Fixture::$site, $cache);
+    $types = array_map(fn ($type) => ['restricted' => false] + $type, skeeks\siteblocks\source\ContentTypes::all($context));
+    $cache->set(['content-types'], $types, $cache->depend([skeeks\siteblocks\cache\DataTags::schema()]));
+}
 /** Код отказа службы. */
 function refusal(callable $call): string
 {

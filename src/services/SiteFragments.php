@@ -70,10 +70,14 @@ final class SiteFragments implements FragmentSource
         return $this->css[$code] ?? '';
     }
 
-    /** @return list<string> */
+    /**
+     * Имена по тексту: чтобы прочитать фрагменты пачкой или когда шаблон не разбирается. Точный ответ — CheckResult::$fragments.
+     *
+     * @return list<string>
+     */
     public static function named(string $source): array
     {
-        preg_match_all('~\{%-?\s*render\s+["\']([a-z0-9][a-z0-9_-]{0,63})["\']~', $source, $m);
+        preg_match_all('~\{%-?\s*render\s*["\']([a-z0-9][a-z0-9_-]{0,63})["\']~', $source, $m);
 
         return array_values(array_unique($m[1]));
     }

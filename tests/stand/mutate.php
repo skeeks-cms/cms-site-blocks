@@ -67,6 +67,8 @@ $mutations = [
     'запрос на каждую связь' => [$S.'SectionRecords.php', "'code' => \$tree->code, 'name' => (string) \$tree->name, 'url'", "'code' => \$tree->code, 'name' => (string) CmsTree::find()->select('name')->andWhere(['id' => \$id])->scalar(), 'url'", 'load', 'load.section'],
     'запрос на каждую связанную запись' => [$S.'ContentRecords.php', ": Url::to(['/cms/content-element/view', 'model' => \$model]);", ": \$model->cmsSite?->id.Url::to(['/cms/content-element/view', 'model' => \$model]);", 'links', 'links.queries'],
     'загружаются все связи' => [$S.'SourceContext.php', 'if ($this->uses === null) {', 'if (true) {', 'fragments', 'fragment.loads'],
+    'связь без вида содержимого не сбрасывает кеш' => ['cache/DataTags.php', '$tags[self::contents((int) $site)] = true;', '', 'links', 'links.any'],
+    'поле такой связи не сбрасывает кеш' => ['cache/DataTags.php', "(int) \$row['content_id']), self::contents((int) \$row['cms_site_id'])] : []", "(int) \$row['content_id'])] : []", 'links', 'links.any'],
     // текущая страница
     'нет раздела — список без отбора' => ['SiteBlocks.php', "\$params[\$name] = (string) (\$page->section?->id ?? throw", "if (!\$page->section) { unset(\$params[\$name]); continue; }\n                \$params[\$name] = (string) (\$page->section?->id ?? throw", 'current', 'current.section'],
     'раздел чужого сайта открыт' => [$S.'CurrentPage.php', '$section instanceof CmsTree && (int) $section->cms_site_id === $siteId', '$section instanceof CmsTree', 'current', 'current.section'],
@@ -86,12 +88,15 @@ $mutations = [
     'вопросы невыведенного блока' => ['SiteBlocks.php', '$empty ? [] : $list->questions', '$list->questions', 'current', 'faq.markup'],
     // фрагменты
     'фрагмент не проверяет зависимых' => ['services/ViewStore.php', "\$view->purpose === 'fragment' && (\$broken", "false && (\$broken", 'fragments', 'fragment.dependents'],
-    'зависимые через фрагмент' => ['services/ViewStore.php', 'isset($fragments[$user]) and $queue[] = $user;', '', 'fragments', 'fragment.dependents'],
+    'зависимые через фрагмент' => ['services/ViewStore.php', 'isset($fragments[$user]) and $queue[] = $user;', '', 'fragments', 'fragment.usage'],
     'стоящий фрагмент выключается' => ['services/ViewStore.php', "!\$active && \$view->purpose === 'fragment' &&", 'false &&', 'fragments', 'fragment.dependents'],
     'кеш без редакций фрагментов' => ['SiteBlocks.php', "\$view['version'], \$facts['fragments'], \$type", "\$view['version'], \$type", 'fragments', 'fragment.version'],
     'фрагменты двух сайтов в одном движке' => ['SiteBlocks.php', '$this->engine === null || $this->engineSite !== (int) $site->id', '$this->engine === null', 'fragments', 'fragment.site'],
     'блок во фрагменте' => ['SiteBlocks.php', "            if (stripos(\$text, '<'.AuthorHtml::TAG) !== false) {\n                throw new TemplateError('fragment.block', 'Блок во", "            if (false) {\n                throw new TemplateError('fragment.block', 'Блок во", 'fragments', 'fragment.params'],
     'вид параметра не проверяется' => ['services/SiteFragments.php', "                throw new TemplateError('fragment.params', \"Параметр фрагмента «{\$name}»: вида", "                \$type = Type::string();\n                false and throw new TemplateError('fragment.params', \"Параметр фрагмента «{\$name}»: вида", 'fragments', 'fragment.params'],
+    'применение по записи, а не по разбору' => ['SiteBlocks.php', '$check->parsed ? $check->fragments : null', 'null', 'fragments', 'fragment.usage'],
+    'слитная запись render' => ['services/SiteFragments.php', '~\{%-?\s*render\s*["', '~\{%-?\s*render\s+["', 'fragments', 'fragment.usage'],
+    'применение в сломанном шаблоне' => ['SiteBlocks.php', '$names ?? SiteFragments::named($text)', '$names ?? []', 'fragments', 'fragment.usage'],
     // стили
     'стили без проверки при записи' => ['css/Stylesheets.php', "\$css === '' || \$error ||", "\$css === '' ||", 'fragments', 'css.unsafe'],
     'стили без проверки при публикации' => ['SiteBlocks.php', "return \$error ? [new Issue(\$error[0], \$error[1], 'css', \$error[2])] : [];", 'return [];', 'fragments', 'css.unsafe'],
