@@ -272,7 +272,7 @@ SX_STAND=sxcs bash tests/stand/quick.sh api sets       # только назва
 ```
 
 Стенду нужен ещё worktree `cms-mcp` (`SX_MCP`). `api`, `sets`, `race`, `core`, `crop` — шаблоны через API, набор, гонки процессов, точки ядра, картинки; `rest` — весь путь через HTTP с
-ключом OAuth и ссылками просмотра; `neighbors` — прежние наборы ядра и `cms-mcp`; `mutate_sets` и `mutate_preview` — намеренные поломки. `assets` — общие CSS и JS, скрипты, палитра, право.
+ключом OAuth и ссылками просмотра; `neighbors` — прежние наборы ядра и `cms-mcp`; `mutate_sets`, `mutate_race` и `mutate_preview` — намеренные поломки. `assets` — общие CSS и JS, скрипты, палитра, право.
 Настоящим браузером, вручную: `browser.php`, `browser-executable.php` (разбор исполняемого против браузера), `browser-preview.php` (песочница, порядок стилей).
 
 В набор входит настоящая установка пакета Composer без сети (`tests/stand/composer.sh`): хранилище собирается из пакетов стенда.

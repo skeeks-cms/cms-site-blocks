@@ -28,7 +28,7 @@ $mutations = [
     'расход страницы' => ['SiteBlocks.php', 'new Budget($this->limits, $this->page)', 'new Budget($this->limits)', 'show', 'limit.page'],
     'расход из кеша' => ['SiteBlocks.php', "\$this->page->bytes(array_sum(", 'abs(array_sum(', 'show', 'limit.page'],
     'признаки из шаблона' => ['SiteBlocks.php', 'return AuthorHtml::withoutReserved($result->html);', 'return $result->html;', 'show', 'markup.platform'],
-    'ошибка уносит страницу' => ['SiteBlocks.php', '} catch (\Throwable $error) {', '} catch (BlockError $error) {', 'show', 'error.source'],
+    'ошибка уносит страницу' => ['SiteBlocks.php', "} catch (\\Throwable \$error) {\n            \$code = match", "} catch (BlockError \$error) {\n            \$code = match", 'show', 'error.source'],
     'чужой шаблон источника' => ['services/ViewStore.php', "\$view['source'] !== \$source || ", '', 'show', 'error.fallback'],
     'выключенный шаблон' => ['services/ViewStore.php', "if (!\$view['active']) {", 'if (false) {', 'show', 'views.publish'],
     'публикация без проверки' => ['services/ViewStore.php', 'if ($issues) {', 'if (false) {', 'show', 'views.publish'],
@@ -107,21 +107,24 @@ $mutations = [
     'применение в сломанном шаблоне' => ['SiteBlocks.php', '$names ?? SiteFragments::named($text)', '$names ?? []', 'fragments', 'fragment.usage'],
     // стили
     'стили без проверки при записи' => ['css/Stylesheets.php', "\$css === '' || \$error ||", "\$css === '' ||", 'fragments', 'css.unsafe'],
-    'стили без проверки при публикации' => ['SiteBlocks.php', "return array_map(fn (\$error) => new Issue(\$error[0], \$error[1], 'css', \$error[2]), CssCheck::errors((string) (\$parts['css'] ?? '')));", 'return [];', 'fragments', 'css.unsafe'],
+    'стили без проверки при публикации' => ['SiteBlocks.php', "CssCheck::errors((string) (\$parts['css'] ?? ''))", '[]', 'fragments', 'css.unsafe'],
     'стили раньше темы' => ['css/Stylesheets.php', "['depends' => \$after, 'appendTimestamp' => false]", "['appendTimestamp' => false]", 'fragments', 'css.page'],
     'стили шаблона раньше фрагмента' => ['css/Stylesheets.php', '$this->files[self::FRAGMENT] + $this->files[self::VIEW]', '$this->files[self::VIEW] + $this->files[self::FRAGMENT]', 'fragments', 'css.page'],
-    'стили невыведенного фрагмента' => ['SiteBlocks.php', 'foreach (array_keys($fragments) as $code) {', 'foreach (array_keys($pointers) as $code) {
-            $this->fragments->preload("{% render \'".$code."\' %}");', 'fragments', 'css.page'],
+    'стили невыведенного фрагмента' => ['SiteBlocks.php', 'foreach (array_keys($fragments) as $code) {
+            $text', 'foreach (array_keys($pointers) as $code) {
+            $this->fragments->preload("{% render \'".$code."\' %}");
+            $text', 'fragments', 'css.page'],
     'файл стилей не восстанавливается' => ['css/Stylesheets.php', '!is_file($file) && !$this->write($file, $css(), $name)', 'false', 'fragments', 'css.version'],
     'стили пустого блока' => ['SiteBlocks.php', "        if (\$entry['parts']) {\n            foreach (\$entry['css']", "        if (true) {\n            foreach (\$entry['css']", 'fragments', 'css.page'],
 ];
 
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
-$sets = ($argv[1] ?? '') === 'sets';
-$mutations = $sets ? require __DIR__.'/mutations-sets.php' : $mutations;
+// php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
+$sets = in_array($part = $argv[1] ?? '', ['sets', 'race'], true);
+$mutations = $sets ? array_filter(require __DIR__.'/mutations-sets.php', fn ($mutation) => ($mutation[3] === 'race') === ($part === 'race')) : $mutations;
 $queue = [];
 $bad = 0;
-$tmp = '/tmp/sx-stand-mutate'.($sets ? '-sets' : '');
+$tmp = '/tmp/sx-stand-mutate'.($sets ? "-$part" : '');
 exec('rm -rf '.$tmp);
 foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => [$file, $from, $to, $suite, $test]) {
     // cms: и mcp: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.

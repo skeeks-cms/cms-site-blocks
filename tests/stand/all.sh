@@ -16,6 +16,7 @@ timeout 60 php tests/stand/bench.php > /tmp/r_bench 2>&1 || code=1
 timeout 200 env SX_JOBS=6 php tests/stand/mutate.php > /tmp/r_mutate 2>&1 & p_mutate=$!
 timeout 200 env SX_JOBS=6 php tests/stand/mutate.php sets > /tmp/r_mutate_sets 2>&1 & p_mutate_sets=$!
 wait $p_mutate || code=1; wait $p_mutate_sets || code=1
+timeout 200 env SX_JOBS=1 php tests/stand/mutate.php race > /tmp/r_mutate_race 2>&1 || code=1
 timeout 400 php tests/stand/mutate-preview.php > /tmp/r_mutate_preview 2>&1 || code=1
-for s in show attack links current fragments cache load processes api sets race assets crop core migration neighbors composer pages rest bench mutate mutate_sets mutate_preview; do echo "=== $s"; cat /tmp/r_$s; done
+for s in show attack links current fragments cache load processes api sets race assets crop core migration neighbors composer pages rest bench mutate mutate_sets mutate_race mutate_preview; do echo "=== $s"; cat /tmp/r_$s; done
 exit $code
