@@ -1,12 +1,18 @@
 <?php
 namespace skeeks\siteblocks\services;
 
+use skeeks\cms\controllers\ContentElementController;
+use skeeks\cms\models\CmsContent;
 use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\BlockError;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewPlace;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\SiteBlocks;
+use skeeks\siteblocks\cache\BlockCache;
+use skeeks\siteblocks\source\ContentTypes;
+use skeeks\siteblocks\source\Sections;
+use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\theme\SharedAssets;
 use yii\db\Query;
 
@@ -16,6 +22,9 @@ use yii\db\Query;
  */
 final class ViewStore
 {
+    /** Место страницы записи: дальше — номер вида содержимого, поэтому на сайте оно у вида одно, а условие остаётся разделу. */
+    private const PAGE = 'page.content.';
+
     /** @var array<string, array|null> шаблоны, прочитанные в этом запросе */
     private array $published = [];
     /** @var array<string, array{id: int, version: int}>|null */
@@ -50,6 +59,10 @@ final class ViewStore
             $this->blocks->source($source);
         } elseif ($source !== '') {
             throw new BlockError('view.source', 'У фрагмента нет источника данных');
+        }
+        if ($purpose === 'page') {
+            self::assertPages();
+            $source === 'content' || throw new BlockError('view.source', 'Своя страница бывает у записей: источник шаблона страницы — content');
         }
         $view = new CmsSiteView(['cms_site_id' => $this->siteId, 'code' => $code, 'name' => $name, 'source' => $source, 'purpose' => $purpose]);
         $this->save($view);
@@ -127,6 +140,9 @@ final class ViewStore
         if ($view->purpose === 'shared' && (array_filter(array_diff_key($parts, [array_search($view->code, SharedAssets::CODES, true) => 1])) || $params)) {
             throw new BlockError('view.part', 'У общих CSS и JS один текст');
         }
+        if ($view->purpose === 'page' && array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null])) {
+            throw new BlockError('view.part', 'У страницы записи один текст — item, обёртки и пустого списка нет');
+        }
         $fragment = $view->purpose === 'fragment';
         if ($fragment ? array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null]) : $params) {
             throw new BlockError('view.part', $fragment ? 'У фрагмента один текст — item, обёртки и пустого списка нет' : 'Параметры бывают только у фрагмента');
@@ -187,8 +203,26 @@ final class ViewStore
         if ($view->purpose === 'fragment') {
             return $this->blocks->checkFragment($view->code, $version->parts(), $version->fragmentParams());
         }
+        if ($view->purpose === 'page') {
+            // Шаблон обязан подходить каждому виду содержимого, за которым он закреплён, а не только тому, что назван.
+            $contents = array_values(array_unique([...(isset($params['content']) ? [$this->contentId((string) $params['content'])] : []), ...$this->contentsOf($view)]));
+
+            return $this->blocks->checkPage($version->parts(), $contents ?: [null]);
+        }
 
         return $this->blocks->checkParts($view->source, $version->parts(), $params);
+    }
+
+    /**
+     * Советы к шаблону страницы: публикации они не мешают.
+     *
+     * @return list<\skeeks\siteblocks\template\Issue>
+     */
+    public function advice(CmsSiteView $view, CmsSiteViewVersion $version): array
+    {
+        $this->own($view, $version);
+
+        return $view->purpose === 'page' ? $this->blocks->pageAdvice($version->parts()) : [];
     }
 
     /**
@@ -296,13 +330,147 @@ final class ViewStore
         if (($scope === '') !== ($scopeId === 0)) {
             throw new BlockError('place.scope', 'Условие места — вид и номер вместе');
         }
-        $key = ['cms_site_id' => $this->siteId, 'place' => "block.$source", 'scope_type' => $scope, 'scope_id' => $scopeId];
-        $place = CmsSiteViewPlace::find()->andWhere($key)->one() ?? new CmsSiteViewPlace($key);
-        $place->cms_site_view_id = $view->id;
-        $place->is_active = 1;
-        $this->save($place);
 
-        return $place;
+        return $this->inTurn(fn () => $this->put("block.$source", $scope, $scopeId, (int) $view->id, true));
+    }
+
+    /** Любое изменение места проходит здесь, под замком шаблонов сайта: история мест встанет в одну эту точку. */
+    private function put(string $place, string $scope, int $scopeId, int $viewId, bool $active): CmsSiteViewPlace
+    {
+        $key = ['cms_site_id' => $this->siteId, 'place' => $place, 'scope_type' => $scope, 'scope_id' => $scopeId];
+        $row = CmsSiteViewPlace::find()->andWhere($key)->one() ?? new CmsSiteViewPlace($key);
+        $row->cms_site_view_id = $viewId;
+        $row->is_active = (int) $active;
+        $this->save($row);
+
+        return $row;
+    }
+
+    private static function assertPages(): void
+    {
+        SiteBlocks::arePagesEnabled() || throw new BlockError('pages_off', 'Свои страницы записей на этом сайте не включены. Ничего не изменено');
+    }
+
+    /**
+     * Шаблон страниц записей: у всего вида содержимого или у записей раздела вместе с подразделами. Прежний шаблон этого места заменяется.
+     *
+     * @param string|int $content код или номер вида содержимого
+     * @param string|int|null $section код, путь или номер раздела этого сайта; null — весь вид
+     */
+    public function setPagePlace(CmsSiteView $view, string|int $content, string|int|null $section = null): CmsSiteViewPlace
+    {
+        self::assertPages();
+        $this->own($view);
+        if ($view->purpose !== 'page') {
+            throw new BlockError('view.purpose', "Шаблон «{$view->code}» — не страница записи");
+        }
+
+        return $this->inTurn(function () use ($view, $content, $section) {
+            $contentId = $this->contentId((string) $content);
+            $type = CmsContent::findOne($contentId);
+            if ($type->base_role === CmsContent::ROLE_PRODUCTS) {
+                throw new BlockError('place.products', "«{$type->name}» — товары: своя страница товара шаблоном пока не задаётся");
+            }
+            $treeId = $section === null ? 0 : (int) Sections::find((string) $section, $this->siteId)->id;
+            // Под замком и заново: пока ждали очереди, шаблон могли снять или заменить.
+            $row = CmsSiteView::findOne((int) $view->id) ?? throw new BlockError('view.unknown', 'Шаблона уже нет');
+            $versionId = (int) ($this->drafts[(int) $row->id] ?? $row->current_version_id);
+            if (!$row->is_active || !$versionId) {
+                throw new BlockError($row->is_active ? 'view.draft' : 'view.off', "Шаблон «{$row->code}» ".($row->is_active ? 'ещё не опубликован' : 'выключен').'. Место не назначено');
+            }
+            $version = CmsSiteViewVersion::findOne(['id' => $versionId, 'cms_site_view_id' => $row->id]) ?? throw new BlockError('view.version', 'Редакции шаблона нет');
+            if ($issues = $this->check($row, $version, ['content' => (string) $contentId])) {
+                throw new BlockError('view.invalid', "Шаблон «{$row->code}» не подходит записям «{$type->name}»: ".implode('; ', $issues));
+            }
+
+            return $this->put(self::PAGE.$contentId, $treeId ? 'tree' : '', $treeId, (int) $row->id, true);
+        });
+    }
+
+    /** Выключенного места будто нет: действует место раздела выше, затем вида содержимого, затем штатная страница. Включить — назначить заново. */
+    public function offPagePlace(string|int $content, string|int|null $section = null): bool
+    {
+        return $this->inTurn(function () use ($content, $section) {
+            // Раздел могли уже выключить, а вид содержимого — снять с работы: место всё равно должно выключаться, поэтому годится и просто номер.
+            $contentId = ctype_digit((string) $content) ? (int) $content : $this->contentId((string) $content);
+            $treeId = $section === null ? 0 : (ctype_digit((string) $section) ? (int) $section : (int) Sections::find((string) $section, $this->siteId)->id);
+            $row = CmsSiteViewPlace::find()->andWhere(['cms_site_id' => $this->siteId, 'place' => self::PAGE.$contentId, 'scope_type' => $treeId ? 'tree' : '', 'scope_id' => $treeId])->one();
+            if (!$row || !$row->is_active) {
+                return false;
+            }
+            $this->put($row->place, $row->scope_type, (int) $row->scope_id, (int) $row->cms_site_view_id, false);
+
+            return true;
+        });
+    }
+
+    /** @return list<CmsSiteViewPlace> места страниц этого сайта, и выключенные тоже */
+    public function pagePlaces(string|int|null $content = null): array
+    {
+        $query = CmsSiteViewPlace::find()->andWhere(['cms_site_id' => $this->siteId])->orderBy(['place' => SORT_ASC, 'scope_type' => SORT_ASC, 'scope_id' => SORT_ASC]);
+
+        return $query->andWhere($content === null ? ['like', 'place', self::PAGE.'%', false] : ['place' => self::PAGE.$this->contentId((string) $content)])->all();
+    }
+
+    /**
+     * Почему назначенная страница может не показаться, хотя место верное.
+     *
+     * @return list<string>
+     */
+    public function pageWarnings(string|int $content): array
+    {
+        $type = CmsContent::findOne($this->contentId((string) $content));
+        $result = $type->is_have_page ? [] : ["У вида содержимого «{$type->name}» отключены собственные страницы: ссылок на них на сайте нет"];
+        try {
+            $module = \Yii::$app->getModule('cms');
+            $class = $module?->controllerMap['content-element'] ?? ContentElementController::class;
+            $class = is_array($class) ? $class['class'] ?? $class['__class'] ?? '' : $class;
+            $owner = (new \ReflectionMethod($class, 'actionView'))->getDeclaringClass()->getName();
+            if ($owner !== ContentElementController::class) {
+                $result[] = "Страницы записей на этом сайте выводит свой код проекта ($owner): назначенный шаблон может не действовать";
+            }
+        } catch (\Throwable) {
+            $result[] = 'Не удалось узнать, чем сайт выводит страницы записей: назначенный шаблон может не действовать';
+        }
+
+        return $result;
+    }
+
+    /**
+     * Шаблон страницы записи: место ближайшего вверх раздела, затем место вида содержимого. Место решает раньше состояния шаблона: снятый с публикации
+     * шаблон раздела общий шаблон не заменяет, у такой записи штатная страница.
+     *
+     * @param list<int> $treeIds раздел записи и все над ним, ближайший первым
+     * @return array{id: int, code: string, source: string, purpose: string, version: int, active: bool}|null
+     */
+    public function pageFor(int $contentId, array $treeIds): ?array
+    {
+        $rows = (new Query)->select(['p.scope_type', 'p.scope_id', 'v.id', 'v.code', 'v.source', 'v.purpose', 'v.current_version_id', 'v.is_active'])->from(['p' => CmsSiteViewPlace::tableName()])
+            ->innerJoin(['v' => CmsSiteView::tableName()], 'v.id = p.cms_site_view_id AND v.cms_site_id = p.cms_site_id')
+            ->andWhere(['p.cms_site_id' => $this->siteId, 'p.place' => self::PAGE.$contentId, 'p.is_active' => 1, 'v.purpose' => 'page'])
+            ->andWhere(['or', ['p.scope_type' => '', 'p.scope_id' => 0], ['p.scope_type' => 'tree', 'p.scope_id' => $treeIds]])->all(CmsSiteView::getDb());
+        $order = array_flip($treeIds);
+        usort($rows, fn ($a, $b) => ($a['scope_type'] === '' ? PHP_INT_MAX : $order[(int) $a['scope_id']]) <=> ($b['scope_type'] === '' ? PHP_INT_MAX : $order[(int) $b['scope_id']]));
+        $row = $rows[0] ?? null;
+
+        return $row ? ['id' => (int) $row['id'], 'code' => $row['code'], 'source' => $row['source'], 'purpose' => $row['purpose'],
+            'version' => (int) ($this->drafts[(int) $row['id']] ?? $row['current_version_id']), 'active' => (bool) $row['is_active']] : null;
+    }
+
+    private function contentId(string $content): int
+    {
+        // Без общего кеша: место назначают один раз, а вид содержимого могли только что создать или выключить.
+        return ContentTypes::get($content, new SourceContext(\skeeks\cms\models\CmsSite::findOne($this->siteId), new BlockCache(new \yii\caching\ArrayCache, 60)))['id'];
+    }
+
+    /** @return list<int> виды содержимого, страницы которых выводит этот шаблон */
+    private function contentsOf(CmsSiteView $view): array
+    {
+        $places = CmsSiteViewPlace::find()->select('place')->distinct()->andWhere(['cms_site_id' => $this->siteId, 'cms_site_view_id' => $view->id, 'is_active' => 1])->andWhere(['like', 'place', self::PAGE.'%', false])->column();
+        $ids = array_map(fn ($place) => (int) substr($place, strlen(self::PAGE)), $places);
+
+        // Вид содержимого удалили, а место осталось: проверять уже нечего.
+        return array_map('intval', $ids ? CmsContent::find()->select('id')->andWhere(['id' => $ids])->orderBy(['id' => SORT_ASC])->column() : []);
     }
 
     /** Код шаблона для блока без view. @param list<array{0: string, 1: int}> $scopes от узкого к общему */
@@ -425,7 +593,7 @@ final class ViewStore
     public function usage(string ...$codes): array
     {
         $shown = $this->shown();
-        $names = array_map(fn ($pair) => $this->blocks->fragmentsOf($pair[0]->purpose === 'fragment' ? null : $pair[0]->source, $pair[1]->parts(), $pair[1]->fragmentParams()), $shown);
+        $names = array_map(fn ($pair) => $this->fragmentsOf($pair[0], $pair[1]), $shown);
         $found = [];
         $queue = $codes;
         while ($queue) { // дальше тянется только через фрагменты: шаблон блока в другой шаблон не вставляют
@@ -439,6 +607,12 @@ final class ViewStore
         }
 
         return array_map(fn ($pair) => $pair[0], array_intersect_key($shown, $found));
+    }
+
+    /** @return list<string> */
+    private function fragmentsOf(CmsSiteView $view, CmsSiteViewVersion $version): array
+    {
+        return $this->blocks->fragmentsOf($view->purpose === 'card' ? $view->source : null, $version->parts(), $version->fragmentParams(), $view->purpose === 'page');
     }
 
     /**
@@ -458,7 +632,7 @@ final class ViewStore
             }
             [$view, $version] = $shown[$code];
             $result[$code] = (string) $version->js;
-            array_push($codes, ...$this->blocks->fragmentsOf($view->purpose === 'card' ? $view->source : null, $version->parts(), $version->fragmentParams()));
+            array_push($codes, ...$this->fragmentsOf($view, $version));
         }
 
         return $result;

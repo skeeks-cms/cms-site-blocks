@@ -85,7 +85,7 @@ class SiteBlocksController extends Controller
     {
         foreach ($this->views()->all() as $view) {
             $current = $view->currentVersion;
-            $this->stdout(str_pad($view->code, 24).str_pad($view->purpose === 'fragment' ? 'фрагмент' : $view->source, 12).($current ? "редакция {$current->version}" : 'не опубликован').($view->is_active ? '' : ', выключен')."  {$view->name}\n");
+            $this->stdout(str_pad($view->code, 24).str_pad(['fragment' => 'фрагмент', 'page' => 'страница'][$view->purpose] ?? $view->source, 12).($current ? "редакция {$current->version}" : 'не опубликован').($view->is_active ? '' : ', выключен')."  {$view->name}\n");
         }
 
         return ExitCode::OK;

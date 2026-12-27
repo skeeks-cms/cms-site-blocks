@@ -97,7 +97,7 @@ $mutations = [
     'отметка живёт до следующей страницы' => ['SiteBlocks.php', 'unset($view->params[self::OWN_FAQ]);', '', 'current', 'faq.pages'],
     'разметка только на первой странице процесса' => ['SiteBlocks.php', '$this->attached === $view', '$this->attached', 'current', 'faq.pages'],
     'обычная страница создаёт компонент' => ['SiteBlocks.php', 'if (!AuthorHtml::isPlain($html)) {', 'if (\Yii::$app->get("siteBlocks")) {', 'current', 'faq.areas'],
-    'ответ не сверяется с выведенным' => ['SiteBlocks.php', 'VisibleText::answer(VisibleText::of($html), $question, $answers)', '($answers[0] ?? null)', 'current', 'faq.visible'],
+    'ответ не сверяется с выведенным' => ['SiteBlocks.php', 'VisibleText::answer($visible, $question, $answers)', '($answers[0] ?? null)', 'current', 'faq.visible'],
     'процессы: сброс только своего кеша' => ['Bootstrap.php', 'DataTags::subscribe();', '', 'processes', 'processes.save'],
     'процессы: сброс только внутри транзакции' => ['cache/DataTags.php', 'self::$pending += array_fill_keys($tags, true);', '', 'processes', 'processes.transaction'],
     // фрагменты
@@ -116,21 +116,21 @@ $mutations = [
     'стили без проверки при публикации' => ['SiteBlocks.php', "CssCheck::errors((string) (\$parts['css'] ?? ''))", '[]', 'fragments', 'css.unsafe'],
     'стили раньше темы' => ['css/Stylesheets.php', "['depends' => \$after, 'appendTimestamp' => false]", "['appendTimestamp' => false]", 'fragments', 'css.page'],
     'стили шаблона раньше фрагмента' => ['css/Stylesheets.php', '$this->files[self::FRAGMENT] + $this->files[self::VIEW]', '$this->files[self::VIEW] + $this->files[self::FRAGMENT]', 'fragments', 'css.page'],
-    'стили невыведенного фрагмента' => ['SiteBlocks.php', 'foreach (array_keys($fragments) as $code) {
+    'стили невыведенного фрагмента' => ['SiteBlocks.php', 'foreach ($fragments as $code) {
             $text', 'foreach (array_keys($pointers) as $code) {
             $this->fragments->preload("{% render \'".$code."\' %}");
             $text', 'fragments', 'css.page'],
     'файл стилей не восстанавливается' => ['css/Stylesheets.php', '!is_file($file) && !$this->write($file, $css(), $name)', 'false', 'fragments', 'css.version'],
-    'стили пустого блока' => ['SiteBlocks.php', "        if (\$entry['parts']) {\n            foreach (\$entry['css']", "        if (true) {\n            foreach (\$entry['css']", 'fragments', 'css.page'],
+    'стили пустого блока' => ['SiteBlocks.php', "        if (\$entry['parts']) {\n            \$this->addFiles(", "        if (true) {\n            \$this->addFiles(", 'fragments', 'css.page'],
 ];
 
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
-// php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
+// php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => $mutation[3] === 'race' || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter(require __DIR__.'/mutations-sets.php', $isRace),
     default => $mutations,
 };

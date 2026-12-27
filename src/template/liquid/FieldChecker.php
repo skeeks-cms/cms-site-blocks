@@ -18,6 +18,7 @@ use skeeks\siteblocks\template\Limits;
 use skeeks\siteblocks\template\Template;
 use skeeks\siteblocks\template\Type;
 use skeeks\siteblocks\template\liquid\element\ElementTag;
+use skeeks\siteblocks\template\liquid\element\PartTag;
 
 /**
  * Проверка полей до публикации. Ничего не выполняет: проходит все ветви, знает вид переменных
@@ -33,6 +34,10 @@ final class FieldChecker
     private array $uses = [];
     /** @var array<string, array<string, true>> поля фрагмента относительно его параметров */
     private array $fragmentUses = [];
+    /** @var array<string, true> готовые части страницы */
+    private array $parts = [];
+    /** @var array<string, true> поля, выведенные через raw */
+    private array $raw = [];
     private string $code = '';
     private ?int $line = null;
     private int $depth = 0;
@@ -49,7 +54,7 @@ final class FieldChecker
         $uses = array_keys($this->uses);
         sort($uses);
 
-        return new CheckResult(array_values($this->issues), $uses, array_map('strval', array_keys($this->fragmentUses)));
+        return new CheckResult(array_values($this->issues), $uses, array_map('strval', array_keys($this->fragmentUses)), parts: array_keys($this->parts), raw: array_keys($this->raw));
     }
 
     private function template(Template $template, ParsedTemplate $parsed): void
@@ -135,6 +140,11 @@ final class FieldChecker
 
             case $node instanceof Tags\RenderTag:
                 $this->fragment($node, $env);
+
+                return $env;
+
+            case $node instanceof PartTag:
+                $this->parts[$node->part] = true;
 
                 return $env;
 
@@ -313,6 +323,9 @@ final class FieldChecker
                 if ($type !== null && !self::accepts($kind, $type)) {
                     $this->issue('filter.type', "Функция «{$name}», параметр ".($i + 1).": не подходит {$type->label()}");
                 }
+            }
+            if ($name === 'raw' && $value[2] !== '') {
+                $this->raw[$value[2]] = true;
             }
             if ($name === 'thumb') { // написанное прямо видно сразу, остальное сверяется при показе
                 $literal = fn (int $i, string $is) => $is(array_values($args)[$i] ?? null) ? array_values($args)[$i] : null;

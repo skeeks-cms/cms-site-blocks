@@ -17,6 +17,7 @@ use yii\helpers\Url;
 final class ContentRecords
 {
     private const IMAGES = 20;
+    private const QUESTIONS = 100;
 
     /** @return array<string, Type> */
     public static function fields(SourceContext $context, ?int $contentId): array
@@ -36,6 +37,21 @@ final class ContentRecords
             'section' => Type::link('section', fn () => SectionRecords::fields($context))->about('Раздел записи'),
             'props' => Properties::content((int) $context->site->id, $contentId, $context)->type($context),
         ];
+    }
+
+    /** Поля, которые есть только у открытой записи: на её собственной странице. @return array<string, Type> */
+    public static function ownFields(): array
+    {
+        return ['faq' => Type::list(Type::object('faq', ['question' => Type::string(), 'answer' => Type::html()]))->about('Вопросы и ответы записи')];
+    }
+
+    /** @return list<array{question: string, answer: ?string}> показываемые вопросы записи, в порядке админки */
+    public static function faq(CmsContentElement $model, SourceContext $context): array
+    {
+        $rows = (new Query)->select(['f.name', 'f.response'])->from(['f' => '{{%cms_faq}}'])->innerJoin(['l' => '{{%cms_faq2content_element}}'], 'l.cms_faq_id = f.id')
+            ->andWhere(['l.cms_content_element_id' => $model->id, 'f.is_active' => 1])->orderBy(['f.priority' => SORT_ASC, 'f.id' => SORT_ASC])->limit(self::QUESTIONS)->all(\Yii::$app->db);
+
+        return array_map(fn ($row) => ['question' => (string) $row['name'], 'answer' => $context->html($row['response'])], $rows);
     }
 
     /** Сайт, включена, срок публикации «сейчас», доступ посетителя. */

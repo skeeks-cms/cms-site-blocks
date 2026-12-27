@@ -71,6 +71,7 @@ final class SafetyPass implements NodeVisitor
         if ($end !== null && !$end->isText()) {
             $this->fail(new TemplateError('html.syntax', "HTML шаблона обрывается внутри тега <{$end->tag}>"));
         }
+        $this->once($node->body, []);
         $this->rewrite($node);
         $this->seen = new \SplObjectStorage;
         $this->sweep($node);
@@ -194,12 +195,42 @@ final class SafetyPass implements NodeVisitor
 
             case $node instanceof Tags\RenderTag:
             case $node instanceof element\ElementTag:
+            case $node instanceof element\PartTag:
                 $this->requireText($state, $node);
 
                 return $state;
         }
 
         throw new TemplateError('tag.unknown', 'Проверка не знает узла '.get_class($node), $line);
+    }
+
+    /**
+     * Готовая часть на странице одна. В разных ветвях одного условия её можно поставить дважды: выведется одна.
+     *
+     * @param array<string, true> $seen уже стоящие к этому месту
+     * @return array<string, true>
+     */
+    private function once(?BodyNode $body, array $seen, bool $inLoop = false): array
+    {
+        foreach ($body?->children() ?? [] as $node) {
+            if ($node instanceof element\PartTag) {
+                if ($inLoop || isset($seen[$node->part])) {
+                    $this->fail(new TemplateError('part.twice', "Готовая часть «{$node->part}» стоит на странице один раз".($inLoop ? ', а не в цикле' : ': в другой ветви — только через else того же условия'), $node->lineNumber()));
+                }
+                $seen[$node->part] = true;
+                continue;
+            }
+            $inner = $seen;
+            foreach (self::parts($node) as $part) {
+                $part = $part instanceof Condition ? $part->body : $part;
+                if ($part instanceof BodyNode) {
+                    $inner += $this->once($part, $seen, $inLoop || $node instanceof Tags\ForTag || $node instanceof Tags\TableRowTag);
+                }
+            }
+            $seen = $inner;
+        }
+
+        return $seen;
     }
 
     /** @param list<HtmlState|null> $states */

@@ -95,7 +95,7 @@ final class Usage
     private function match(array $attributes, array $views): bool
     {
         foreach ($views as $view) {
-            if (isset($attributes['view']) ? $attributes['view'] === $view->code : ($attributes['type'] ?? '') === $view->source && $this->places([$view])) {
+            if (isset($attributes['view']) ? $attributes['view'] === $view->code : $view->purpose === 'card' && ($attributes['type'] ?? '') === $view->source && $this->places([$view])) {
                 return true;
             }
         }

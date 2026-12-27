@@ -71,7 +71,7 @@ test('srest.removed', function () use ($rest, $id, $part, $db, $type) {
     exec('rm -rf /app/off/frontend/runtime/cache /app/base/frontend/runtime/cache; echo > /tmp/off.log');
     [$status, $html] = http('/sxs-page', [CURLOPT_PORT => 8095]);
     same([200, true, false], [$status, str_contains($html, 'Прежний заголовок'), str_contains($html, 'data-part="solo"')], 'без пакета');
-    same(500, http('/sxs-page', [CURLOPT_PORT => 8096])[0], 'а прежнее ядро отвечало ошибкой');
+    same(200, http('/sxs-page', [CURLOPT_PORT => 8096])[0], 'и на ядре 6.4.9.110, с которым сверяется стенд');
     // ошибка внутри вида остаётся ошибкой; нет и вида типа — как раньше
     foreach (['throw new Exception("внутри");' => 500, 'echo $this->render("@app/views/нет-такого");' => 500] as $code => $expected) {
         file_put_contents('/app/off/vendor/skeeks/cms/src/views/tree/sxs-broken.php', "<?php $code");
