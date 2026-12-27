@@ -255,8 +255,11 @@ class SiteBlocks extends Component
             }
         }
         $html = '';
-        foreach ($parts as $part) {
-            $html .= $part instanceof BlockTag ? $this->render($part, $depth)->html : $part;
+        $last = array_key_last($parts);
+        foreach ($parts as $i => $part) {
+            $piece = $part instanceof BlockTag ? $this->render($part, $depth)->html : $part;
+            // После последнего куска текста стоит уже не блок: его трогать незачем.
+            $html .= $i === $last && !$part instanceof BlockTag ? $piece : AuthorHtml::seal($piece);
         }
 
         return $html;

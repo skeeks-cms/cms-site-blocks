@@ -18,6 +18,9 @@ $db->createCommand()->insert('{{%cms_oauth_client}}', ['client_id' => 'stand-'.b
 $token = bin2hex(random_bytes(24));
 $db->createCommand()->insert('{{%cms_oauth_access_token}}', ['client_id' => $db->lastInsertID, 'cms_user_id' => $user->id, 'token_hash' => skeeks\cms\oauth2\models\CmsOauthAccessToken::hashToken($token), 'scopes' => json_encode([...SCOPES, 'cms.view.script']), 'expires_at' => time() + 3600])->execute();
 
+$other = bin2hex(random_bytes(24)); // тот же помощник без права на скрипты
+$db->createCommand("INSERT INTO {{%cms_oauth_access_token}} (client_id, cms_user_id, token_hash, scopes, expires_at) SELECT client_id, cms_user_id, :hash, :scopes, expires_at FROM {{%cms_oauth_access_token}} WHERE token_hash=:old", [':hash' => skeeks\cms\oauth2\models\CmsOauthAccessToken::hashToken($other), ':scopes' => json_encode(SCOPES), ':old' => skeeks\cms\oauth2\models\CmsOauthAccessToken::hashToken($token)])->execute();
+
 /** @return array{0: int, 1: string, 2: string} код, тело, заголовки */
 function http(string $path, array $options = []): array
 {
@@ -28,7 +31,8 @@ function http(string $path, array $options = []): array
 
     return [curl_getinfo($curl, CURLINFO_RESPONSE_CODE), substr($answer, $size), substr($answer, 0, $size)];
 }
-$rest = function (string $tool, array $arguments = [], int $status = 200) use ($token): array {
+$rest = function (string $tool, array $arguments = [], int $status = 200, ?string $key = null) use ($token): array {
+    $token = $key ?? $token;
     [$code, $body] = http("/cms/rest-api/tools/$tool", [CURLOPT_POSTFIELDS => json_encode($arguments, JSON_UNESCAPED_UNICODE), CURLOPT_HTTPHEADER => ['Host: stand.test', 'Content-Type: application/json', "Authorization: Bearer $token"]]);
     same($status, $code, "$tool: $body");
     $answer = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
@@ -319,8 +323,39 @@ test('rest.sandbox', function () use ($draft, $main, $hook) {
     } finally {
         $hook(null);
     }
-    same(3, preg_match_all('~^content-security-policy:~mi', $headers), $headers);
+    same(4, preg_match_all('~^content-security-policy:~mi', $headers), $headers);
     ok(str_contains($headers, "img-src 'self'") && str_contains($headers, "font-src 'none'") && $sandbox($headers) !== '', $headers);
+    // последнее слово у PHP одно на запрос: кто-то занял его — остаётся обычный заголовок, снял обычный — остаётся последнее
+    foreach (['header_register_callback(function () {});', 'header_remove("Content-Security-Policy"); $e->sender->headers->remove("Content-Security-Policy");'] as $code) {
+        $hook("\$app->response->on('beforeSend', function (\$e) { $code });\n\$app->on('beforeAction', function () use (\$app) { \$app->response->on('beforeSend', function (\$e) { $code }); });");
+        try {
+            $headers = http($url)[2];
+        } finally {
+            $hook(null);
+        }
+        ok($sandbox($headers) !== '', "$code\n$headers");
+    }
+    // сервер не дал поставить последнее слово — черновика нет
+    $hook('eval("namespace skeeks\\\\siteblocks\\\\preview; function header_register_callback() { return false; }");');
+    try {
+        [$status, $html] = http($url);
+    } finally {
+        $hook(null);
+    }
+    same([503, false, true], [$status, str_contains($html, 'черновик ='), str_contains($html, 'песочниц')], $html);
+});
+test('rest.seams', function () use ($rest, $other, $pages, $main) {
+    // ключ без права на скрипты: черновик, где тег собрался бы после вырезания блока, не принимается; прежний инструмент пишет текст, но тега нет
+    foreach (['<<sx-block type="contacts" until="2020-01-01"></sx-block>script>a()</script>', '<<sx-block type="нет">script>a()</sx-block></script>', '<<sx-block type="contacts" until="2020-01-01"></sx-block>img src=x onerror=a()>'] as $evil) {
+        $set = $rest('cms_change_set_save', ['name' => 'Стык '.bin2hex(random_bytes(3))])['change_set']['id'];
+        $values = ['id' => $pages['other'], 'description_full' => "<main id=\"t\">до$evil</main>"];
+        $answer = $rest('cms_tree_update', $values + ['change_set_id' => $set], 403, $other);
+        ok(str_contains(json_encode($answer, JSON_UNESCAPED_UNICODE), 'cms.view.script'), json_encode($answer, JSON_UNESCAPED_UNICODE));
+        $rest('cms_tree_update', $values, 200, $other);
+        $html = $main(http('/sxr-other')[1]);
+        ok(str_starts_with($html, 'до&lt;') && !preg_match('~<(script|img)~', $html), $html);
+    }
+    $rest('cms_tree_update', ['id' => $pages['other'], 'description_full' => '<main id="t">x</main>']);
 });
 test('rest.theme.files', function () use ($rest, $theme, $local) {
     // тема кладёт свои стили в общую папку файлом с именем от настроек: черновик шапки, стилей и палитры там не появляется

@@ -68,6 +68,15 @@ final class AuthorHtml
         return array_values(array_filter($parts, fn ($part) => $part !== ''));
     }
 
+    /**
+     * Кусок, после которого на странице встанет другой: блок, его запасной текст или текст за блоком. Блоки стоят только между тегами,
+     * поэтому срастись может одно — «<» в конце с началом соседа, и вышел бы тег, которого никто не писал.
+     */
+    public static function seal(string $html): string
+    {
+        return str_ends_with($html, '<') ? substr($html, 0, -1).'&lt;' : $html;
+    }
+
     /** Убирает признаки платформы, блоки не трогает. */
     public static function withoutReserved(string $html): string
     {

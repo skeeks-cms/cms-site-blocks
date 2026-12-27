@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\security;
 
+use skeeks\siteblocks\html\AuthorHtml;
 use skeeks\siteblocks\html\HtmlLexer;
 
 /**
@@ -8,6 +9,9 @@ use skeeks\siteblocks\html\HtmlLexer;
  *
  * Правило одно: чего разбор не понимает точно так же, как браузер, то считается исполняемым. Лишний отказ исправит человек с правом
  * cms.view.script, а пропуск дал бы код на страницах сайта тому, у кого права нет.
+ *
+ * Судят текст автора, а посетитель видит его уже без блоков: на месте блока — его вывод, запасной текст или ничего. Поэтому исполняемым
+ * считается и то, что изменило бы чтение соседей: «<» прямо перед блоком и запасной текст, который открывает или закрывает чужое окружение.
  */
 final class Executable
 {
@@ -71,22 +75,30 @@ final class Executable
         }
         $found = [];
         $inside = [];
+        $block = null; // открытый <sx-block>: где начался запасной текст и внутри чего он стоит
         $length = strlen($html);
         $tokens = iterator_to_array(HtmlLexer::tokens($html), false);
+        $fallback = $depth === 0 ? self::fallbacks($html, $tokens) : [];
         foreach ($tokens as $i => $token) {
             $raw = substr($html, $token['start'], $token['end'] - $token['start']);
-            $where = $around.implode('>', $inside);
+            $where = ($fallback[$i] ?? $around).implode('>', $inside);
             if ($token['type'] === 'text') {
+                $next = $tokens[$i + 1] ?? null;
+                if ($depth === 0 && str_ends_with(rtrim($raw, '/'), '<') && (!$next || ($next['name'] ?? '') === AuthorHtml::TAG)) {
+                    $found[] = ["$where>…", substr($html, $token['start'] + strrpos($raw, '<'))]; // тег достроит то, что окажется следом
+                }
                 continue;
             }
             $foreign = end($inside) !== '!' && array_intersect(['svg', 'math'], $inside);
             if ($token['type'] === 'other') {
-                if ($foreign && str_starts_with($raw, '<![')) {
-                    $found[] = ["$where>…", substr($html, $token['start'])]; // CDATA в SVG кончается не там, где в HTML
+                $content = ($tokens[$i - 1]['type'] ?? '') === 'open' && isset(self::RAW[$tokens[$i - 1]['name']]); // уже проверено вместе со своим тегом
+                if (str_starts_with($raw, $foreign ? '<![' : '<![CDATA[') && ($foreign || !$content)) {
+                    // CDATA в SVG кончается не там, где в HTML, а незакрытый <svg> может прийти и из шаблона, раньше этого текста.
+                    $found[] = [$where.($content ? ">{$tokens[$i - 1]['name']}" : '').'>…', substr($html, $token['start'])];
                     break;
                 }
                 // Незакрытый комментарий, объявление или тег: чем он закончится, решит текст, который стоит на странице дальше.
-                if ($token['end'] === $length && !self::closed($raw) && !isset(self::RAW[$tokens[$i - 1]['name'] ?? ''])) {
+                if ($token['end'] === $length && !$content && !self::closed($raw)) {
                     $found[] = [$where, $raw];
                 }
                 continue;
@@ -96,6 +108,14 @@ final class Executable
                 continue;
             }
             $name = $token['name'];
+            if ($name === AuthorHtml::TAG && $depth === 0) {
+                if ($token['type'] === 'close' && $block && $block[1] !== $inside) {
+                    // Показан запасной текст или нет, решится при показе: от этого зависит, внутри чего стоит всё дальше.
+                    $found[] = [implode('>', $block[1])."|$where>…", substr($html, $block[0])];
+                    break;
+                }
+                $block = $token['type'] === 'open' && !$token['selfClosing'] ? [$token['end'], $inside] : null;
+            }
             if ($foreign && ($token['type'] === 'open' ? preg_match(self::BREAKOUT, $name) : in_array($name, ['p', 'br'], true))) {
                 $inside[] = '!';
             }
@@ -132,6 +152,30 @@ final class Executable
         }
 
         return $found;
+    }
+
+    /**
+     * Что стоит внутри блока, то показано, только когда блока нет. Код там принадлежит своему блоку: вынести его наружу или сменить сам
+     * блок — всё равно что поставить код заново.
+     *
+     * @return array<int, string> номер куска => тег блока, для которого он запасной
+     */
+    private static function fallbacks(string $html, array $tokens): array
+    {
+        $result = [];
+        $open = null;
+        foreach ($tokens as $i => $token) {
+            if (($token['name'] ?? '') !== AuthorHtml::TAG || !$token['complete']) {
+                continue;
+            }
+            if ($token['type'] === 'close' && $open !== null) {
+                $start = $tokens[$open]['start'];
+                $result += array_fill_keys(range($open + 1, $i), substr($html, $start, $tokens[$open]['end'] - $start));
+            }
+            $open = $token['type'] === 'open' && !$token['selfClosing'] ? $i : null;
+        }
+
+        return $result;
     }
 
     private static function closed(string $raw): bool

@@ -58,7 +58,7 @@ final class PagePreview
             $app->response->format = Response::FORMAT_RAW;
             $app->response->statusCode = 503;
             $app->response->headers->set('Content-Type', 'text/plain; charset=UTF-8');
-            $app->response->data = 'Предпросмотр не открывается: база сайта не перешла в режим «только чтение», а без него черновики показывать нельзя.';
+            $app->response->data = $error instanceof \DomainException ? $error->getMessage() : 'Предпросмотр не открывается: база сайта не перешла в режим «только чтение», а без него черновики показывать нельзя.';
             $app->end();
         }
     }
@@ -169,8 +169,13 @@ final class PagePreview
                 }
             }
         });
-        // Самым последним, когда PHP уже отправляет заголовки: ни один обработчик её не снимет и не заменит.
-        header_register_callback(static function () { header('Content-Security-Policy: '.self::SANDBOX, false); });
+        // Дважды: обычным заголовком и самым последним, когда PHP уже отправляет заголовки. Обычный может заменить другой обработчик, а
+        // последний PHP помнит один на запрос, и его займёт следующий, кто попросит. Две одинаковые политики действуют как одна.
+        $policy = 'Content-Security-Policy: '.self::SANDBOX;
+        header($policy, false);
+        if (!header_register_callback(static function () use ($policy) { header($policy, false); })) {
+            throw new \DomainException('Предпросмотр не открывается: сервер не дал закрыть скрипты черновика в песочницу, а без неё показывать их нельзя.');
+        }
     }
 
     /**

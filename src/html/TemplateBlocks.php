@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\html;
 
+use skeeks\siteblocks\security\Executable;
 use skeeks\siteblocks\template\TemplateError;
 
 /**
@@ -43,11 +44,16 @@ final class TemplateBlocks
             if (preg_match('~\{[%{]~', $text)) {
                 throw new TemplateError('block.dynamic', 'Параметры и запасной текст блока в шаблоне пишутся прямо, без {{ … }} и {% … %}', substr_count($source, "\n", 0, $start) + 1);
             }
+            $fallback = AuthorHtml::withoutReserved(substr($source, $fallbackStart, $fallbackEnd - $fallbackStart));
+            // Проверка шаблона на месте блока видит метку, а посетитель, если блок не показан, — этот текст.
+            if ($code = Executable::added('', $fallback)) {
+                throw new TemplateError('block.fallback', 'Запасной текст блока в шаблоне не может выполнять код или обрываться на «<»: '.mb_substr(mb_scrub($code[0]), 0, 80), substr_count($source, "\n", 0, $start) + 1);
+            }
             $attributes = [];
             foreach ($token['attributes'] as $attribute) {
                 $attributes[$attribute['name']] ??= html_entity_decode($attribute['value'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
             }
-            $blocks[] = new BlockTag($attributes, AuthorHtml::withoutReserved(substr($source, $fallbackStart, $fallbackEnd - $fallbackStart)), substr($source, $start, $fallbackStart - $start));
+            $blocks[] = new BlockTag($attributes, $fallback, substr($source, $start, $fallbackStart - $start));
             // Переводы строк остаются: ошибки ниже должны указывать на свою строку.
             $result .= substr($source, $at, $start - $at)."<sx-$mark-$i".str_repeat("\n", substr_count($text, "\n"))."></sx-$mark-$i>";
             $at = $end;
