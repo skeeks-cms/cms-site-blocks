@@ -2,6 +2,13 @@
 /** Намеренные поломки своей страницы записи: файл пакета, cms: — ядра. */
 $SB = 'SiteBlocks.php';
 $VS = 'services/ViewStore.php';
+$PS = 'services/PlaceStore.php';
+$PK = 'changes/PlaceKind.php';
+$CS = 'changes/ChangeSets.php';
+$PV = 'mcp/PlaceService.php';
+$PR = 'source/Properties.php';
+$CO = 'source/ContentSource.php';
+$PE = 'page/PageEffect.php';
 $PP = 'page/PagePart.php';
 
 return [
@@ -10,27 +17,28 @@ return [
     'запись: товар' => [$SB, ' || $model->cmsContent->base_role === CmsContent::ROLE_PRODUCTS', '', 'record', 'record.not.mine'],
     'запись: выключатель не действует' => [$SB, '!$site || !self::arePagesEnabled() ||', '!$site ||', 'record', 'record.not.mine'],
     'запись: быстрый сайт включён сам' => [$SB, "\\Yii::\$app->params['siteBlocks']['pages'] ?? !defined('QUICK_SITE')", "\\Yii::\$app->params['siteBlocks']['pages'] ?? true", 'record', 'record.not.mine'],
-    'запись: раздел от открытой страницы' => [$SB, "explode('/', (string) \$model->cmsTree->pids)", "explode('/', (string) \\Yii::\$app->cms->currentTree?->pids)", 'record', 'record.attack'],
     // место
-    'место: дальний раздел раньше ближнего' => [$SB, "array_reverse(array_map('intval', explode('/', (string) \$model->cmsTree->pids)))", "array_map('intval', explode('/', (string) \$model->cmsTree->pids))", 'record', 'record.order'],
-    'место: вид содержимого раньше раздела' => [$VS, "usort(\$rows, fn (\$a, \$b) => (\$a['scope_type'] === '' ? PHP_INT_MAX : ", "usort(\$rows, fn (\$a, \$b) => (\$a['scope_type'] === '' ? -1 : ", 'record', 'record.order'],
-    'место: выключенное действует' => [$VS, "'p.place' => self::PAGE.\$contentId, 'p.is_active' => 1, ", "'p.place' => self::PAGE.\$contentId, ", 'record', 'record.order'],
-    'место: чужой шаблон' => [$VS, "->innerJoin(['v' => CmsSiteView::tableName()], 'v.id = p.cms_site_view_id AND v.cms_site_id = p.cms_site_id')\n            ->andWhere(['p.cms_site_id' => \$this->siteId, 'p.place' => self::PAGE", "->innerJoin(['v' => CmsSiteView::tableName()], 'v.id = p.cms_site_view_id')\n            ->andWhere(['p.cms_site_id' => \$this->siteId, 'p.place' => self::PAGE", 'record', 'record.attack'],
-    'место: карточка вместо страницы' => [$VS, "'p.is_active' => 1, 'v.purpose' => 'page']", "'p.is_active' => 1]", 'record', 'record.attack'],
-    'место: товарам' => [$VS, '$type->base_role === CmsContent::ROLE_PRODUCTS', 'false', 'record', 'place.refusals'],
-    'место: карточке' => [$VS, "if (\$view->purpose !== 'page') {\n            throw", "if (false) {\n            throw", 'record', 'place.refusals'],
-    'место: чужому шаблону' => [$VS, '(int) $view->cms_site_id !== $this->siteId || $view->isNewRecord', '$view->isNewRecord', 'record', 'place.refusals'],
-    'место: неопубликованному' => [$VS, "if (!\$row->is_active || !\$versionId) {\n                throw", "if (false) {\n                throw", 'record', 'place.refusals'],
-    'место: поля другого вида содержимого' => [$VS, "\$this->check(\$row, \$version, ['content' => (string) \$contentId])", '[]', 'record', 'place.refusals'],
-    'место: новая редакция без сверки с видом' => [$VS, '$contents ?: [null]', '[null]', 'record', 'place.refusals'],
-    'место: сверка только с названным видом' => [$VS, ', ...$this->contentsOf($view)]))', ', ...(isset($params[\'content\']) ? [] : $this->contentsOf($view))]))', 'record', 'place.refusals'],
+    // Чужой шаблон не пускают две независимые проверки, поэтому поломка одной из них ничего не меняет и здесь её нет.
     'место: назначение без очереди' => [$VS, "                \$this->lock();\n\n                return \$change();", '                return $change();', 'record', 'place.lock'],
-    'место: снятый шаблон раздела уступает общему' => [$VS, "\$row = \$rows[0] ?? null;\n\n        return \$row ? ['id'", "\$row = array_values(array_filter(\$rows, fn (\$row) => \$row['is_active'] && \$row['current_version_id']))[0] ?? null;\n\n        return \$row ? ['id'", 'record', 'record.nearest.decides'],
     'место: страница как карточка' => [$VS, "\$view->source !== \$source || \$view->purpose !== 'card'", '$view->source !== $source', 'record', 'place.refusals'],
     'место: обёртка у страницы' => [$VS, "\$view->purpose === 'page' && array_filter(", 'false && array_filter(', 'record', 'place.refusals'],
-    'место: свой код проекта молча' => [$VS, '$owner !== ContentElementController::class', 'false', 'record', 'place.refusals'],
     'место: страница у блока без view' => ['changes/Usage.php', "\$view->purpose === 'card' && (\$attributes", '($attributes', 'record', 'record.fragments'],
-    'место: фрагмент страницы не найден' => [$VS, "\$view->purpose === 'page');\n    }\n\n    /**\n     * Скрипты", "false);\n    }\n\n    /**\n     * Скрипты", 'record', 'record.fragments'],
+    'место: фрагмент страницы не найден' => [$VS, ", \$view->purpose === 'page');", ', false);', 'record', 'record.fragments'],
+    'запись: раздел от открытой страницы' => [$SB, 'PlaceStore::above($model->cmsTree)', 'PlaceStore::above(\Yii::$app->cms->currentTree)', 'record', 'record.attack'],
+    'место: дальний раздел раньше ближнего' => [$PS, "array_reverse(array_map('intval', explode('/', (string) \$tree->pids)))", "array_map('intval', explode('/', (string) \$tree->pids))", 'record', 'record.order'],
+    'место: вид содержимого раньше раздела' => [$PS, "\$row['scope_type'] === '' ? PHP_INT_MAX : null", "\$row['scope_type'] === '' ? -1 : null", 'record', 'record.order'],
+    'место: выключенное действует' => [$PS, "\$all or \$query->andWhere(['p.is_active' => 1]);", '$all = true;', 'record', 'record.order'],
+    'место: чужой шаблон' => [$PS, "'v.id = p.cms_site_view_id AND v.cms_site_id = p.cms_site_id'", "'v.id = p.cms_site_view_id'", 'record', 'record.attack'],
+    'место: карточка вместо страницы' => [$PS, "\$row['view']['purpose'] === 'page' && \$rank", '$rank', 'record', 'record.attack'],
+    'место: товарам' => [$PS, '$type->base_role !== CmsContent::ROLE_PRODUCTS || throw', 'true || throw', 'record', 'place.refusals'],
+    'место: карточке' => [$PS, "\$view->purpose === 'page' || throw", 'true || throw', 'record', 'place.refusals'],
+    'место: неопубликованному' => [$PS, "if (!\$row->is_active || !\$versionId) {", 'if (false) {', 'record', 'place.refusals'],
+    'место: поля другого вида содержимого' => [$PS, 'if ($issues = $this->views->check($row, $version, $with)) {', 'if (false) {', 'record', 'place.refusals'],
+    'место: сверка только с названным видом' => [$VS, ', ...$this->places()->contentsOf((int) $view->id)]))', ', ...(isset($params[\'content\']) ? [] : $this->places()->contentsOf((int) $view->id))]))', 'record', 'place.refusals'],
+    'место: новая редакция без сверки с видом' => [$VS, '$contents ?: [null]', '[null]', 'record', 'place.refusals'],
+    'место: снятый шаблон раздела уступает общему' => [$PS, "\$row['view']['purpose'] === 'page' && \$rank !== null", "\$row['view']['purpose'] === 'page' && \$row['view']['active'] && \$row['view']['version'] && \$rank !== null", 'record', 'record.nearest.decides'],
+    'место: свой код проекта молча' => [$PS, '$owner !== ContentElementController::class', 'false', 'record', 'place.refusals'],
+
     // данные
     'данные: чистый текст вместо части' => [$SB, "\$inner = \\Yii::\$app->skeeks->trustedHtml(\$model->description_full);", "\$inner = (string) \\skeeks\\siteblocks\\html\\HtmlCleaner::clean((string) \$model->description_full);", 'record', 'part.text'],
     'данные: блоки ищутся в готовом выводе' => [$SB, '$blocks->split($own), $model, $view)', "AuthorHtml::split(str_replace(['&lt;', '&gt;', '&quot;'], ['<', '>', '\"'], \$own)), \$model, \$view)", 'record', 'record.attack'],
@@ -59,6 +67,46 @@ return [
     'переход: журнал на каждый показ' => [$SB, "\\Yii::\$app->cache->add([self::class, 'page-log', \$site, \$view['code'] ?? '', \$message], 1, 600)", 'true', 'record', 'record.log'],
     'предел: у страницы нет' => [$SB, "                    \$this->page->bytes(strlen(\$inner));\n", '', 'record', 'record.big'],
     'предел: у страницы предел блока' => [$SB, 'return new Limits(...[\'steps\' => $this->pageLimits->steps, \'outputBytes\' => $this->pageLimits->outputBytes, \'seconds\' => $this->pageLimits->seconds] + get_object_vars($this->limits));', 'return new Limits(...[\'steps\' => 5, \'outputBytes\' => 5] + get_object_vars($this->limits));', 'record', 'record.none'],
+    // отбор «как у открытой записи»
+    'same: пустое поле — все записи' => [$PR, "            \$query->andWhere('0=1');\n\n            return;", '            return;', 'same', 'same.empty'],
+    'same: закрытая связь участвует' => [$PR, "\$numbers ? ContentRecords::visible(CmsContentElement::find(), \$context, \$field['target'])->andWhere([CmsContentElement::tableName().'.id' => \$numbers])->select(CmsContentElement::tableName().'.id')->column() : []", '$numbers', 'same', 'same.closed'],
+    'same: закрытый раздел участвует' => [$PR, "\$numbers ? SectionRecords::visible(\$context)->andWhere([CmsTree::tableName().'.id' => \$numbers])->select(CmsTree::tableName().'.id')->column() : []", '$numbers', 'same', 'same.closed'],
+    'same: ссылки на разные виды' => [$PR, " || \$other['target'] !== \$field['target']", '', 'same', 'same.refused'],
+    'same: строка и ссылка' => [$PR, "\$other['kind'] !== \$field['kind'] || ", '', 'same', 'same.refused'],
+    'same: список по номеру' => [$PR, "(new Query)->select('value')->from(\$this->enumTable)->andWhere(['id' => \$numbers])->column(\\Yii::\$app->db)", '$numbers', 'same', 'same.kinds'],
+    'same: вместе с другими значениями' => ['source/Param.php', '!$this->same || count($values) > 1', '!$this->same', 'same', 'same.refused'],
+    'same: у разделов' => ['source/Param.php', '!$this->same || count($values) > 1', 'count($values) > 1', 'same', 'same.refused'],
+    'same: страница в ключе вместо значений' => [$SB, '$params = $source instanceof PageParams ? $source->resolve($params, $context) : $params;', '$params = $source instanceof PageParams ? $source->resolve($params, $context) + ["x" => $page->key()] : $params;', 'same', 'same.cache'],
+    'same: проверка шаблона не смотрит на вид' => [$SB, 'foreach ($source instanceof PageParams ? $contentIds : [] as $contentId) {', 'foreach ([] as $contentId) {', 'same', 'same.check'],
+    'same: открыта не запись' => [$CO, "\$context->page->element ?? throw new BlockError('same.missing', array_values(\$fields)[0].'=\"same\" берёт значение у открытой записи, а на этой странице открыта не запись');\n", "\$context->page->element;\n        if (!\$element) {\n            return array_diff_key(\$params, array_flip(\$fields));\n        }\n", 'same', 'same.refused'],
+    // история и наборы
+    'места: чужая правка не видна' => [$PS, '$seen !== null && $seen !== self::revision($place)', 'false', 'places', 'places.set'],
+    'места: сверка после старого снимка' => [$PV, "            \$this->blocks()->views()->lock();\n            \$worked", '            $worked', 'prace', 'prace.sets'],
+    'места: чужое место по номеру' => [$PS, "->andWhere(['id' => \$id, 'cms_site_id' => \$this->siteId])->one()", "->andWhere(['id' => \$id])->one()", 'places', 'places.refusals'],
+    'места: проверка сохраняет' => [$PV, '$check ? $transaction->rollBack() : $transaction->commit();', '$transaction->commit();', 'places', 'places.set'],
+    'места: прежнее без истории потеряно' => [$PS, "        \$this->baseline(\$place);\n\n        return [\$place, \$this->insert(\$place, \$viewId, \$active)];", '        return [$place, $this->insert($place, $viewId, $active)];', 'places', 'places.old'],
+    'места: черновик виден сразу' => [$PS, "'cms_site_view_id' => \$viewId, 'is_active' => 0]", "'cms_site_view_id' => \$viewId, 'is_active' => 1]", 'places', 'places.in.set'],
+    'места: набор не видит чужой правки' => [$PK, 'return $this->state($item) === $item->base_state;', 'return true;', 'places', 'places.set.replace'],
+    'места: возврат молча поверх правки' => [$PK, "(int) \$this->place(\$item)->current_version_id === (int) \$item->after_id ? [] : [\$this->author(\$item)]", 'true ? [] : [$this->author($item)]', 'places', 'places.set.replace'],
+    'места: возврат первого оставляет место' => [$PS, "\$place->is_active = (int) (bool) \$version?->is_active;\n        \$place->current", "\$place->is_active = (int) (\$version ? \$version->is_active : 1);\n        \$place->current", 'places', 'places.in.set'],
+    'места: в наборе не проверяются' => [$CS, 'if ($errors = $this->placeErrors($views, $places)) {', 'if (false) {', 'places', 'places.set.errors'],
+    'места: поля вида содержимого из набора' => [$CS, '$after = $this->blocks->withDrafts($drafts, $places)->views($this->siteId);', '$after = $this->blocks->withDrafts($drafts)->views($this->siteId);', 'places', 'places.set.errors'],
+    'места: снятый шаблон молча' => [$CS, '$result = $this->access->has(\'cms.view.read\') ? array_values($idle) :', '$result = $this->access->has(\'cms.view.read\') ? [] :', 'places', 'places.idle'],
+    'места: список молчит о снятом шаблоне' => [$PS, "            !\$view['version'] => \"шаблон «{\$view['code']}» не опубликован\",\n", '', 'places', 'places.idle'],
+    'места: чужой сайт в списке' => [$PS, "->andWhere(['p.cms_site_id' => \$this->siteId])->andWhere(\$where)", '->andWhere($where)', 'places', 'places.refusals'],
+    // скрипты
+    'скрипт: место на готовый шаблон' => [$PS, '$guard and $this->judge($before, $guard);', '', 'places', 'places.script'],
+    'скрипт: набор с местом' => [$CS, "if (\$this->placeScripts(\$items, \$return)) {", 'if (false) {', 'places', 'places.script'],
+    'скрипт: возврат места' => [$CS, "if (\$this->placeScripts(\$items, \$return)) {", 'if (!$return && $this->placeScripts($items, $return)) {', 'places', 'places.script'],
+    'скрипт: фрагмент и карточка в шаблоне места' => [$VS, "\$guard and \$this->places()->judge(\$before, fn (string \$js) => \$guard('', \$js));", '', 'places', 'places.script'],
+    'скрипт: карточка блока не считается' => [$VS, "                    \$codes[] = \$tag->attributes['view'];\n", '', 'places', 'places.script'],
+    'скрипт: просмотр без песочницы' => [$CS, 'return (bool) $this->placeScripts($set->items, false);', 'return false;', 'places', 'places.script'],
+    'скрипт: выключенное место не отдаёт записи общему' => [$PS, "\$view = \$this->pageFor(\$content, \$key['scope_type'] === 'tree' ? self::above(CmsTree::findOne((int) \$key['scope_id'])) : []);", "\$view = CmsSiteViewPlace::find()->andWhere(['cms_site_id' => \$this->siteId, 'is_active' => 1] + \$key)->exists() ? \$this->pageFor(\$content, \$key['scope_type'] === 'tree' ? self::above(CmsTree::findOne((int) \$key['scope_id'])) : []) : null;", 'places', 'places.script'],
+    // применение
+    'применение: скрытые записи посчитаны' => [$PE, 'return ContentRecords::visible(CmsContentElement::find(), $this->context, $contentId);', "return CmsContentElement::find()->andWhere(['content_id' => \$contentId]);", 'places', 'places.effect'],
+    'применение: без права видны записи' => [$PV, "unset(\$effect['examples'], \$effect['standard']['ids']);", '', 'places', 'places.effect'],
+    'применение: карточка внутри не считается' => [$PE, '$store->reach([$view[\'code\']])', 'array_slice($store->reach([$view[\'code\']]), 0, 1)', 'places', 'places.usage'],
+    'предпросмотр: закрытая запись' => ['mcp/ViewService.php', "'cms_content_element' => ContentRecords::visible(CmsContentElement::find(), \$context, null),", "'cms_content_element' => CmsContentElement::find(),", 'places', 'places.preview'],
     // ядро
     'ядро: сбой пакета' => ['cms:Skeeks.php', "            } catch (\\Throwable \$e) {\n                // A broken package does not take the page away.\n                \\Yii::error(\"Page of the record", "            } catch (\\LogicException \$e) {\n                // A broken package does not take the page away.\n                \\Yii::error(\"Page of the record", 'record', 'record.errors'],
 ];

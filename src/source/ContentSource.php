@@ -14,7 +14,7 @@ use skeeks\siteblocks\template\Type;
  * Показываются записи этого сайта, включённые, со сроком публикации «сейчас». Запись с собственным доступом
  * (is_access_check_element) — только тому, кому он выдан, и такой блок в общий кеш не попадает.
  */
-final class ContentSource implements SourceInterface
+final class ContentSource implements SourceInterface, PageParams
 {
     use ListTrait;
 
@@ -27,7 +27,7 @@ final class ContentSource implements SourceInterface
     {
         return ['content' => Param::code('Вид содержимого: код')->required()]
             + ['section' => Param::section('Раздел записей: код, путь или current — открытый'), 'subsections' => Param::bool('Вместе с подразделами', true)]
-            + $this->listParams(['own', 'name', 'name-desc', 'date', 'date-asc', 'popular'])
+            + $this->listParams(['own', 'name', 'name-desc', 'date', 'date-asc', 'popular'], same: true)
             + ['schema' => Param::enum('Разметка для поисковиков: faq — вопросы и ответы', ['faq'])];
     }
 
@@ -36,6 +36,44 @@ final class ContentSource implements SourceInterface
         $content = isset($params['content']) ? ContentTypes::get($params['content'], $context)['id'] : null;
 
         return Type::object('content', fn () => ContentRecords::fields($context, $content))->about('Запись');
+    }
+
+    /** Поля, у которых стоит same, => имя параметра. @return array<string, string> */
+    private static function sameFields(array $params): array
+    {
+        $fields = [];
+        foreach ($params as $name => $values) {
+            if (str_starts_with($name, 'filter-') && $values === ['same']) {
+                $fields[substr($name, 7)] = $name;
+            }
+        }
+
+        return $fields;
+    }
+
+    public function resolve(array $params, SourceContext $context): array
+    {
+        $fields = self::sameFields($params);
+        if (!$fields) {
+            return $params;
+        }
+        $element = $context->page->element ?? throw new BlockError('same.missing', array_values($fields)[0].'="same" берёт значение у открытой записи, а на этой странице открыта не запись');
+        $this->assertPage($params, (int) $element->content_id, $context);
+        $values = Properties::content((int) $context->site->id, (int) $element->content_id, $context)->same((int) $element->id, array_map('strval', array_keys($fields)), $context);
+        foreach ($fields as $field => $name) {
+            $params[$name] = ['same' => $values[$field]];
+        }
+
+        return $params;
+    }
+
+    public function assertPage(array $params, ?int $contentId, SourceContext $context): void
+    {
+        $siteId = (int) $context->site->id;
+        foreach (self::sameFields($params) as $field => $name) {
+            $own = Properties::content($siteId, ContentTypes::get($params['content'], $context)['id'], $context);
+            $own->assertSame((string) $field, $contentId === null ? null : Properties::content($siteId, $contentId, $context));
+        }
     }
 
     public function load(array $params, SourceContext $context): ItemList

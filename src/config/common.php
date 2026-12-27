@@ -15,6 +15,7 @@ return [
             'trustedHtmlFilters' => ['site-blocks' => [\skeeks\siteblocks\SiteBlocks::class, 'filter']],
             // Своя страница записи по шаблону сайта; без места — штатная страница темы.
             'elementPages' => ['site-blocks' => [\skeeks\siteblocks\SiteBlocks::class, 'elementPage']],
+            'contentPageNotes' => ['site-blocks' => [\skeeks\siteblocks\services\PlaceStore::class, 'note']],
             // Вид страницы раздела даёт пакет: он работает с любой темой.
             'treeViews' => [\skeeks\siteblocks\section\PageState::VIEW => ['name' => 'Страница из секций', 'description' => 'Секции по порядку, на всю ширину: каждую можно переставить, скрыть и поправить отдельно',
                 'viewFile' => '@vendor/skeeks/cms-site-blocks/src/views/site-sections', 'isOffered' => [\skeeks\siteblocks\section\PageView::class, 'isOffered']]],

@@ -42,13 +42,13 @@ return [
     'правка опубликованного набора' => [$CS, 'if ($set->status !== CmsSiteChangeSet::OPEN) {', 'if (false) {', 'sets', 'sets.publish'],
     'редакция остаётся после отказа набора' => ['mcp/ViewService.php', "            \$set = \$this->sets()->putView(\$setId, function () use (\$save, &\$view, &\$version) {\n                return [\$view, \$version] = \$save();\n            })['set'];", "            [\$view, \$version] = \$save();\n            \$set = \$this->sets()->putView(\$setId, fn () => [\$view, \$version])['set'];", 'sets', 'sets.publish'],
     // публикация и возврат
-    'ошибки шаблонов набора' => [$CS, 'if ($errors = $this->viewErrors($this->drafts($set))) {', 'if (false) {', 'sets', 'sets.order'],
-    'возврат ломает шаблон вне набора' => [$CS, 'if ($errors = $this->viewErrors($drafts)) {', 'if (false) {', 'sets', 'sets.order'],
-    'черновики проверяются по одному' => [$CS, '$after = $this->blocks->withDrafts($drafts)->views($this->siteId);', '$after = $this->blocks->views($this->siteId);', 'sets', 'sets.publish'],
+    'ошибки шаблонов набора' => [$CS, 'if ($errors = $this->viewErrors($views, $places)) {', 'if (false) {', 'sets', 'sets.order'],
+    'возврат ломает шаблон вне набора' => [$CS, 'if ($errors = $this->viewErrors($drafts, $places)) {', 'if (false) {', 'sets', 'sets.order'],
+    'черновики проверяются по одному' => [$CS, '$after = $this->blocks->withDrafts($drafts, $places)->views($this->siteId);', '$after = $this->blocks->views($this->siteId);', 'sets', 'sets.publish'],
     'возврат без предупреждения' => [$CS, 'if (($later || $warnings) && !($confirm && $state === $now)) {', 'if (false) {', 'sets', 'sets.revert'],
     'возврат по одному confirm' => [$CS, '!($confirm && $state === $now)', '!$confirm', 'sets', 'sets.revert'],
     'исключённый предмет возвращается' => [$CS, 'fn ($item) => !in_array((int) $item->id, $except, true)', 'fn ($item) => true', 'sets', 'sets.revert'],
-    'снятый шаблон без предупреждения' => [$CS, '$warnings = $this->left($drafts, $items);', '$warnings = [];', 'sets', 'sets.revert.gone'],
+    'снятый шаблон без предупреждения' => [$CS, '$warnings = $this->left($drafts, $places, $items);', '$warnings = [];', 'sets', 'sets.revert.gone'],
     'возврат нового шаблона оставляет его' => ['changes/ViewKind.php', '$this->views->point($this->view($item), (int) $item->before_id);', '$item->before_id and $this->views->point($this->view($item), (int) $item->before_id);', 'sets', 'sets.publish'],
     'кеш сайта не сбрасывается' => [$CS, 'TagDependency::invalidate(\Yii::$app->cache, \Yii::$app->skeeks->site->cacheTag);', '1;', 'sets', 'sets.cache'],
     // права и сайт

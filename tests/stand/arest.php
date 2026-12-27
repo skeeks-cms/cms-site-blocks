@@ -92,6 +92,23 @@ try {
         same(1, substr_count(http('/~search?q='.rawurlencode('редкоеслово50').'&page=2')[1], 'data-group="pages"') + 1, 'на второй странице записей группы нет');
     });
 
+    test('arest.content.note', function () use ($open, $anna, $db) {
+        // строка рядом с полем шаблона: чей шаблон выводит страницы записей
+        $view = fn (string $code) => $db->createCommand('SELECT id FROM cms_site_view WHERE cms_site_id=6 AND code=:c', [':c' => $code])->queryScalar();
+        $db->createCommand("DELETE FROM cms_site_view_place WHERE cms_site_id=6 AND place LIKE 'page.content.%'")->execute();
+        $db->createCommand("DELETE FROM cms_site_view WHERE cms_site_id=6 AND code='sxa-post'")->execute();
+        $note = fn () => preg_match('~<p class="sx-content-page-note">(.*?)</p>~s', $open($anna, '/~sxx/cms/admin-cms-content/update?pk=1')[1], $m) ? $m[1] : null;
+        same(null, $note(), 'без места строки нет');
+        call('cms_view_draft_save', ['code' => 'sxa-post', 'name' => 'Страница <b>статьи</b>', 'purpose' => 'page', 'parts' => ['item' => '<h1>{{ item.name }}</h1>']]);
+        call('cms_view_publish', ['code' => 'sxa-post', 'version' => 1, 'current_version' => 0]);
+        call('cms_view_place_set', ['content' => 'news', 'view' => 'sxa-post']);
+        same('Страницу записей выводит шаблон сайта «Страница &lt;b&gt;статьи&lt;/b&gt;».', $note());
+        $db->createCommand()->update('cms_site_view', ['current_version_id' => null], ['id' => $view('sxa-post')])->execute();
+        ok(str_contains((string) $note(), 'не работает'), (string) $note());
+        $db->createCommand("DELETE FROM cms_site_view_place WHERE cms_site_id=6 AND place LIKE 'page.content.%'")->execute();
+        $db->createCommand()->delete('cms_site_view', ['cms_site_id' => 6, 'code' => 'sxa-post'])->execute();
+    });
+
     test('arest.off', function () {
         // сайт без пакета блоков: новый cms-search отдаёт то же, что прежний
         $clean = fn (string $html) => preg_replace(['~csrf-token" content="[^"]+~', '~name="_csrf[^>]+~', '~\?v=\d+~', '~/assets/[0-9a-f]+/~', '~[0-9.]+ ?(ms|мс|сек)~', '~\b(w|i|sx-[a-z-]*)\d+\b~'], '', $html);

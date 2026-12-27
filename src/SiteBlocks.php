@@ -28,11 +28,13 @@ use skeeks\siteblocks\page\PagePart;
 use skeeks\siteblocks\section\PageState;
 use skeeks\siteblocks\section\SectionSplit;
 use skeeks\siteblocks\section\SectionStore;
+use skeeks\siteblocks\services\PlaceStore;
 use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
 use skeeks\siteblocks\source\ContentRecords;
 use skeeks\siteblocks\source\CurrentPage;
 use skeeks\siteblocks\source\LinkLimits;
+use skeeks\siteblocks\source\PageParams;
 use skeeks\siteblocks\source\Param;
 use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\source\SourceInterface;
@@ -98,6 +100,8 @@ class SiteBlocks extends Component
      * @var array<int, int>
      */
     public array $drafts = [];
+    /** @var array<int, int> черновики мест этого показа: место => запись его истории, 0 — места нет */
+    public array $placeDrafts = [];
     /** Показ без общего кеша и без файлов стилей: предпросмотр. */
     public bool $isolated = false;
     /** Предпросмотр в песочнице: скрипты кладутся текстом в страницу, а не файлом. */
@@ -283,14 +287,18 @@ class SiteBlocks extends Component
         return \Yii::$app->get('siteBlocks')->recordPage($model);
     }
 
-    /** HTML своей страницы записи; null — места нет или показать не вышло, и нужна штатная. Доступ к записи решает тот, кто вызывает. */
-    public function recordPage(CmsContentElement $model): ?string
+    /**
+     * HTML своей страницы записи; null — места нет или показать не вышло, и нужна штатная. Доступ к записи решает тот, кто вызывает.
+     *
+     * @param array|null $shown шаблон вместо назначенного (ViewStore::pageFor()): предпросмотр
+     */
+    public function recordPage(CmsContentElement $model, ?array $shown = null): ?string
     {
         $this->recordPage = null;
         $view = $before = null;
         try {
             $site = \Yii::$app->skeeks->site;
-            $view = $this->views($site)->pageFor((int) $model->content_id, $model->cmsTree && (int) $model->cmsTree->cms_site_id === (int) $site->id ? array_reverse(array_map('intval', explode('/', (string) $model->cmsTree->pids))) : []);
+            $view = $shown ?? $this->views($site)->pageFor((int) $model->content_id, $model->cmsTree && (int) $model->cmsTree->cms_site_id === (int) $site->id ? PlaceStore::above($model->cmsTree) : []);
             if (!$view) {
                 return null;
             }
@@ -570,22 +578,23 @@ class SiteBlocks extends Component
     {
         $id = (int) ($site instanceof CmsSite ? $site->id : ($site ?? \Yii::$app->skeeks->site->id));
 
-        return $this->stores[$id] ??= new ViewStore($this, $id, $this->drafts);
+        return $this->stores[$id] ??= new ViewStore($this, $id, $this->drafts, $this->placeDrafts);
     }
 
     /**
      * Тот же сайт, каким он был бы с этими редакциями.
      *
      * @param array<int, int> $drafts номер шаблона => номер редакции, 0 — не опубликован
+     * @param array<int, int>|null $places место => запись его истории, 0 — места нет; null — места как здесь
      */
-    public function withDrafts(array $drafts): self
+    public function withDrafts(array $drafts, ?array $places = null): self
     {
         $config = [];
         foreach ((new \ReflectionObject($this))->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
             $property->isStatic() or $config[$property->getName()] = $this->{$property->getName()};
         }
 
-        return new static(['drafts' => $drafts, 'isolated' => true] + $config);
+        return new static(['drafts' => $drafts, 'placeDrafts' => $places ?? $this->placeDrafts, 'isolated' => true] + $config);
     }
 
     /** Стили показанного без файлов: предпросмотр отдаёт их текстом. */
@@ -685,6 +694,7 @@ class SiteBlocks extends Component
         $page = $this->opened ?? CurrentPage::detect((int) $site->id);
         [$params, $pageMatters] = self::resolveCurrent($source, $params, $page);
         $context = new SourceContext($site, $cache, null, $page);
+        $params = $source instanceof PageParams ? $source->resolve($params, $context) : $params;
 
         $views = $this->views($site);
         $code = $tag->attributes['view'] ?? $views->placed($type, $source->placeScopes($params, $context))
@@ -1033,7 +1043,7 @@ class SiteBlocks extends Component
                 }
             }
             foreach ($blocks->blocks as $tag) {
-                $error = $this->checkTag($tag);
+                $error = $this->checkTag($tag, $contentIds ?: [null]);
                 $error and $issues[] = new Issue($error[0], $error[1].': '.mb_substr($tag->source, 0, 120), 'item', self::lineOf($text, $tag->source));
             }
         } catch (TemplateError|BlockError $error) {
@@ -1053,6 +1063,16 @@ class SiteBlocks extends Component
         $engine = $this->checkEngine($parts, $drafts, true);
 
         return array_map(fn ($contentId) => $engine->check($this->pageTemplate('', $source, $contentId, $this->plainContext())), $contentIds ?: [null]);
+    }
+
+    /** @return list<string> готовые части, стоящие в шаблоне страницы */
+    public function pageParts(array $parts): array
+    {
+        try {
+            return $this->pageChecks($parts, TemplateBlocks::extract((string) ($parts['item'] ?? ''), $this->mark)->source, [null])[0]->parts;
+        } catch (TemplateError|BlockError) {
+            return [];
+        }
     }
 
     /**
@@ -1078,11 +1098,20 @@ class SiteBlocks extends Component
         return $advice;
     }
 
-    /** Что не так с самим блоком: источник, параметры, срок. @return array{0: string, 1: string}|null */
-    private function checkTag(BlockTag $tag): ?array
+    /**
+     * Что не так с самим блоком: источник, параметры, срок.
+     *
+     * @param list<int|null> $contentIds в шаблоне страницы — виды содержимого, записи которых на ней открыты
+     * @return array{0: string, 1: string}|null
+     */
+    private function checkTag(BlockTag $tag, array $contentIds = []): ?array
     {
         try {
-            $this->params($this->source($tag->attributes['type'] ?? throw new BlockError('param.missing', 'У блока нет параметра type')), $tag->attributes);
+            $source = $this->source($tag->attributes['type'] ?? throw new BlockError('param.missing', 'У блока нет параметра type'));
+            $params = $this->params($source, $tag->attributes);
+            foreach ($source instanceof PageParams ? $contentIds : [] as $contentId) {
+                $source->assertPage($params, $contentId, $this->plainContext());
+            }
             Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, 0);
         } catch (BlockError $error) {
             return [$error->issueCode, $error->getMessage()];

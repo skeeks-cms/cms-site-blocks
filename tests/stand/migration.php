@@ -44,6 +44,48 @@ try {
     $expect((int) $db->createCommand('SELECT COUNT(*) FROM cms_site_change_set_item')->queryScalar() === 0, 'состав уходит с набором');
     $expect($harness->run($db, $class, 'safeDown') === null && $db->getTableSchema('cms_site_change_set', true) === null, 'без них проходит');
 
+    // история мест: прежние места не меняются, у каждого появляется первая запись
+    $class = 'm261226_200000__create_tables__cms_site_view';
+    $expect($harness->run($db, $class, 'safeUp') === null, 'шаблоны снова');
+    $class = 'm261228_100000__create_table__cms_site_view_place_version';
+    require_once dirname(__DIR__, 2).'/src/migrations/'.$class.'.php';
+    $harness->check($db, $class, ['cms_site_view_place_version', 'cms_site_view_place', 'cms_site_view', 'cms_site', 'cms_user'], $expect);
+    $harness->run($db, $class, 'safeDown');
+    $db->createCommand()->insert('cms_site_view', ['id' => 1, 'cms_site_id' => 1, 'code' => 'a', 'name' => 'x', 'source' => 'content'])->execute();
+    foreach ([[1, 'block.content', '', 0, 1, 100, 200], [2, 'block.content', 'tree', 5, 0, 100, null], [3, 'block.menu', '', 0, 1, null, null]] as [$id, $place, $scope, $scopeId, $active, $created, $updated]) {
+        $db->createCommand()->insert('cms_site_view_place', ['id' => $id, 'cms_site_id' => 1, 'place' => $place, 'scope_type' => $scope, 'scope_id' => $scopeId, 'cms_site_view_id' => 1, 'is_active' => $active, 'created_at' => $created, 'updated_at' => $updated])->execute();
+    }
+    $old = fn () => $db->createCommand('SELECT id, place, scope_type, scope_id, cms_site_view_id, is_active, created_at, updated_at FROM cms_site_view_place ORDER BY id')->queryAll();
+    $places = $old();
+    $history = fn () => $db->createCommand('SELECT v.cms_site_view_place_id, v.version, v.cms_site_view_id, v.is_active, v.created_at, p.current_version_id = v.id AS now FROM cms_site_view_place_version v JOIN cms_site_view_place p ON p.id = v.cms_site_view_place_id ORDER BY v.cms_site_view_place_id')->queryAll();
+    $first = fn () => array_map(fn ($row) => array_map('strval', $row), $history());
+    $right = [['cms_site_view_place_id' => '1', 'version' => '1', 'cms_site_view_id' => '1', 'is_active' => '1', 'created_at' => '200', 'now' => '1'], ['cms_site_view_place_id' => '2', 'version' => '1', 'cms_site_view_id' => '1', 'is_active' => '0', 'created_at' => '100', 'now' => '1'],
+        ['cms_site_view_place_id' => '3', 'version' => '1', 'cms_site_view_id' => '1', 'is_active' => '1', 'created_at' => '', 'now' => '1']];
+    // С данными: обрыв на каждом запросе и повтор.
+    $points = 0;
+    do {
+        $stopped = $harness->run($db, $class, 'safeUp', ++$points) === 'interrupted';
+        $error = $stopped ? $harness->run($db, $class, 'safeUp') : null;
+        $good = $error === null && $first() === $right && $old() == $places;
+        $good or $expect(false, "обрыв на запросе $points с данными: $error ".json_encode($first()));
+        if ($stopped) {
+            $db->createCommand('UPDATE cms_site_view_place SET current_version_id = NULL')->execute();
+            $db->createCommand()->delete('cms_site_view_place_version')->execute();
+            $harness->run($db, $class, 'safeDown') === null or $expect(false, 'откат между попытками');
+        }
+    } while ($stopped);
+    $expect($points > 8, "обрывов с данными: $points");
+    $expect($old() == $places, 'прежние места не изменились');
+    // Черновик набора: место выключено, запись есть, на неё ничто не показывает. Повтор миграции его не включает.
+    $db->createCommand()->insert('cms_site_view_place', ['id' => 4, 'cms_site_id' => 1, 'place' => 'page.content.7', 'cms_site_view_id' => 1, 'is_active' => 0])->execute();
+    $db->createCommand()->insert('cms_site_view_place_version', ['cms_site_view_place_id' => 4, 'version' => 1, 'cms_site_view_id' => 1, 'is_active' => 1, 'created_at' => 1])->execute();
+    $expect($harness->run($db, $class, 'safeUp') === null && count($history()) === 4 && $db->createCommand('SELECT current_version_id FROM cms_site_view_place WHERE id = 4')->queryScalar() === null, 'повтор не трогает черновик');
+    $error = $harness->run($db, $class, 'safeDown');
+    $expect($error !== null && str_contains($error, 'история мест шаблонов: 4') && $db->getTableSchema('cms_site_view_place_version', true) !== null, 'откат с историей запрещён');
+    $db->createCommand()->delete('cms_site_view_place')->execute();
+    $expect((int) $db->createCommand('SELECT COUNT(*) FROM cms_site_view_place_version')->queryScalar() === 0, 'история уходит с местом');
+    $expect($harness->run($db, $class, 'safeDown') === null && !isset($db->getTableSchema('cms_site_view_place', true)->columns['current_version_id']), 'без неё проходит');
+
     // секции страниц
     $class = 'm261227_200000__create_tables__cms_site_section';
     require_once dirname(__DIR__, 2).'/src/migrations/'.$class.'.php';

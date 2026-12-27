@@ -47,7 +47,7 @@ test('api.draft', function () use ($card) {
 });
 test('api.draft.refusals', function () use ($card) {
     barred('cms.view.script', fn () => call('cms_view_draft_save', $card(['code' => 'js', 'parts' => ['item' => 'x', 'js' => 'alert(1)']])));
-    foreach (['page', 'header', 'footer'] as $purpose) {
+    foreach (['header', 'footer'] as $purpose) {
         denied('пока не задаются', fn () => call('cms_view_draft_save', $card(['code' => 'p', 'purpose' => $purpose])));
     }
     denied('Нет таких параметров: verson', fn () => call('cms_view_draft_save', $card(['verson' => 1])));
@@ -153,7 +153,7 @@ test('api.unknown', function () {
     $set = newSet();
     $every = new class { public $client_id = 7; public $client; public function hasScope($scope) { return true; } };
     $known = ['cms_html_patch', 'cms_tree_update', 'cms_content_element_update', 'cms_theme_update', 'cms_view_draft_save', 'cms_view_validate', 'cms_view_preview', 'cms_site_asset_save', 'cms_change_set_save', 'cms_change_set_diff', 'cms_change_set_validate', 'cms_change_set_preview', 'cms_change_set_publish',
-        'cms_section_list', 'cms_section_get', 'cms_section_save', 'cms_section_order', 'cms_section_split'];
+        'cms_section_list', 'cms_section_get', 'cms_section_save', 'cms_section_order', 'cms_section_split', 'cms_view_place_list', 'cms_view_place_set'];
     $refused = 0;
     foreach (Yii::$app->cmsMcp->getTools() as $name => $tool) {
         $knows = isset(((array) $tool->getInputSchema()['properties'])['change_set_id']);

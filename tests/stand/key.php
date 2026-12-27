@@ -117,6 +117,8 @@ function siteState(): string
         $db->createCommand("SELECT id, description_short, description_full, name, active FROM {{%cms_content_element}} WHERE cms_site_id = $id ORDER BY id")->queryAll(),
         $db->createCommand("SELECT id, config FROM {{%cms_theme}} WHERE cms_site_id = $id ORDER BY id")->queryAll(),
         $db->createCommand("SELECT id, current_version_id, is_active FROM {{%cms_site_view}} WHERE cms_site_id = $id ORDER BY id")->queryAll(),
+        // Место, которого на сайте ещё не было, посетитель не видит.
+        $db->createCommand("SELECT id, place, scope_type, scope_id, cms_site_view_id, current_version_id FROM {{%cms_site_view_place}} WHERE cms_site_id = $id AND is_active = 1 ORDER BY id")->queryAll(),
     ]));
 }
 function newSet(string $name = 'Набор'): int

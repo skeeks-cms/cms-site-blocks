@@ -12,6 +12,7 @@ use skeeks\cms\base\ActiveRecord;
  * @property int $scope_id
  * @property int $cms_site_view_id
  * @property int $is_active
+ * @property int|null $current_version_id запись истории, которая действует; null — на сайте места ещё не было
  */
 class CmsSiteViewPlace extends ActiveRecord
 {
@@ -24,12 +25,17 @@ class CmsSiteViewPlace extends ActiveRecord
     {
         return array_merge(parent::rules(), [
             [['cms_site_id', 'place', 'cms_site_view_id'], 'required'],
-            [['cms_site_id', 'scope_id', 'cms_site_view_id'], 'integer'],
+            [['cms_site_id', 'scope_id', 'cms_site_view_id', 'current_version_id'], 'integer'],
             ['is_active', 'boolean'],
             ['place', 'match', 'pattern' => '~^[a-z][a-z0-9_.-]{0,63}$~D'],
             ['scope_type', 'default', 'value' => ''],
             ['scope_type', 'match', 'pattern' => '~^[a-z][a-z0-9_-]{0,15}$~D'],
             ['scope_id', 'default', 'value' => 0],
         ]);
+    }
+
+    public function getCurrentVersion()
+    {
+        return $this->hasOne(CmsSiteViewPlaceVersion::class, ['id' => 'current_version_id']);
     }
 }

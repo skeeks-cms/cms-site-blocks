@@ -15,6 +15,8 @@ use skeeks\siteblocks\section\PageView;
 use skeeks\siteblocks\section\SectionSplit;
 use skeeks\siteblocks\section\SectionStore;
 use skeeks\siteblocks\security\Executable;
+use skeeks\siteblocks\BlockError;
+use skeeks\siteblocks\services\PlaceStore;
 use skeeks\siteblocks\SiteBlocks;
 use skeeks\siteblocks\theme\Palette;
 use skeeks\siteblocks\theme\SharedAssets;
@@ -45,7 +47,9 @@ final class ChangeSets
     {
         $this->revisions = Revisions::instance() ?? throw new ChangeError('no_history', 'История текстов на этом сайте выключена, без неё набор нельзя вернуть');
         $this->sections = $blocks->sections($siteId, $client, $access);
-        $this->kinds = ['view' => new ViewKind($blocks->views($siteId)), 'text' => new TextKind($this->revisions, $siteId), 'section' => new SectionKind($this->sections), 'section_order' => new SectionOrderKind($this->sections)];
+        $places = $blocks->views($siteId)->places();
+        $places->client = $client;
+        $this->kinds = ['view' => new ViewKind($blocks->views($siteId)), 'view_place' => new PlaceKind($places), 'text' => new TextKind($this->revisions, $siteId), 'section' => new SectionKind($this->sections), 'section_order' => new SectionOrderKind($this->sections)];
         $this->db = CmsSiteChangeSet::getDb();
     }
 
@@ -159,6 +163,52 @@ final class ChangeSets
         });
 
         return ['set' => $set, 'item' => $item];
+    }
+
+    /**
+     * Черновик места: назначить, заменить или выключить.
+     *
+     * @param array $key PlaceStore::pageKey() или blockKey()
+     * @param string|null $code шаблон; null — выключить
+     * @param string $revision состояние места, которое читали: сайта или черновика этого набора
+     * @return array{set: CmsSiteChangeSet, item: CmsSiteChangeSetItem|null, changed: bool}
+     */
+    public function putPlace(int $setId, array $key, ?string $code, string $revision): array
+    {
+        $this->access->assert('cms.view.write', 'место шаблона');
+        $item = null;
+        $changed = false;
+        $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($key, $code, $revision, &$item, &$changed) {
+            $views = $this->blocks->views($this->siteId);
+            $views->lock();
+            $places = $views->places();
+            $place = $places->find($key);
+            $item = $place ? CmsSiteChangeSetItem::findOne(['cms_site_change_set_id' => $set->id, 'kind' => 'view_place', 'object_id' => $place->id]) : null;
+            $now = $item ? PlaceKind::draftRevision($item) : PlaceStore::revision($place);
+            if ($revision !== $now) {
+                throw new ChangeError('stale', $item ? "В наборе уже есть черновик места «".PlaceStore::title($key)."», и он не такой, какой вы читали. Ничего не изменено: прочитайте cms_view_place_list с этим набором заново"
+                    : 'Место «'.PlaceStore::title($key).'» на сайте изменили после того, как вы его прочитали'.($place && $now !== '' ? ': '.$places->author($place) : '').'. Ничего не изменено: прочитайте cms_view_place_list заново');
+            }
+            $view = $code === null ? null : ($views->find($code) ?? throw new BlockError('view.unknown', 'На этом сайте нет шаблона «'.mb_substr(mb_scrub($code), 0, 64).'». Какие есть — cms_view_list'));
+            $was = $item ? $this->kinds['view_place']->draft($item) : ($place && $place->is_active ? $place : null);
+            if ($view ? $was && $was->is_active && (int) $was->cms_site_view_id === (int) $view->id : !$was || !$was->is_active) {
+                return false;
+            }
+            // Сам шаблон может ждать публикации в этом же наборе: подходит ли он, решает проверка набора. А то, что не изменится, — отказ сразу.
+            $view and $places->assertKind($key, $view);
+            [$place, $version] = $places->draft($key, (int) ($view?->id ?? $was->cms_site_view_id), $view !== null);
+            $item = $this->itemOf($set, 'view_place', PlaceKind::TYPE, (int) $place->id, '');
+            if ($item->isNewRecord) {
+                $item->base_state = $this->kind($item)->state($item);
+            }
+            $item->draft_id = $version->id;
+            $item->client = $this->client;
+            $this->save($item);
+
+            return $changed = true;
+        });
+
+        return ['set' => $set, 'item' => $item, 'changed' => $changed];
     }
 
     /**
@@ -445,7 +495,7 @@ final class ChangeSets
         foreach ($items as $item) {
             $kind = $this->kind($item);
             $isText = $kind instanceof TextKind;
-            if ($isText && ($item->object_type !== Revisions::TREE || !in_array($item->field, [PageView::FIELD, 'description_full'], true)) || $kind instanceof ViewKind || $return && !$item->after_id) {
+            if ($isText && ($item->object_type !== Revisions::TREE || !in_array($item->field, [PageView::FIELD, 'description_full'], true)) || $kind instanceof ViewKind || $kind instanceof PlaceKind || $return && !$item->after_id) {
                 continue;
             }
             try {
@@ -555,6 +605,40 @@ final class ChangeSets
                 $this->access->assert(self::SCRIPT, ($return ? 'возврат снова поставит на сайт' : 'набор добавляет или меняет').' скрипт: '.$this->label($item));
             }
         }
+        if ($this->placeScripts($items, $return)) {
+            $this->access->assert(self::SCRIPT, 'после '.($return ? 'возврата' : 'публикации').' на страницах, которые выводят шаблоны по местам, появится скрипт, которого там сейчас нет');
+        }
+    }
+
+    /**
+     * Скрипты, которые придут на страницы через места: шаблон без своего скрипта мог получить готовый фрагмент, а место — готовый шаблон.
+     *
+     * @param CmsSiteChangeSetItem[] $items
+     * @return list<string>
+     */
+    private function placeScripts(array $items, bool $return): array
+    {
+        [$views, $places] = $this->pointers($items, $return);
+
+        return $views || $places ? PlaceStore::added($this->blocks->views($this->siteId)->places()->scripts(), $this->blocks->withDrafts($views, $places)->views($this->siteId)->places()->scripts()) : [];
+    }
+
+    /**
+     * Куда укажут шаблоны и места: после публикации — на черновики, после возврата — на прежнее. То, чего набор не менял, при возврате остаётся.
+     *
+     * @param CmsSiteChangeSetItem[] $items
+     * @return array{0: array<int, int>, 1: array<int, int>}
+     */
+    private function pointers(array $items, bool $return): array
+    {
+        $result = ['view' => [], 'view_place' => []];
+        foreach ($items as $item) {
+            if (isset($result[$item->kind]) && (!$return || !$this->kind($item)->isReturned($item))) {
+                $result[$item->kind][(int) $item->object_id] = (int) ($return ? $item->before_id : $item->draft_id);
+            }
+        }
+
+        return array_values($result);
     }
 
     /** Есть ли в наборе скрипт, которого на сайте нет: такой просмотр идёт в песочнице. */
@@ -572,7 +656,7 @@ final class ChangeSets
             }
         }
 
-        return false;
+        return (bool) $this->placeScripts($set->items, false);
     }
 
     /**
@@ -582,7 +666,7 @@ final class ChangeSets
      */
     public function assetWarnings(CmsSiteChangeSet $set): array
     {
-        $after = $this->blocks->withDrafts($this->drafts($set));
+        $after = $this->after($set);
         $views = $after->views($this->siteId);
         $result = $sections = [];
         $codes = fn (string $html) => array_filter(array_map(fn ($tag) => $tag->attributes['view'] ?? null, SiteBlocks::tagsOf($html)));
@@ -657,6 +741,18 @@ final class ChangeSets
         return $drafts;
     }
 
+    /** @return array<int, int> место => запись его истории из набора */
+    public function placeDrafts(CmsSiteChangeSet $set): array
+    {
+        return $this->pointers($set->items, false)[1];
+    }
+
+    /** Сайт, каким он станет с этим набором: шаблоны и места вместе. */
+    public function after(CmsSiteChangeSet $set): SiteBlocks
+    {
+        return $this->blocks->withDrafts($this->drafts($set), $this->placeDrafts($set));
+    }
+
     /** @return list<array{item: int, title: string, author: string}> что на сайте изменили с начала черновика */
     public function conflicts(CmsSiteChangeSet $set): array
     {
@@ -679,15 +775,16 @@ final class ChangeSets
      * Шаблоны и фрагменты, какими они станут все вместе: порядок предметов ничего не решает.
      *
      * @param array<int, int> $drafts номер шаблона => редакция, 0 — снимается с публикации
+     * @param array<int, int> $places место => запись истории
      * @return list<array{code: string, issue: Issue}|string>
      */
-    private function viewErrors(array $drafts): array
+    private function viewErrors(array $drafts, array $places): array
     {
         $errors = [];
         if (!$drafts) {
             return $errors;
         }
-        $after = $this->blocks->withDrafts($drafts)->views($this->siteId);
+        $after = $this->blocks->withDrafts($drafts, $places)->views($this->siteId);
         $versions = CmsSiteViewVersion::find()->andWhere(['id' => array_values(array_filter($drafts))])->indexBy('id')->all();
         foreach (CmsSiteView::find()->andWhere(['cms_site_id' => $this->siteId, 'id' => array_keys($drafts)])->all() as $view) {
             $version = $versions[$drafts[(int) $view->id]] ?? null;
@@ -697,6 +794,34 @@ final class ChangeSets
         }
 
         return [...$errors, ...$this->blocks->views($this->siteId)->broken($drafts)];
+    }
+
+    /**
+     * Назначения, которые на сайт выйти не могут: шаблон не опубликован и в наборе его нет, это товары, поля другого вида содержимого.
+     *
+     * @param array<int, int> $views
+     * @param array<int, int> $places место => запись истории
+     * @return list<string>
+     */
+    private function placeErrors(array $views, array $places): array
+    {
+        $errors = [];
+        $after = $places ? $this->blocks->withDrafts($views, $places)->views($this->siteId)->places() : null;
+        foreach ($places as $placeId => $versionId) {
+            try {
+                $place = $after->byId($placeId);
+                $version = $versionId ? $after->version($place, $versionId) : null;
+                if ($version?->is_active) {
+                    $view = CmsSiteView::findOne((int) $version->cms_site_view_id) ?? throw new BlockError('view.unknown', 'шаблона уже нет');
+                    // Шаблон из набора проверит сам набор, вместе с видами содержимого его мест.
+                    $after->assertPlaceable($place, $view, !isset($views[(int) $view->id]));
+                }
+            } catch (BlockError $error) {
+                $errors[] = $this->access->has('cms.view.read') ? (isset($place) ? 'место «'.PlaceStore::title($place).'»: ' : '').$error->getMessage() : 'место шаблона назначить нельзя, причину можно прочитать с правом cms.view.read';
+            }
+        }
+
+        return $errors;
     }
 
     /** @param list<array{code: string, issue: Issue}|string> $errors @return list<string> */
@@ -713,9 +838,9 @@ final class ChangeSets
     public function validate(CmsSiteChangeSet $set): array
     {
         $this->assertRights($set->items, 'read');
-        $drafts = $this->drafts($set);
-        $after = $this->blocks->withDrafts($drafts);
-        $warnings = [];
+        [$drafts, $places] = $this->pointers($set->items, false);
+        $after = $this->after($set);
+        $warnings = $this->placeWarnings($set, $after);
         foreach ($set->items as $item) {
             if ($item->kind !== 'section') { // о секциях скажет их страница
                 foreach ($this->kind($item)->trusted($item) as $field => $text) {
@@ -740,7 +865,28 @@ final class ChangeSets
         $overflow = $this->texts()->overflow($set->items);
         array_push($warnings, ...$this->assetWarnings($set));
 
-        return ['conflicts' => $this->conflicts($set), 'errors' => [...($overflow ? [$overflow] : []), ...$this->pageErrors($pages, false), ...$this->viewErrors($drafts)], 'warnings' => $warnings];
+        return ['conflicts' => $this->conflicts($set), 'errors' => [...($overflow ? [$overflow] : []), ...$this->pageErrors($pages, false), ...$this->placeErrors($drafts, $places), ...$this->viewErrors($drafts, $places)], 'warnings' => $warnings];
+    }
+
+    /** Что с местами и шаблонами страниц не так, хотя выйти на сайт это может. @return list<string> */
+    private function placeWarnings(CmsSiteChangeSet $set, SiteBlocks $after): array
+    {
+        $views = $after->views($this->siteId);
+        $result = array_values($views->places()->idle());
+        foreach ($set->items as $item) {
+            if ($item->kind === 'view_place') {
+                $place = $this->kind($item)->place($item);
+                $content = PlaceStore::contentOf($place);
+                array_push($result, ...($content !== null && $this->kind($item)->draft($item)->is_active ? $views->places()->pageWarnings((string) $content) : []));
+            } elseif ($item->kind === 'view') {
+                $view = $this->kind($item)->view($item);
+                foreach ($views->advice($view, $this->kind($item)->draft($item)) as $issue) {
+                    $result[] = "«{$view->code}» — {$issue->message}";
+                }
+            }
+        }
+
+        return array_values(array_unique($result));
     }
 
     /** Предпросмотр покажет то же, что выйдет после публикации, — если это помещается в базу. */
@@ -776,8 +922,12 @@ final class ChangeSets
                 throw new ChangeError('conflict', "Набор «{$set->name}» не опубликован: на сайте уже изменили то, что в нём меняется. Сайт остался прежним. Посмотрите отличия через cms_change_set_diff, затем уберите предмет из набора или подтвердите его через cms_change_set_save (accept)",
                     array_map(fn ($conflict) => "{$conflict['title']}: {$conflict['author']}", $conflicts));
             }
-            if ($errors = $this->viewErrors($this->drafts($set))) {
+            [$views, $places] = $this->pointers($set->items, false);
+            if ($errors = $this->viewErrors($views, $places)) {
                 throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним. Ошибки в шаблонах", $this->lines($errors));
+            }
+            if ($errors = $this->placeErrors($views, $places)) {
+                throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним", $errors);
             }
             if ($errors = $this->pageErrors($this->pages($set->items, false), false)) {
                 throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним", $errors);
@@ -828,18 +978,18 @@ final class ChangeSets
             }
             $this->assertRights($set->items, 'write');
             $items = $returning($set);
-            $later = $states = $drafts = [];
+            $later = $states = [];
             foreach ($items as $item) {
                 $kind = $this->kind($item);
                 $states[] = [(int) $item->id, $kind->state($item)];
                 if (!$kind->isReturned($item)) {
                     $changes = $kind->later($item);
                     $changes and $later[] = ['item' => (int) $item->id, 'title' => $this->label($item), 'changes' => $this->canRead($item) ? $changes : ['изменён после публикации']];
-                    $item->kind === 'view' and $drafts[(int) $item->object_id] = (int) $item->before_id;
                 }
             }
             $now = substr(hash('sha256', serialize([$set->id, $except, $states])), 0, 32);
-            $warnings = $this->left($drafts, $items);
+            [$drafts, $places] = $this->pointers($items, true);
+            $warnings = $this->left($drafts, $places, $items);
             $answer = ['returned' => false, 'later' => $later, 'warnings' => $warnings, 'state' => $now];
             if (($later || $warnings) && !($confirm && $state === $now)) {
                 return false;
@@ -847,7 +997,7 @@ final class ChangeSets
             if ($state !== null && $state !== $now) {
                 throw new ChangeError('stale', 'Сайт с тех пор изменился ещё раз. Ничего не возвращено: повторите без confirm и посмотрите список заново');
             }
-            if ($errors = $this->viewErrors($drafts)) {
+            if ($errors = $this->viewErrors($drafts, $places)) {
                 throw new ChangeError('invalid', "Набор «{$set->name}» не возвращён, сайт остался прежним. С прежними редакциями сломались бы шаблоны", $this->lines($errors));
             }
             if ($errors = $this->pageErrors($this->pages($items, true), true)) {
@@ -878,13 +1028,16 @@ final class ChangeSets
      * Шаблоны, которых до набора не было: возврат снимет их с сайта, и блоки на страницах вне набора покажут запасной текст.
      *
      * @param array<int, int> $drafts
+     * @param array<int, int> $places
      * @param list<CmsSiteChangeSetItem> $items
      * @return list<string>
      */
-    private function left(array $drafts, array $items): array
+    private function left(array $drafts, array $places, array $items): array
     {
         $gone = array_keys(array_filter($drafts, fn ($version) => $version === 0));
-        $result = [];
+        // Места, которые этот возврат оставит без страницы; те, что стоят так и сейчас, предупреждения не требуют.
+        $idle = $drafts || $places ? array_diff_key($this->blocks->withDrafts($drafts, $places)->views($this->siteId)->places()->idle(), $this->blocks->views($this->siteId)->places()->idle()) : [];
+        $result = $this->access->has('cms.view.read') ? array_values($idle) : array_map(fn () => 'у записей одного из мест останется штатная страница: его название видно с правом cms.view.read', array_values($idle));
         foreach ($gone ? CmsSiteView::find()->andWhere(['id' => $gone, 'purpose' => 'card'])->all() : [] as $view) {
             foreach ((new Usage($this->blocks, $this->siteId))->texts([$view]) as $place) {
                 $inside = array_filter($items, fn ($item) => $item->kind !== 'view' && [$item->object_type, (int) $item->object_id, $item->kind === 'section' ? 'html' : $item->field] === [$place['object'], $place['id'], $place['field']]);

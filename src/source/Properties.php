@@ -2,6 +2,8 @@
 namespace skeeks\siteblocks\source;
 
 use skeeks\siteblocks\Pcre;
+use skeeks\cms\models\CmsContentElement;
+use skeeks\cms\models\CmsTree;
 use skeeks\cms\models\StorageFile;
 use skeeks\cms\relatedProperties\PropertyType;
 use skeeks\cms\relatedProperties\userPropertyTypes\UserPropertyTypeComboText;
@@ -277,11 +279,102 @@ final class Properties
         return $value;
     }
 
+    /** @return array{0: string, 1: array}|null код и описание; имя атрибута HTML регистра не хранит */
+    private function field(string $name): ?array
+    {
+        $codes = array_values(array_filter(array_keys($this->fields), fn ($code) => strcasecmp((string) $code, $name) === 0));
+
+        return count($codes) === 1 ? [(string) $codes[0], $this->fields[$codes[0]]] : null;
+    }
+
+    /**
+     * Можно ли отобрать эти записи по тому же полю записей другого вида. Номера сравнивают, только когда они значат одно и то же.
+     *
+     * @param self|null $open поля открытой записи; null — ещё неизвестно какой
+     */
+    public function assertSame(string $name, ?self $open): void
+    {
+        [$code, $field] = $this->field($name) ?? throw new BlockError('param.filter', "Поля $name для отбора нет, есть: ".implode(', ', array_keys($this->fields)));
+        if (!in_array($field['kind'], ['string', 'number', 'enum', 'bool', 'content', 'section'], true)) {
+            throw new BlockError('param.filter', "По полю $code отбирать нельзя");
+        }
+        if ($open === null) {
+            return;
+        }
+        [, $other] = $open->field($name) ?? throw new BlockError('same.field', "filter-$name=\"same\": у открытой записи нет поля $code");
+        if ($other['kind'] !== $field['kind'] || $other['target'] !== $field['target']) {
+            throw new BlockError('same.kind', "filter-$name=\"same\": поле $code у открытой записи другого вида, сравнивать их нельзя");
+        }
+    }
+
+    /**
+     * Значения полей одной записи, готовые для отбора. Связанной записи, закрытой для посетителя, здесь нет, как если бы поле не заполнили.
+     *
+     * @param list<string> $names
+     * @return array<string, list<string|int|float|bool>> имя => значения; пусто — поле не заполнено
+     */
+    public function same(int $ownerId, array $names, SourceContext $context): array
+    {
+        $result = $ids = [];
+        foreach ($names as $name) {
+            [, $field] = $this->field($name);
+            $result[$name] = [];
+            $ids += array_fill_keys($field['ids'], $name);
+        }
+        foreach ((new Query)->select(['property_id', 'value'])->from($this->valueTable)->andWhere(['element_id' => $ownerId, 'property_id' => array_keys($ids)])->orderBy(['id' => SORT_ASC])->limit(1000)->all(\Yii::$app->db) as $row) {
+            $value = trim((string) $row['value']);
+            if ($value !== '' && count($result[$ids[$row['property_id']]]) < self::MANY) {
+                $result[$ids[$row['property_id']]][] = $value;
+            }
+        }
+        foreach ($result as $name => $values) {
+            [, $field] = $this->field((string) $name);
+            $numbers = array_values(array_filter(array_map('intval', $values), fn ($id) => $id > 0));
+            $values = match ($field['kind']) {
+                'content' => $numbers ? ContentRecords::visible(CmsContentElement::find(), $context, $field['target'])->andWhere([CmsContentElement::tableName().'.id' => $numbers])->select(CmsContentElement::tableName().'.id')->column() : [],
+                'section' => $numbers ? SectionRecords::visible($context)->andWhere([CmsTree::tableName().'.id' => $numbers])->select(CmsTree::tableName().'.id')->column() : [],
+                // У двух видов содержимого списки свои: одинаковый номер там значит разное, а название — то же самое.
+                'enum' => $numbers ? (new Query)->select('value')->from($this->enumTable)->andWhere(['id' => $numbers])->column(\Yii::$app->db) : [],
+                'number' => array_map('floatval', array_filter($values, 'is_numeric')),
+                'bool' => [(bool) array_filter($values)], // «нет» в базе не хранится: не заполнено и есть «нет»
+                default => array_map(fn ($value) => mb_substr($value, 0, 255), $values),
+            };
+            $values = array_values(array_unique(in_array($field['kind'], ['content', 'section'], true) ? array_map('intval', $values) : $values, SORT_REGULAR));
+            sort($values);
+            $result[$name] = $values;
+        }
+
+        return $result;
+    }
+
+    /** Отбор по значениям, прочитанным у открытой записи. */
+    private function filterSame(ActiveQuery $query, string $owner, array $field, array $values): void
+    {
+        if (!$values) { // нечему совпадать: список без отбора показал бы всех
+            $query->andWhere('0=1');
+
+            return;
+        }
+        $found = (new Query)->select('element_id')->from($this->valueTable)->andWhere(['property_id' => $field['ids']]);
+        if ($field['kind'] === 'bool') {
+            $found->andWhere(['value_bool' => 1]);
+            $query->andWhere([$values[0] ? 'in' : 'not in', $owner, $found]);
+
+            return;
+        }
+        $query->andWhere([$owner => $found->andWhere(match ($field['kind']) {
+            'string' => ['value_string' => $values],
+            'number' => ['value_num' => $values],
+            'enum' => ['value_enum' => (new Query)->select('id')->from($this->enumTable)->andWhere(['property_id' => $field['ids'], 'value' => $values])],
+            default => ['value_enum' => $values],
+        })]);
+    }
+
     /**
      * Отбор по значению поля: filter-city="Химки|Тверь".
      *
      * @param string $name код, каким он пришёл из HTML: имена атрибутов браузер и разборщик приводят к строчным
-     * @param list<string> $values
+     * @param list<string>|array{same: list<string|int|float|bool>} $values same — значения открытой записи
      */
     public function filter(ActiveQuery $query, string $owner, string $name, array $values, SourceContext $context): void
     {
@@ -290,6 +383,11 @@ final class Properties
             throw new BlockError('param.filter', $codes ? "Полей с кодом $name несколько: они различаются только регистром" : "Поля $name для отбора нет, есть: ".implode(', ', array_keys($this->fields)));
         }
         $field = $this->fields[$codes[0]];
+        if (isset($values['same'])) {
+            $this->filterSame($query, $owner, $field, $values['same']);
+
+            return;
+        }
         if (in_array('current', $values, true) && $field['kind'] !== 'content' && $field['kind'] !== 'section') {
             throw new BlockError('param.filter', "Поле $name — не ссылка: current отбирает по открытой записи или разделу");
         }

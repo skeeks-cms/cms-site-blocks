@@ -7,7 +7,7 @@ use yii\db\ActiveQuery;
 trait ListTrait
 {
     /** @param list<string> $sorts */
-    private function listParams(array $sorts, int $limit = 12): array
+    private function listParams(array $sorts, int $limit = 12, bool $same = false): array
     {
         return [
             'ids' => Param::ids('Выбранные вручную: номера через запятую, порядок — как перечислены', 60),
@@ -15,7 +15,7 @@ trait ListTrait
             'has' => Param::enum('Только элементы с картинкой', ['image']),
             'sort' => Param::enum('Порядок: own — свой, date и popular — сначала новые и популярные', $sorts),
             'limit' => Param::int('Сколько вывести', $limit, 60),
-            'filter-*' => Param::values('Значение дополнительного поля, несколько — через «|»; у поля-ссылки — номер, код или current'),
+            'filter-*' => Param::values('Значение дополнительного поля, несколько — через «|»; у поля-ссылки — номер, код или current'.($same ? '. same — то же значение, что у открытой записи' : ''), $same),
         ];
     }
 

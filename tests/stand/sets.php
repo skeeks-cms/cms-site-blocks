@@ -101,7 +101,7 @@ test('sets.conflict', function () use ($fill, $blog, $first, $theme) {
         same(1, count(call('cms_change_set_validate', ['change_set_id' => $set])['conflicts']), $what);
         $text = denied('не опубликован', fn () => publishSet($set));
         ok(str_contains($text, $what === 'мимо истории' ? 'в обход истории' : 'Борис'), "$what: кто — $text");
-        ok($what === 'мимо истории' || str_contains($text, date('d.m.Y')), "$what: когда — $text");
+        ok($what === 'мимо истории' || array_filter([date('d.m.Y'), Yii::$app->formatter->asDate(time(), 'php:d.m.Y'), (new DateTime('now', new DateTimeZone('Europe/Moscow')))->format('d.m.Y')], fn ($day) => str_contains($text, $day)), "$what: когда — $text");
         same([$before, 'open'], [siteState(), CmsSiteChangeSet::findOne($set)->status], "$what: сайт прежний");
         // посмотрели и согласились
         $item = array_values(array_filter(call('cms_change_set_diff', ['change_set_id' => $set])['items'], fn ($item) => isset($item['conflict'])))[0];

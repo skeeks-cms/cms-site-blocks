@@ -61,7 +61,7 @@ final class ChangeSetService extends Service
             [$set, $repeated] = $sets->create($this->text($arguments, 'name', true));
 
             return ['state' => 'draft', 'change_set' => self::brief($set), 'already_exists' => $repeated,
-                'message' => 'Набор готов. Передавайте change_set_id='.$set->id.' в cms_view_draft_save, cms_html_patch, cms_section_save, cms_section_order, cms_section_split, cms_tree_update, cms_content_element_update и cms_theme_update: меняется черновик, а не сайт.'];
+                'message' => 'Набор готов. Передавайте change_set_id='.$set->id.' в cms_view_draft_save, cms_view_place_set, cms_html_patch, cms_section_save, cms_section_order, cms_section_split, cms_tree_update, cms_content_element_update и cms_theme_update: меняется черновик, а не сайт.'];
         }
         if ($actions === ['add_view']) {
             $add = is_array($arguments['add_view']) ? $arguments['add_view'] : throw new UserException('add_view — {"code": "post-card", "version": 3}');
@@ -158,8 +158,16 @@ final class ChangeSetService extends Service
         $errors = array_map(fn ($error) => is_string($error) ? ['message' => $error] : ['view' => $error['code']] + self::issues([$error['issue']])[0], $result['errors']);
         $valid = !$errors && !$result['conflicts'];
 
-        return ['valid' => $valid, 'change_set' => self::brief($set), 'conflicts' => $result['conflicts'], 'errors' => $errors, 'warnings' => $result['warnings'],
-            'message' => $valid ? 'Набор можно публиковать.'.($result['warnings'] ? ' Блоки из warnings покажут запасной текст.' : '') : 'Набор не опубликуется, пока есть conflicts или errors.'];
+        return ['valid' => $valid, 'change_set' => self::brief($set), 'conflicts' => $result['conflicts'], 'errors' => $errors, 'warnings' => $result['warnings']] + $this->pages($sets, $set)
+            + ['message' => $valid ? 'Набор можно публиковать.'.($result['warnings'] ? ' Прочитайте warnings: там то, что посетитель увидит не так, как задумано.' : '') : 'Набор не опубликуется, пока есть conflicts или errors.'];
+    }
+
+    /** Записи, страницы которых изменит набор; пусто — ни шаблонов, ни мест страниц в нём нет. */
+    private function pages(ChangeSets $sets, CmsSiteChangeSet $set): array
+    {
+        $kinds = array_column($set->items, 'kind');
+
+        return $set->status === CmsSiteChangeSet::OPEN && (in_array('view', $kinds, true) || in_array('view_place', $kinds, true)) ? PlaceService::effect($this->blocks(), $sets->after($set), $this->site()) : [];
     }
 
     public function preview(array $arguments): array
@@ -188,6 +196,11 @@ final class ChangeSetService extends Service
                 if ($page) {
                     $pages[implode(':', $page)] = $this->record(...$page);
                 }
+            }
+            // Страницу записи смотрят на записи: самой длинной, без картинки и обычной.
+            $effect = count($pages) < self::MAX_LINKS && $this->access()->has('cms.content.read') ? $this->pages($sets, $set) : [];
+            foreach (array_slice($effect['pages']['examples'] ?? [], 0, self::MAX_LINKS - count($pages)) as $example) {
+                $pages['cms_content_element:'.$example['id']] ??= $this->record('cms_content_element', $example['id']);
             }
             if (!$pages && $site->rootCmsTree) {
                 $pages[] = $site->rootCmsTree;

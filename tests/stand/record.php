@@ -139,6 +139,7 @@ test('place.refusals', function () use ($store, $off, $dealer, $at) {
     same('section.unknown', $code(fn () => $store()->setPagePlace($page, Fixture::$news->code, Fixture::$trees[Fixture::$other->id.'/blog']->id)), 'раздел чужого сайта');
     same('section.unknown', $code(fn () => $store()->setPagePlace($page, Fixture::$news->code, 'blog/hidden')), 'выключенный раздел');
     same('view.unknown', $code(fn () => Fixture::page()->views(Fixture::$other)->setPagePlace($page, Fixture::$news->code)), 'чужой шаблон');
+    same('view.unknown', $code(function () use ($page) { $places = Fixture::page()->views(Fixture::$other)->places(); $places->set($places->pageKey(Fixture::$news->code), $page); }), 'чужой шаблон мимо ViewStore');
     same('view.draft', $code(fn () => $store()->setPagePlace(pageView('p-draft', 'x', false), Fixture::$news->code)));
     $store()->setActive($page, false);
     same('view.off', $code(fn () => $store()->setPagePlace($page, Fixture::$news->code)));

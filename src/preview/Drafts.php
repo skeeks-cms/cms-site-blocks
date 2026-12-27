@@ -20,6 +20,8 @@ final class Drafts
     private array $texts = [];
     /** @var array<int, int> шаблон => редакция */
     public array $views = [];
+    /** @var array<int, int> место => запись его истории */
+    public array $places = [];
     /** @var array<int, int> секция => редакция */
     public array $sections = [];
     /** @var array<int, list<int>> раздел => порядок секций */

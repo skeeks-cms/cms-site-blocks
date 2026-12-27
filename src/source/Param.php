@@ -16,6 +16,8 @@ final class Param
         public readonly int $max = 0,
         /** принимает значение current: то, что открыто */
         public readonly bool $current = false,
+        /** принимает значение same: то же, что у открытой записи */
+        public readonly bool $same = false,
     ) {}
 
     /** Символьный код, путь раздела или номер. */
@@ -35,9 +37,9 @@ final class Param
     public static function bool(string $title, bool $default): self { return new self('bool', $title, ['yes', 'no'], $default); }
 
     /** Несколько значений через «|». Имя такого параметра в описании источника кончается на «*»: filter-*. */
-    public static function values(string $title): self { return new self('values', $title, [], null, false, 0, true); }
+    public static function values(string $title, bool $same = false): self { return new self('values', $title, [], null, false, 0, true, $same); }
 
-    public function required(): self { return new self($this->kind, $this->title, $this->values, $this->default, true, $this->max, $this->current); }
+    public function required(): self { return new self($this->kind, $this->title, $this->values, $this->default, true, $this->max, $this->current, $this->same); }
 
     public function parse(string $name, string $text): mixed
     {
@@ -94,6 +96,9 @@ final class Param
         $values = array_values(array_filter(array_map('trim', explode('|', $text)), fn ($value) => $value !== ''));
         if (!$values || count($values) > 50 || !mb_check_encoding($text, 'UTF-8')) {
             throw new BlockError('param.value', "Параметр $name: значение или несколько через «|», не больше 50");
+        }
+        if (in_array('same', $values, true) && (!$this->same || count($values) > 1)) {
+            throw new BlockError('param.value', $this->same ? "Параметр $name: same — «как у открытой записи» — ставится один, без других значений" : "Параметр $name: same работает только у блока content");
         }
 
         return $values;
