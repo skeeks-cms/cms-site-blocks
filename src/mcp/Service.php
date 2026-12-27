@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\mcp;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\cms\models\CmsContentElement;
 use skeeks\cms\models\CmsSite;
 use skeeks\cms\models\CmsTree;
@@ -16,6 +17,19 @@ abstract class Service
 {
     /** Байт текста в одном ответе. */
     public const MAX_TEXT = 131072;
+
+    /** Отказ базы — в журнал. Наружу текст SQL не выходит: в нём таблицы, значения и чужие тексты. */
+    public static function guarded(callable $call): mixed
+    {
+        try {
+            return $call();
+        } catch (\yii\db\Exception $error) {
+            \Yii::error($error, SiteBlocks::LOG);
+            throw in_array((int) ($error->errorInfo[1] ?? 0), [1062, 1205, 1213], true)
+                ? new BlockError('busy', 'Это же сейчас меняет кто-то ещё. Ничего не изменено: прочитайте заново и повторите')
+                : new BlockError('database', 'База данных не выполнила запрос, подробности в журнале сайта');
+        }
+    }
 
     protected function blocks(): SiteBlocks
     {
@@ -94,7 +108,7 @@ abstract class Service
         if ($value === null) {
             return $required ? throw new UserException("Нужен параметр $name") : null;
         }
-        if (is_int($value) && $value >= 0 || is_string($value) && preg_match('~^\d{1,10}$~D', $value)) {
+        if (is_int($value) && $value >= 0 || is_string($value) && Pcre::match('~^\d{1,10}$~D', $value)) {
             return (int) $value;
         }
         throw new UserException("$name — целое число");

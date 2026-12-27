@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\template\liquid;
 
+use skeeks\siteblocks\Pcre;
 use Keepsuit\Liquid\Attributes\Hidden;
 use Keepsuit\Liquid\Filters\FiltersProvider;
 use Keepsuit\Liquid\Support\UndefinedVariable;
@@ -140,7 +141,7 @@ final class SiteFilters extends FiltersProvider
         $this->room(strlen($cut));
 
         // По последнему пробелу, если он не слишком далеко.
-        return rtrim(preg_replace('~\s+\S{0,20}$~u', '', $cut) ?: $cut, " \t\n,.;:—-").$this->text($ellipsis);
+        return rtrim(Pcre::replace('~\s+\S{0,20}$~u', '', $cut) ?: $cut, " \t\n,.;:—-").$this->text($ellipsis);
     }
 
     public function stripHtml(mixed $value): string
@@ -152,7 +153,7 @@ final class SiteFilters extends FiltersProvider
         // Граница тега — пробел: иначе соседние абзацы слипнутся.
         $plain = html_entity_decode(strip_tags(str_replace('<', ' <', $value)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
-        return trim(preg_replace('~[\s\x{00A0}]+~u', ' ', $plain) ?? '');
+        return trim(Pcre::replace('~[\s\x{00A0}]+~u', ' ', $plain));
     }
 
     public function upcase(mixed $value): string

@@ -1,6 +1,8 @@
 <?php
 namespace skeeks\siteblocks\theme;
 
+use skeeks\siteblocks\Pcre;
+
 /**
  * Цвета, шрифты и размеры темы переменными CSS с постоянными именами: на них опираются шаблоны, и смена темы их не ломает.
  * Имена — договор, они не меняются.
@@ -44,7 +46,7 @@ final class Palette
             return null;
         }
 
-        return preg_match(self::RULES[$kind][0], $value) ? null : "$setting — ".self::RULES[$kind][1];
+        return Pcre::match(self::RULES[$kind][0], $value) ? null : "$setting — ".self::RULES[$kind][1];
     }
 
     /** @param object|null $theme тема, как её показывает сайт */
@@ -70,8 +72,8 @@ final class Palette
         }
         $address = str_replace('+', ' ', rawurldecode((string) ($theme->font_css ?? '')));
         $own = implode(' ', array_map('strval', array_keys(array_intersect_key((array) ($theme->available_font_assets ?? []), array_flip(array_filter((array) ($theme->include_font_assets ?? []), 'is_scalar'))))));
-        $plain = fn (string $text) => preg_replace('~[^\p{L}\d]+~u', '', mb_strtolower($text));
+        $plain = fn (string $text) => Pcre::replace('~[^\p{L}\d]+~u', '', mb_strtolower($text));
 
-        return (bool) preg_match('~(family=|\|)'.preg_quote($font, '~').'(?=[:|&;]|$)~iu', $address) || str_contains($plain($own), $plain($font));
+        return Pcre::match('~(family=|\|)'.preg_quote($font, '~').'(?=[:|&;]|$)~iu', $address) || str_contains($plain($own), $plain($font));
     }
 }

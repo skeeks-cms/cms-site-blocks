@@ -1,6 +1,8 @@
 <?php
 namespace skeeks\siteblocks\html;
 
+use skeeks\siteblocks\Pcre;
+
 /**
  * Текст, который видит посетитель: без тегов, атрибутов, комментариев и содержимого script, style, template.
  * Скрытое через CSS отсюда не узнать, оно считается видимым.
@@ -42,7 +44,7 @@ final class VisibleText
 
     public static function plain(string $text): string
     {
-        return trim((string) preg_replace('~'.self::SPACE.'+~u', ' ', mb_scrub($text, 'UTF-8')));
+        return trim(Pcre::replace('~'.self::SPACE.'+~u', ' ', mb_scrub($text, 'UTF-8')));
     }
 
     /**
@@ -89,7 +91,7 @@ final class VisibleText
     {
         $result = '';
         $gaps = [];
-        foreach (preg_split('~'.self::SPACE.'+~u', $text, -1, PREG_SPLIT_NO_EMPTY) as $word) {
+        foreach (Pcre::split('~'.self::SPACE.'+~u', $text, -1, PREG_SPLIT_NO_EMPTY) as $word) {
             $gaps[strlen($result)] = true;
             $result .= $word;
         }
@@ -120,7 +122,7 @@ final class VisibleText
     /** Граница слова: пробел, край текста или хотя бы с одной стороны не буква и не цифра. */
     private static function isEdge(string $text, array $gaps, int $at): bool
     {
-        return isset($gaps[$at]) || !preg_match('~[\p{L}\p{N}\p{M}]$~u', mb_strcut($text, max(0, $at - 8), $at - max(0, $at - 8), 'UTF-8'))
-            || !preg_match('~^[\p{L}\p{N}\p{M}]~u', mb_strcut($text, $at, 8, 'UTF-8'));
+        return isset($gaps[$at]) || !Pcre::match('~[\p{L}\p{N}\p{M}]$~u', mb_strcut($text, max(0, $at - 8), $at - max(0, $at - 8), 'UTF-8'))
+            || !Pcre::match('~^[\p{L}\p{N}\p{M}]~u', mb_strcut($text, $at, 8, 'UTF-8'));
     }
 }

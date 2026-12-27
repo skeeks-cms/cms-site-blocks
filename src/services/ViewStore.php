@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\services;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\BlockError;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewPlace;
@@ -326,7 +327,7 @@ final class ViewStore
     /** Одним запросом читает шаблоны всех блоков текста, вместе с ними — указатели на фрагменты сайта. */
     public function preload(array $codes): void
     {
-        $codes = array_values(array_diff(array_unique(array_filter($codes, fn ($code) => preg_match('~^[a-z0-9][a-z0-9_-]{0,63}$~D', $code))), array_keys($this->published)));
+        $codes = array_values(array_diff(array_unique(array_filter($codes, fn ($code) => Pcre::match('~^[a-z0-9][a-z0-9_-]{0,63}$~D', $code))), array_keys($this->published)));
         if (!$codes) {
             return;
         }

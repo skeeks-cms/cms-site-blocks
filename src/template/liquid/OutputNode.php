@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\template\liquid;
 
+use skeeks\siteblocks\Pcre;
 use Keepsuit\Liquid\Contracts\HasParseTreeVisitorChildren;
 use Keepsuit\Liquid\Nodes\Node;
 use Keepsuit\Liquid\Nodes\Variable;
@@ -63,7 +64,7 @@ final class OutputNode extends Node implements HasParseTreeVisitorChildren
     public static function isSafeUrl(string $url): bool
     {
         // Браузер выбрасывает управляющие символы и пробелы: java\nscript: — тоже javascript:
-        $plain = preg_replace('~[\x00-\x20\x7F]+|\xC2[\x80-\xA0]~', '', $url);
+        $plain = Pcre::replace('~[\x00-\x20\x7F]+|\xC2[\x80-\xA0]~', '', $url);
         $stop = strcspn($plain, ':/?#');
 
         return ($plain[$stop] ?? '') !== ':' || in_array(strtolower(substr($plain, 0, $stop)), HtmlState::SCHEMES, true);

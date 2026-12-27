@@ -1,6 +1,8 @@
 <?php
 namespace skeeks\siteblocks\html;
 
+use skeeks\siteblocks\Pcre;
+
 /**
  * Делит HTML на теги, текст и комментарии так же, как браузер, и ничего не меняет: только сообщает границы.
  * Один на весь пакет: поиск блоков, служебные признаки и корневой тег элемента видят один и тот же HTML.
@@ -12,10 +14,14 @@ final class HtmlLexer
     /** Внутри них браузер тегов не видит. noscript — потому что сценарии у посетителя включены. */
     private const RAW = ['script' => 1, 'style' => 1, 'textarea' => 1, 'title' => 1, 'xmp' => 1, 'iframe' => 1, 'noembed' => 1, 'noframes' => 1, 'noscript' => 1];
 
+    /** Пробелы для браузера — эти пять знаков. У \s и trim() в PHP их больше: по лишнему разбор разошёлся бы с браузером. */
     private const SPACE = " \t\r\n\f";
 
+    /** Сколько атрибутов одного тега разбор помнит. Остальные он проходит, а тег помечает (more): судить о нём нельзя. */
+    public const MAX_ATTRIBUTES = 500;
+
     /**
-     * @return \Generator<int, array{type: string, start: int, end: int, name?: string, nameEnd?: int, attributes?: list<array{name: string, start: int, end: int, value: string}>, selfClosing?: bool, complete?: bool}>
+     * @return \Generator<int, array{type: string, start: int, end: int, name?: string, nameEnd?: int, attributes?: list<array{name: string, start: int, end: int, value: string}>, selfClosing?: bool, complete?: bool, more?: bool}>
      *   type: text, open, close, other (комментарий, объявление, содержимое script). У атрибута start — вместе с пробелом перед ним,
      *   value — как в тексте, сущности не раскрыты.
      */
@@ -56,7 +62,7 @@ final class HtmlLexer
             if ($token['type'] === 'open' && $token['complete']) {
                 $end = $i;
                 if (isset(self::RAW[$token['name']])) {
-                    $end = preg_match('~</'.$token['name'].'(?=[\s/>]|\z)~i', $html, $m, PREG_OFFSET_CAPTURE, $i) ? $m[0][1] : $length;
+                    $end = Pcre::match('~</'.$token['name'].'(?=[ \t\r\n\f/>]|\z)~i', $html, $m, PREG_OFFSET_CAPTURE, $i) ? $m[0][1] : $length;
                 } elseif ($token['name'] === 'plaintext') {
                     $end = $length;
                 }
@@ -72,11 +78,11 @@ final class HtmlLexer
     private static function skip(string $html, int $i, int $length): int
     {
         if (substr_compare($html, '<!--', $i, 4) === 0) {
-            if (preg_match('~\G<!---?>~', $html, $m, 0, $i)) {
+            if (Pcre::match('~\G<!---?>~', $html, $m, 0, $i)) {
                 return $i + strlen($m[0]);
             }
 
-            return preg_match('~--!?>~', $html, $m, PREG_OFFSET_CAPTURE, $i + 4) ? $m[0][1] + strlen($m[0][0]) : $length;
+            return Pcre::match('~--!?>~', $html, $m, PREG_OFFSET_CAPTURE, $i + 4) ? $m[0][1] + strlen($m[0][0]) : $length;
         }
         $end = strpos($html, '>', $i);
 
@@ -125,7 +131,11 @@ final class HtmlLexer
                 }
                 $attribute['end'] = $i;
             }
-            $token['attributes'][] = $attribute;
+            if (count($token['attributes']) < self::MAX_ATTRIBUTES || isset(AuthorHtml::RESERVED[$attribute['name']])) {
+                $token['attributes'][] = $attribute;
+            } else {
+                $token['more'] = true;
+            }
         }
     }
 }

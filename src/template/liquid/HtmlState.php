@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\template\liquid;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\template\TemplateError;
 
 /**
@@ -92,7 +93,7 @@ final class HtmlState
                 }
                 $report($error);
                 // Содержимое script и style — не HTML: разбирать его значит придумывать ошибки.
-                $from = preg_match('~\G(script|style)\b~i', $text, $m, 0, $i) ? (stripos($text, '</'.$m[1], $i) ?: $i) : $i;
+                $from = Pcre::match('~\G(script|style)\b~i', $text, $m, 0, $i) ? (stripos($text, '</'.$m[1], $i) ?: $i) : $i;
                 $end = strpos($text, '>', $from);
                 $state = new self;
                 $i = $end === false ? $length : $end + 1;
@@ -117,17 +118,17 @@ final class HtmlState
                 break;
 
             case 'lt':
-                if (!preg_match('~\G(/?)([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>]|\z)~', $text, $m, 0, $i)) {
+                if (!Pcre::match('~\G(/?)([a-zA-Z][a-zA-Z0-9-]*)(?=[ \t\r\n\f/>]|\z)~', $text, $m, 0, $i)) {
                     if (substr($text, $i, 3) === '!--') {
                         // Целиком в одном куске: разрезанный тегами шаблона комментарий браузер закрыл бы в другом месте.
-                        if (!preg_match('~\G!--(?!-?>)((?!--!?>).)*-->~s', $text, $m, 0, $i)) {
+                        if (!Pcre::match('~\G!--(?!-?>)((?!--!?>).)*-->~s', $text, $m, 0, $i)) {
                             throw self::error('html.comment', 'Комментарий HTML не закрыт или внутри него есть вывод или тег шаблона; для заметок есть {% comment %}', $line);
                         }
                         $i += strlen($m[0]);
                         $state = new self;
                         break;
                     }
-                    if (preg_match('~[a-zA-Z/!?]~', $text[$i])) {
+                    if (Pcre::match('~[a-zA-Z/!?]~', $text[$i])) {
                         throw self::error('html.syntax', 'Непонятный тег «<'.mb_substr(mb_scrub(substr($text, $i, 24)), 0, 12).'»: имя тега пишется целиком', $line);
                     }
                     $state = new self;
@@ -166,7 +167,7 @@ final class HtmlState
                 if ($state->mode === 'sep') {
                     throw self::error('html.syntax', "В теге <{$state->tag}> не хватает пробела между атрибутами", $line);
                 }
-                if (!preg_match('~\G[a-zA-Z_:@][a-zA-Z0-9_:.@-]*~', $text, $m, 0, $i)) {
+                if (!Pcre::match('~\G[a-zA-Z_:@][a-zA-Z0-9_:.@-]*~', $text, $m, 0, $i)) {
                     throw self::error('html.syntax', "Непонятный атрибут в теге <{$state->tag}>", $line);
                 }
                 $i += strlen($m[0]);
@@ -179,7 +180,7 @@ final class HtmlState
                     break;
                 }
                 $i++;
-                $state = new self('value', $state->tag, $attribute, preg_match(self::URL_ATTRIBUTE, $attribute) ? 'open' : 'none');
+                $state = new self('value', $state->tag, $attribute, Pcre::match(self::URL_ATTRIBUTE, $attribute) ? 'open' : 'none');
                 break;
 
             case 'value':
@@ -189,7 +190,7 @@ final class HtmlState
                     $state = $state->with($quote === '"' ? 'dq' : 'sq');
                     break;
                 }
-                if (preg_match('~[\s>]~', $quote)) {
+                if (str_contains(" \t\r\n\f>", $quote)) {
                     throw self::error('html.syntax', "У атрибута {$state->attribute} нет значения", $line);
                 }
                 $state = $state->with('uq');
@@ -267,8 +268,8 @@ final class HtmlState
         }
         $prefix = $this->prefix.$part;
         // Как браузер: числовая сущность действует и без «;», а недописанную в конце куска ещё могут дописать.
-        $text = preg_replace(['~&[#a-z0-9]*$~i', '~&#(x[0-9a-f]+|[0-9]+);?~i'], ['', '&#$1;'], $prefix);
-        $plain = preg_replace('~[\x00-\x20]+~', '', html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $text = Pcre::replace(['~&[#a-z0-9]*$~i', '~&#(x[0-9a-f]+|[0-9]+);?~i'], ['', '&#$1;'], $prefix);
+        $plain = Pcre::replace('~[\x00-\x20]+~', '', html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $stop = strcspn($plain, ':/?#');
         $sign = $plain[$stop] ?? '';
         if ($sign === '') {
@@ -281,7 +282,7 @@ final class HtmlState
         if ($this->url === 'open' && in_array($scheme, self::SCHEMES, true)) {
             return new self($this->mode, $this->tag, $this->attribute, 'safe');
         }
-        if ($this->url === 'open' && $scheme === 'data' && $this->tag === 'img' && preg_match('~^data:image/(png|gif|jpeg|webp)[;,]~i', $plain)) {
+        if ($this->url === 'open' && $scheme === 'data' && $this->tag === 'img' && Pcre::match('~^data:image/(png|gif|jpeg|webp)[;,]~i', $plain)) {
             return new self($this->mode, $this->tag, $this->attribute, 'closed', 'data');
         }
         throw self::error('html.url', "Недопустимый адрес в {$this->attribute}: «".mb_substr($plain, 0, 30).'»', $line);

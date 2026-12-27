@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\html;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\security\Executable;
 use skeeks\siteblocks\template\TemplateError;
 
@@ -20,7 +21,7 @@ final class TemplateBlocks
             return new self($source, [], $mark);
         }
         // Теги шаблона закрываются заглушкой той же длины: кавычки и «>» внутри них — не HTML.
-        $masked = preg_replace_callback('~\{%.*?%\}|\{\{.*?\}\}~s', fn ($m) => str_repeat($m[0][1] === '%' ? ' ' : '_', strlen($m[0])), $source) ?? $source;
+        $masked = self::masked($source);
         $tags = [];
         $open = null;
         foreach (HtmlLexer::tokens($masked) as $token) {
@@ -41,7 +42,7 @@ final class TemplateBlocks
         $blocks = [];
         foreach ($tags as $i => [$start, $fallbackStart, $fallbackEnd, $end, $token]) {
             $text = substr($source, $start, $end - $start);
-            if (preg_match('~\{[%{]~', $text)) {
+            if (Pcre::match('~\{[%{]~', $text)) {
                 throw new TemplateError('block.dynamic', 'Параметры и запасной текст блока в шаблоне пишутся прямо, без {{ … }} и {% … %}', substr_count($source, "\n", 0, $start) + 1);
             }
             $fallback = AuthorHtml::withoutReserved(substr($source, $fallbackStart, $fallbackEnd - $fallbackStart));
@@ -62,6 +63,27 @@ final class TemplateBlocks
         return new self($result.substr($source, $at), $blocks, $mark);
     }
 
+    /** Теги шаблона — заглушкой той же длины. Незакрытый остаётся как есть, и дальше такой же больше не ищется. */
+    private static function masked(string $source): string
+    {
+        $result = '';
+        $at = $from = 0;
+        $open = ['%' => true, '{' => true];
+        while (($at = strpos($source, '{', $at)) !== false) {
+            $kind = $source[$at + 1] ?? '';
+            $end = $open[$kind] ?? false ? strpos($source, $kind === '%' ? '%}' : '}}', $at + 2) : false;
+            if ($end === false) {
+                isset($open[$kind]) and $open[$kind] = false;
+                $at++;
+                continue;
+            }
+            $result .= substr($source, $from, $at - $from).str_repeat($kind === '%' ? ' ' : '_', $end + 2 - $at);
+            $from = $at = $end + 2;
+        }
+
+        return $result.substr($source, $from);
+    }
+
     /** Готовый HTML => куски и блоки по порядку. */
     public function split(string $html): array
     {
@@ -69,7 +91,7 @@ final class TemplateBlocks
             return $html === '' ? [] : [$html];
         }
         $parts = [];
-        foreach (preg_split("~<sx-{$this->mark}-(\\d+)\\s*></sx-{$this->mark}-\\d+>~", $html, -1, PREG_SPLIT_DELIM_CAPTURE) as $i => $part) {
+        foreach (Pcre::split("~<sx-{$this->mark}-(\\d+)\\s*></sx-{$this->mark}-\\d+>~", $html, -1, PREG_SPLIT_DELIM_CAPTURE) as $i => $part) {
             if ($i % 2) {
                 $parts[] = $this->blocks[(int) $part];
             } elseif ($part !== '') {

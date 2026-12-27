@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\services;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\html\AuthorHtml;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\source\SourceContext;
@@ -84,7 +85,7 @@ final class SiteFragments implements FragmentSource
      */
     public static function named(string $source): array
     {
-        preg_match_all('~\{%-?\s*render\s*["\']([a-z0-9][a-z0-9_-]{0,63})["\']~', $source, $m);
+        Pcre::matchAll('~\{%-?\s*render\s*["\']([a-z0-9][a-z0-9_-]{0,63})["\']~', $source, $m);
 
         return array_values(array_unique($m[1]));
     }
@@ -103,10 +104,10 @@ final class SiteFragments implements FragmentSource
         }
         $types = [];
         foreach ($params as $name => $kind) {
-            if (!is_string($kind) || !preg_match('~^[a-z][a-z0-9_]{0,39}$~D', (string) $name) || in_array($name, ['forloop', 'tablerowloop', 'self'], true)) {
+            if (!is_string($kind) || !Pcre::match('~^[a-z][a-z0-9_]{0,39}$~D', (string) $name) || in_array($name, ['forloop', 'tablerowloop', 'self'], true)) {
                 throw new TemplateError('fragment.params', "Параметр фрагмента «{$name}»: имя — строчные латинские буквы, цифры и «_», значение — вид");
             }
-            if (!preg_match('~^([a-z][a-z0-9_-]*)(?:=([\w-]+))?(\[\])?(\?)?$~D', $kind, $m)) {
+            if (!Pcre::match('~^([a-z][a-z0-9_-]*)(?:=([\w-]+))?(\[\])?(\?)?$~D', $kind, $m)) {
                 throw new TemplateError('fragment.params', "Параметр фрагмента «{$name}»: непонятный вид «{$kind}»");
             }
             if (in_array($m[1], self::TYPES, true) && ($m[2] ?? '') === '') {

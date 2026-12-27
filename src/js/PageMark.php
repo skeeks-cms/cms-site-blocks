@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\js;
 
+use skeeks\siteblocks\Pcre;
 use yii\web\View;
 
 /**
@@ -18,14 +19,14 @@ final class PageMark implements ScriptOutput
 
     public function placed(string $html): array
     {
-        return preg_match_all(self::MARK, $html, $m) ? $m[1] : [];
+        return Pcre::matchAll(self::MARK, $html, $m) ? $m[1] : [];
     }
 
     public function output(View $view, string $url, string $integrity): string
     {
         $mark = "<script type=\"text/sx-page\" src=\"$url\" integrity=\"$integrity\"></script>";
 
-        return preg_match(self::MARK, $mark) ? $mark."\n" : throw new \RuntimeException("Адрес скрипта $url быстрый сайт не примет");
+        return Pcre::match(self::MARK, $mark) ? $mark."\n" : throw new \RuntimeException("Адрес скрипта $url быстрый сайт не примет");
     }
 
     public function isGuarded(): bool

@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\template\liquid;
 
+use skeeks\siteblocks\Pcre;
 use Keepsuit\Liquid\Environment;
 use Keepsuit\Liquid\ErrorHandlers\RethrowErrorHandler;
 use Keepsuit\Liquid\Exceptions\LiquidException;
@@ -73,15 +74,15 @@ final class LiquidEngine implements TemplateEngine
             $result = $this->checkOnce(new Template($template->code, $source, $template->params));
             $first = $result->issues[0] ?? null;
             $name = !$result->parsed && $try < 20 && count($result->issues) === 1 && $first->code === 'tag.forbidden' && $first->template === $template->code
-                && preg_match('~^Тега «([a-zA-Z0-9_]+)» нет~u', $first->message, $m) ? preg_quote(preg_replace('~^end~', '', $m[1]), '~') : null;
+                && Pcre::match('~^Тега «([a-zA-Z0-9_]+)» нет~u', $first->message, $m) ? preg_quote(Pcre::replace('~^end~', '', $m[1]), '~') : null;
             $line = 0;
-            $rest = $name === null ? null : preg_replace_callback("~\\{%-?\\s*(end)?$name\\b.*?%\\}~s", function ($tag) use (&$found, &$line, $first, $source) {
+            $rest = $name === null ? null : Pcre::replaceCallback("~\\{%-?\\s*(end)?$name\\b.*?%\\}~s", function ($tag) use (&$found, &$line, $first, $source) {
                 if (($tag[1][0] ?? '') === '') {
                     $found[] = new Issue($first->code, $first->message, $first->template, substr_count($source, "\n", 0, $tag[0][1]) + 1);
                 }
 
                 return str_repeat("\n", substr_count($tag[0][0], "\n"));
-            }, $source, -1, $count, PREG_OFFSET_CAPTURE);
+            }, $source, PREG_OFFSET_CAPTURE);
             if ($rest === null || $rest === $source) {
                 break;
             }
@@ -166,7 +167,7 @@ final class LiquidEngine implements TemplateEngine
         if (strlen($template->source) > $limits->templateBytes) {
             throw new TemplateError('limit.template', "Шаблон «{$template->code}» больше {$limits->templateBytes} байт");
         }
-        if (!mb_check_encoding($template->source, 'UTF-8') || preg_match('~[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]~', $template->source)) {
+        if (!mb_check_encoding($template->source, 'UTF-8') || Pcre::match('~[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]~', $template->source)) {
             throw new TemplateError('source.encoding', "В шаблоне «{$template->code}» есть управляющие символы или неверная кодировка");
         }
     }

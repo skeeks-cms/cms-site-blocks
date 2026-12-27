@@ -20,6 +20,11 @@ final class DraftTools extends Service implements ChangeSetsInterface
 
     public function execute(string $tool, array $arguments): array
     {
+        return self::guarded(fn () => $this->change($tool, $arguments));
+    }
+
+    private function change(string $tool, array $arguments): array
+    {
         $this->assertUser();
         $this->site($arguments);
         $setId = $this->number($arguments, 'change_set_id', true);

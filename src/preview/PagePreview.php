@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\preview;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\cms\models\CmsTheme;
 use skeeks\siteblocks\changes\Access;
 use skeeks\siteblocks\changes\ChangeSets;
@@ -108,7 +109,7 @@ final class PagePreview
         // Счётчики из настроек сайта. Код в HTML-блоке head остаётся без скриптов: в нём же бывают шрифты и стили.
         if ($app->has('seo')) {
             $seo = $app->seo;
-            foreach (['countersContent' => fn () => '', 'header_content' => fn ($html) => preg_replace('~<(script|noscript)\b.*?</\1\s*>~is', '', (string) $html), 'canUrl' => fn () => false] as $name => $value) {
+            foreach (['countersContent' => fn () => '', 'header_content' => fn ($html) => Pcre::replace('~<(script|noscript)\b.*?</\1\s*>~is', '', (string) $html), 'canUrl' => fn () => false] as $name => $value) {
                 $seo->hasProperty($name) and $seo->$name = $value($seo->hasProperty($name) ? $seo->$name : null);
             }
         }
@@ -151,6 +152,8 @@ final class PagePreview
         $definition = $app->getComponents()['siteBlocks'] ?? SiteBlocks::class;
         $definition = is_array($definition) ? $definition : ['class' => is_string($definition) ? $definition : SiteBlocks::class];
         $app->set('siteBlocks', ['isolated' => true, 'sandbox' => $sandbox, 'at' => $link->at, 'drafts' => $drafts->views] + $definition);
+        // Создан сразу: страница без единого блока иначе взяла бы общие CSS и JS с сайта, а не из набора.
+        $app->get('siteBlocks');
         $drafts->themes() and self::theme($app, $drafts->themes());
         $sandbox and self::sandbox($app->response);
     }
@@ -164,7 +167,7 @@ final class PagePreview
         $response->on(Response::EVENT_BEFORE_SEND, static function () use ($response) {
             // Политики складываются. Поставленную мимо Yii он при отправке заменил бы своей.
             foreach (headers_list() as $header) {
-                if (preg_match('~^content-security-policy:\s*(.+)$~i', $header, $m)) {
+                if (Pcre::match('~^content-security-policy:\s*(.+)$~i', $header, $m)) {
                     $response->headers->add('Content-Security-Policy', $m[1]);
                 }
             }
@@ -189,10 +192,11 @@ final class PagePreview
         if (!$theme instanceof Theme) {
             return;
         }
-        // Иначе тема положила бы стили с черновиком в общую папку файлом.
-        if (method_exists($theme, 'inlineTemplateCss')) {
-            $theme->inlineTemplateCss();
+        // Иначе тема положила бы стили с черновиком в общую папку файлом, и остались бы они там навсегда.
+        if (!method_exists($theme, 'inlineTemplateCss')) {
+            throw new \DomainException('Предпросмотр не открывается: тема сайта не умеет показать черновик своих настроек, не сохраняя его файлом. Обновите тему или уберите её настройки из набора.');
         }
+        $theme->inlineTemplateCss();
         $theme->on(\yii\base\View::EVENT_BEFORE_RENDER, function () use ($app, $theme, $fields) {
             foreach (CmsTheme::find()->andWhere(['id' => array_keys($fields), 'cms_site_id' => (int) $app->skeeks->site->id])->all() as $record) {
                 $shown = $app->view->forceThemeId ? $record->code === $app->view->forceThemeId : (bool) $record->is_active;

@@ -184,7 +184,8 @@ final class ChangeSets
             $text = $item->isNewRecord ? $this->revisions->shown($record, $field) : (string) $item->content;
             $value = TextPatch::apply($text, $edits);
             TextKind::assertValue($type, $field, $value);
-            $this->assertNoNewScript($text, $value, $field);
+            $this->assertSize($value);
+            $this->assertNoNewScript($item, $text, $value);
             $this->putText($item, $value, $live, $request);
 
             return true;
@@ -226,7 +227,8 @@ final class ChangeSets
                 if (!$item->isNewRecord && $state !== (int) $set->draft_state) {
                     throw new ChangeError('stale', "В наборе уже есть черновик $field, а change_set_state ".($state === null ? 'не передан' : 'старый').'. Ничего не изменено: посмотрите черновик через cms_change_set_diff с item='.$item->id.' и передайте change_set_state='.$set->draft_state);
                 }
-                $this->assertNoNewScript($item->isNewRecord ? $this->revisions->shown($records[$field], $field) : $item->content, $value, (string) $field);
+                $this->assertSize($value);
+                $this->assertNoNewScript($item, $item->isNewRecord ? $this->revisions->shown($records[$field], $field) : $item->content, $value);
                 $this->putText($item, $value, $this->revisions->state($records[$field])[$field]['revision'], '');
                 $changed = true;
             }
@@ -238,10 +240,19 @@ final class ChangeSets
     }
 
     /** Черновик сравнивается с тем, что правят: скрипт, который уже стоял, правке рядом не мешает. */
-    private function assertNoNewScript(?string $before, ?string $after, string $field): void
+    private function assertNoNewScript(CmsSiteChangeSetItem $item, ?string $before, ?string $after): void
     {
-        if ($added = Executable::added($before, $after, $field)) {
-            $this->access->assert(self::SCRIPT, 'в тексте появляется или меняется то, что выполняет код: '.mb_substr(mb_scrub($added[0]), 0, 120));
+        if ($added = Executable::added($before, $after, $item->field)) {
+            // Кусок бывает из чужого текста рядом с правкой: он виден тому, кто вправе его читать.
+            $this->access->assert(self::SCRIPT, 'в тексте появляется или меняется то, что выполняет код'.($this->canRead($item) ? ': '.mb_substr(mb_scrub($added[0]), 0, 120) : ''));
+        }
+    }
+
+    /** До разбора: слишком большой текст незачем и читать. */
+    private function assertSize(?string $text): void
+    {
+        if (strlen((string) $text) > $this->revisions->maxTextBytes) {
+            throw new ChangeError('too_long', 'Текст больше '.intdiv($this->revisions->maxTextBytes, 1024).' КБ');
         }
     }
 
@@ -311,9 +322,6 @@ final class ChangeSets
 
     private function putText(CmsSiteChangeSetItem $item, ?string $text, string $live, string $request): void
     {
-        if (strlen((string) $text) > $this->revisions->maxTextBytes) {
-            throw new ChangeError('too_long', 'Текст больше '.intdiv($this->revisions->maxTextBytes, 1024).' КБ');
-        }
         if ($text !== null && !mb_check_encoding($text, 'UTF-8')) {
             throw new ChangeError('encoding', 'Текст не в UTF-8');
         }
@@ -553,7 +561,7 @@ final class ChangeSets
         foreach ($gone ? CmsSiteView::find()->andWhere(['id' => $gone, 'purpose' => 'card'])->all() : [] as $view) {
             foreach ((new Usage($this->blocks, $this->siteId))->texts([$view]) as $place) {
                 $inside = array_filter($items, fn ($item) => $item->kind === 'text' && [$item->object_type, (int) $item->object_id, $item->field] === [$place['object'], $place['id'], $place['field']]);
-                $inside or $result[] = "шаблон «{$view->code}» снимется с сайта, а он стоит вне набора: ".($this->access->has(TextKind::rightOf($place['object'], 'read')) ? "{$place['title']}, {$place['field']}" : 'на странице, читать которую у вас нет права');
+                $inside or $result[] = ($this->access->has('cms.view.read') ? "шаблон «{$view->code}»" : 'шаблон из набора (его код виден с правом cms.view.read)')." снимется с сайта, а он стоит вне набора: ".($this->access->has(TextKind::rightOf($place['object'], 'read')) ? "{$place['title']}, {$place['field']}" : 'на странице, читать которую у вас нет права');
             }
         }
 
@@ -622,7 +630,7 @@ final class ChangeSets
                 return $set;
             });
         } catch (\yii\db\Exception $error) {
-            throw in_array((int) ($error->errorInfo[1] ?? 0), [1205, 1213], true) ? new ChangeError('busy', 'Набор сейчас меняют. Ничего не изменено, повторите через несколько секунд') : $error;
+            throw in_array((int) ($error->errorInfo[1] ?? 0), [1062, 1205, 1213], true) ? new ChangeError('busy', 'Набор сейчас меняют. Ничего не изменено, повторите через несколько секунд') : $error;
         }
     }
 

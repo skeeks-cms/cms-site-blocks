@@ -184,6 +184,8 @@ foreach ([
     'url' => ['css.url', '.a{background:url(https://evil.test/x)}'], 'url-double' => ['css.url', '.a{background:url(//evil.test/x)}'], 'url-quoted' => ['css.url', '.a{background:url( "//evil.test/x" )}'], 'url-escape-name' => ['css.url', '.a{background:\75rl(//evil.test/x)}'], 'url-escape' => ['css.url', '.a{background:url(\2f\2f evil.test/x)}'],
     'url-escape-quoted' => ['css.url', '.a{background:url("/\2f evil.test/x")}'], 'url-backslash' => ['css.url', '.a{background:url("/\\\\evil.test/x")}'], 'url-tab' => ['css.url', ".a{background:url(\"/\t/evil.test\")}"], 'url-continued' => ['css.url', ".a{background:url(\"/\\\n/evil.test\")}"], 'url-relative' => ['css.url', '.a{background:url(a.png)}'], 'url-js' => ['css.url', '.a{background:url("javascript:alert(1)")}'],
     'url-html' => ['css.url', '.a{background:url("data:text/html,1")}'], 'url-var' => ['css.url', ':root{--x:url(//evil.test)}'], 'image-set' => ['css.url', '.a{background:image-set("//evil.test/x" 1x)}'], 'image-set-webkit' => ['css.url', '.a{background:-webkit-image-set("//evil.test/x" 1x)}'], 'image' => ['css.url', '.a{background:image("https://evil.test")}'], 'src' => ['css.url', '.a{background:src("//evil.test/x")}'],
+    'image-set-var' => ['css.url', '.a{--x:"//evil.test/a";background:image-set(var(--x) 1x)}'], 'image-set-env' => ['css.url', '.a{background:-webkit-image-set(env(x, "//evil.test") 1x)}'], 'image-set-attr' => ['css.url', '.a{background:image-set(attr(title) 1x)}'], 'image-set-if' => ['css.url', '.a{background:image-set(if(else: var(--x)) 1x)}'],
+    'image-set-own' => ['css.url', '.a{background:image-set(--f() 1x)}'], 'image-set-case' => ['css.url', '.a{background:IMAGE-SET(/**/v\61r(--x) 1x)}'], 'src-var' => ['css.url', '.a{background:src(var(--x))}'], 'cross-fade-var' => ['css.url', '.a{background:cross-fade(var(--x), red)}'], 'image-set-second' => ['css.url', '.a{background:image-set("/a.png" 1x, var(--x) 2x)}'], 'url-vt' => ['css.encoding', ".a{background:url(\x0B//evil.test)}"],
     'comment-open' => ['css.syntax', '.a{} /* x'], 'brace-open' => ['css.syntax', '.a{color:red'], 'brace-extra' => ['css.syntax', '.a{}}'], 'brace-mixed' => ['css.syntax', '.a{(}'], 'quote-open' => ['css.syntax', '.a{content:"x}'], 'quote-line' => ['css.syntax', ".a{content:\"x\n\"}"],
     'style-close' => ['css.html', '.a{}</style><script>1</script>'], 'style-close-string' => ['css.html', '.a{content:"</style>"}'], 'html-comment' => ['css.html', '<!-- .a{} -->'], 'null' => ['css.encoding', ".a\0{}"], 'expression' => ['css.code', '.a{width:expression(alert(1))}'], 'binding' => ['css.code', '.a{-moz-binding:url(/x.xml)}'], 'url-space' => ['css.syntax', '.a{background:url(/a b)}'],
 ] as $id => [$code, $css]) {
@@ -219,3 +221,67 @@ test('visible.answer', function () {
     $find('<h3>да</h3>'.str_repeat('<b>да</b> ', 50000), 'да', 'да да', 'нет');
     ok(microtime(true) - $time < 1, 'время: '.(microtime(true) - $time));
 });
+test('css.data', function () {
+    // картинка прямо в стиле: любой размер, в кавычках и без них
+    foreach (['', '"', "'"] as $quote) {
+        foreach ([1, 8, 48, 400] as $size) {
+            same([], CssCheck::errors('.a{background:url('.$quote.'data:image/png;base64,'.str_repeat('A', $size * 1024).$quote.')}'), "$quote$size КБ");
+        }
+    }
+    same([], CssCheck::errors('.a{background:image-set(linear-gradient(var(--a), rgb(0 0 0 / var(--b))) 1x, url(/b.png) type("image/png") calc(1x * 2))}'), 'переменная внутри градиента адресом не станет');
+    same([], CssCheck::errors('.'.str_repeat('a', 60000).'{color:var(--site-color-primary)}'));
+    same('css.syntax', CssCheck::error('.a{background:url(/a"b)}')[0]);
+});
+test('css.hostile', function () {
+    ok(count(CssCheck::errors(str_repeat('@import "/a";', 1000))) <= 50, 'ошибок не больше, чем прочтут');
+    foreach (['a', 'url(', '\\61 ', '"', '/*', '@import ', 'var(', 'url(/a)', '(', 'é'] as $piece) {
+        $time = microtime(true);
+        CssCheck::errors(str_repeat($piece, intdiv(300000, strlen($piece))));
+        ok(microtime(true) - $time < 1, sprintf('%s: %.1f с', $piece, microtime(true) - $time));
+    }
+});
+test('reserved.cut', function () {
+    // признак между именем и «=»: после вырезания значение не должно достаться соседу
+    foreach (['<iframe src data-sx-item="x"=javascript:a()>', "<iframe src data-sx-item='x' = javascript:a()>", "<iframe src=y data-sx-item=\"x\"\n=javascript:a()>", '<iframe src/data-sx-list=""=javascript:a()>', '<img src=a data-sx-item="x"/>', '<img src=a data-sx-item="x"/b=c>'] as $html) {
+        $names = fn (string $html) => array_map(fn ($attribute) => [$attribute['name'], $attribute['value']], iterator_to_array(HtmlLexer::tokens($html), false)[0]['attributes']);
+        $rest = array_values(array_filter($names($html), fn ($attribute) => !isset(AuthorHtml::RESERVED[$attribute[0]])));
+        same($rest, $names($shown = AuthorHtml::withoutReserved($html)), $shown);
+    }
+});
+test('reserved.many', function () {
+    // признаков больше, чем атрибутов держит разбор: на страницу не попадает ни один
+    ok(!str_contains(AuthorHtml::withoutReserved('<p '.str_repeat('a=1 ', 5000).str_repeat('data-sx-item=x ', 5000).'b>x</p>'), 'data-sx'), 'остался признак');
+    $time = microtime(true);
+    $parts = AuthorHtml::split(str_repeat('<sx-block><a data-sx-item>', 25000));
+    same(50000, count($parts));
+    ok(microtime(true) - $time < 1, sprintf('%.1f с', microtime(true) - $time));
+    $time = microtime(true);
+    Markup::mark(str_repeat('<tr><td>x</td></tr>', 50000), ['data-sx-item' => 'x']);
+    ok(microtime(true) - $time < 1, sprintf('строки таблицы: %.1f с', microtime(true) - $time));
+});
+test('clean.hostile', function () {
+    // сверх предела поле выводится простым текстом: ни слова не пропало, сервер не занят
+    foreach (['глубина' => str_repeat('<b>', 5000).'СЛОВО', 'глубина с закрытием' => 'до'.str_repeat('<div>', 300).'СЛОВО'.str_repeat('</div>', 300).'после', 'атрибуты' => '<p '.implode(' ', array_map(fn ($i) => "data-a$i=1", range(1, 30000))).'>СЛОВО</p>'] as $name => $html) {
+        $time = microtime(true);
+        $clean = HtmlCleaner::clean($html, $simple);
+        ok(microtime(true) - $time < 0.5, sprintf('%s: %.1f с', $name, microtime(true) - $time));
+        ok(str_contains($clean, 'СЛОВО') && $simple === true && !str_contains($clean, '<'), "$name: ".mb_substr($clean, 0, 200));
+    }
+    same('<p>'.str_repeat('<b>', 100).'x'.str_repeat('</b>', 100).'</p>', HtmlCleaner::clean('<p>'.str_repeat('<b>', 100).'x'.str_repeat('</b>', 100).'</p>', $simple));
+    same(false, $simple);
+});
+test('pcre.wrapper', function () {
+    // сбой регулярного выражения — ошибка, а не «не найдено»: мимо обёртки их в пакете не вызывают
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(getenv('SX_SRC') ?: __DIR__.'/../../src', FilesystemIterator::SKIP_DOTS)) as $file) {
+        $file->getFilename() === 'Pcre.php' or same(0, preg_match('~(?<![\w>:])preg_(?!quote)\w+\s*\(~', file_get_contents($file->getPathname())), $file->getFilename());
+    }
+});
+test('pcre.refusal', function () {
+    // у PCRE кончился предел: стиль, скрипт и текст не проходят проверку
+    $code = 'require '.var_export(realpath(__DIR__.'/lib.php'), true).'; use skeeks\siteblocks\{css\CssCheck, js\JsCheck, security\Executable};
+        echo json_encode([CssCheck::error(".a{color:red}")[0] ?? null, JsCheck::error("a </bbbbbbbbbb")[0] ?? null, Executable::added("", "<p open=\"x\">y</p>") !== []]);';
+    $process = proc_open([PHP_BINARY, '-d', 'pcre.jit=0', '-d', 'pcre.backtrack_limit=0', '-r', $code], [1 => ['pipe', 'w']], $pipes, null, ['SX_SRC' => (string) getenv('SX_SRC'), 'PATH' => getenv('PATH')]);
+    same('["css.syntax","js.encoding",true]', stream_get_contents($pipes[1]));
+    proc_close($process);
+});
+test('split.seal', fn () => same(['a&lt;', 'a <b>', '&lt;'], array_map(AuthorHtml::seal(...), ['a<', 'a <b>', '<'])));

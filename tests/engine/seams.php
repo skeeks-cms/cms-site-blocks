@@ -25,6 +25,38 @@ return new class
         return [implode('', $was), implode('', $new)];
     }
 
+    /** Не вслепую: каждый случай — место, где разбор мог бы разойтись с браузером. */
+    public function directed(): string
+    {
+        $pick = fn (array $list) => $list[mt_rand(0, count($list) - 1)];
+        $spaces = ['', ' ', "\n", "\t", "\f", "\x0B", '/', "\0", 'x', "\u{a0}", "\r"];
+        $raw = $pick(['style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'script type="application/json"']);
+        $name = explode(' ', $raw)[0];
+        $end = fn () => "</$name".$pick($spaces).'>';
+        $before = '';
+        for ($i = mt_rand(0, 2); $i > 0; $i--) {
+            $before .= $pick(["<$raw".$pick($spaces).'>'.$pick(['', 'x', '<p title="', '<!--', '<b>']).$end(), "<$raw>", $end(), '<svg>', '</svg>', '<math>', '<mi>', '<desc>', '<table>', '<select>', '<template>', '</template>', '<p>', '</p>', '<!-->', '<!--->', '<!-- --!>', '<!x>', '</ x>', '<sx-block type="net">', '</sx-block>', '<sx-block type="net"/>']);
+        }
+        $code = $pick(['<img src=x onerror=a()>', '<svg/onload=a()>', '<a href=javascript:a()>', '<script>a()</script>']);
+        switch (mt_rand(0, 3)) {
+            case 0:
+                return $before.'<p title="'.$pick(['', $end(), '-->', ']]>', '>', '--!>', "'"]).$code.'">'.$pick(['', 'x', '</p>', $end()]);
+            case 1:
+                return $before.'<!--'.$pick(['', '-', 'x', '>', '->', $end()]).$code.'-->'.$pick(['', $end()]);
+        }
+        $between = [' ', '=', '/', '"', "'", "\t", "\f", "\x0B", ' data-sx-item="x"', " data-sx-list='y'", ' data-sx-block', ' data-sx-item=z', '/data-sx-item="q"', ' data-sx-item="x"', ' b', ' b=c', ' b="c"'];
+        $some = function (int $from, int $to) use ($pick, $between): string {
+            $result = '';
+            for ($i = mt_rand($from, $to); $i > 0; $i--) {
+                $result .= $pick($between);
+            }
+
+            return $result;
+        };
+
+        return $before.$pick(['<iframe src', '<a href', '<form action', '<button formaction', '<svg><a xlink:href', '<svg><animate attributeName=href to', '<iframe srcdo', '<p o', '<p onclick']).$some(1, 5).$pick(['=', '', '="', '= ']).$pick(['javascript:a()', 'a()', "java\nscript:a()", 'nclick=a()', 'c=a()']).$some(0, 3).'>x';
+    }
+
     /** Страница из текста: блоки вне срока пропадают, у остальных виден запасной текст. */
     public function shown(string $html): string
     {

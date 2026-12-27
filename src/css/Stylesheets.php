@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\css;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\SiteBlocks;
 use yii\helpers\FileHelper;
 use yii\web\View;
@@ -49,7 +50,7 @@ final class Stylesheets
      */
     public function add(int $order, string $name, callable $css): void
     {
-        if (isset($this->files[$order][$name]) || !preg_match('~^[a-z0-9][a-z0-9_-]*-\d+-[0-9a-f]{16}\.css$~D', $name)) {
+        if (isset($this->files[$order][$name]) || !Pcre::match('~^[a-z0-9][a-z0-9_-]*-\d+-[0-9a-f]{16}\.css$~D', $name)) {
             return;
         }
         if ($this->inline) {

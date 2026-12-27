@@ -38,6 +38,21 @@ switch ($action) {
             echo 'refused '.($error->reason ?? '').' '.$error->getMessage();
         }
         break;
+    case 'draft': // черновик через API: код, прочитанная редакция, метка, кто, старт
+        require __DIR__.'/key.php';
+        Yii::$app->user->setIdentity(CmsUser::findOne((int) $argv[6]));
+        call('cms_view_list');
+        touch("$argv[7].ready.$argv[5]");
+        while (!is_file($argv[7])) {
+            usleep(200);
+            clearstatcache();
+        }
+        try {
+            echo 'ok '.call('cms_view_draft_save', ['code' => $argv[3], 'parts' => ['item' => "<b>{$argv[5]}</b>"]] + ($argv[4] ? ['version' => (int) $argv[4]] : ['source' => 'contacts']))['version'];
+        } catch (Throwable $error) {
+            echo 'refused '.($error->issueCode ?? $error->reason ?? get_class($error)).' '.$error->getMessage();
+        }
+        break;
     case 'texts': // обычные сохранения одного раздела подряд: номер, метка, сколько, кто
         Yii::$app->user->setIdentity(CmsUser::findOne((int) $argv[6]));
         while (!is_file($argv[7])) {

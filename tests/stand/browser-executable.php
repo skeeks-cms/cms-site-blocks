@@ -5,6 +5,7 @@
  *   docker exec sxblk-php sh -c 'php /app/new/vendor/skeeks/cms-site-blocks/tests/stand/browser-executable.php 4000 1 > /app/new/frontend/web/uploads/sx-exec.html'
  * Третий параметр edit: случайная правка рядом с уже стоящим кодом, в которой разбор нового не увидел; браузер сверяет, что код прежний.
  * Третий параметр seams: текст с блоками, в котором разбор кода не нашёл, — таким, каким он вышел бы на страницу.
+ * Третий параметр directed: направленный перебор — необычные пробелы в концах тегов, признаки между именем и значением.
  * Открыть /uploads/sx-exec.html: в заголовке — «OK» или число пропусков.
  */
 require __DIR__.'/../vendor/autoload.php';
@@ -31,6 +32,12 @@ while (count($cases) < (int) ($argv[1] ?? 4000)) {
         $random ??= require __DIR__.'/../engine/seams.php';
         $html = $random->text();
         Executable::added('', $html) === [] && str_contains($html, '<sx-block') and $cases[] = [$random->shown($html), ''];
+        continue;
+    }
+    if (($argv[3] ?? '') === 'directed') { // места, где разбор расходится с браузером, и та же строка на странице
+        $random ??= require __DIR__.'/../engine/seams.php';
+        $html = $random->directed();
+        Executable::added('', $html) === [] and array_push($cases, [$html, ''], [$random->shown($html), '']);
         continue;
     }
     if (($argv[3] ?? '') === 'edit') {

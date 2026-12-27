@@ -159,7 +159,14 @@ class SiteBlocks extends Component
     /** Доверенный HTML с выполненными блоками. Без блоков — тот же текст, байт в байт. */
     public function prepare(string $html): string
     {
-        $html = $this->join(AuthorHtml::split($html), 1);
+        try {
+            $parts = AuthorHtml::split($html);
+        } catch (PcreError $error) {
+            \Yii::error('Текст не разобран, блоки в нём не показаны: '.$error->getMessage(), self::LOG);
+
+            return $html;
+        }
+        $html = $this->join($parts, 1);
         // Уже с блоками: разметку мог поставить и шаблон, и текст записи.
         self::noticeFaq($html);
 
@@ -395,10 +402,10 @@ class SiteBlocks extends Component
                 array_push($notices, ...array_map(fn (Issue $issue) => [$issue->code, (string) $issue], $check->issues));
             }
             $uses = array_keys($uses);
-            $about = fn (string $name) => (bool) preg_grep('~^'.$name.'(\.|$)~', $uses);
+            $about = fn (string $name) => (bool) array_filter($uses, fn ($use) => $use === $name || str_starts_with($use, "$name."));
             ksort($fragments);
 
-            return ['uses' => $uses, 'page' => $about('page'), 'section' => $about('section'), 'site' => $about('site'), 'logo' => $about('site\.logo'),
+            return ['uses' => $uses, 'page' => $about('page'), 'section' => $about('section'), 'site' => $about('site'), 'logo' => $about('site.logo'),
                 'fragments' => array_map(fn ($code) => $pointers[$code]['version'] ?? 0, array_combine(array_keys($fragments), array_keys($fragments))), 'notices' => $notices];
         });
     }

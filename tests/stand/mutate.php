@@ -22,7 +22,9 @@ $mutations = [
     'неизвестный параметр' => ['SiteBlocks.php', 'if (!$param) {', "if (!\$param && \$name === 'x') {", 'show', 'error.fallback'],
     'предел элементов' => [$S.'Param.php', '(int) $text > $this->max', 'false', 'show', 'error.fallback'],
     'предел перечня' => [$S.'Param.php', 'count($ids) > $this->max', 'false', 'show', 'error.fallback'],
-    'поля записи без чистки' => [$S.'SourceContext.php', 'return HtmlCleaner::clean($html);', 'return $html;', 'attack', 'attack.html-field'],
+    'поля записи без чистки' => [$S.'SourceContext.php', '$clean = HtmlCleaner::clean($html, $simple);', '[$clean, $simple] = [$html, false];', 'attack', 'attack.html-field'],
+    'простой текст поля молча' => [$S.'SourceContext.php', "\$simple and \$this->notice(", "false and \$this->notice(", 'edges', 'edges.hostile'],
+    'общие стили с реплики' => ['theme/SharedAssets.php', "CmsSiteView::getDb()->useMaster(fn () => self::load(\$siteId, \$drafts))", "self::load(\$siteId, \$drafts)", 'edges', 'edges.replica'],
     'предел блоков' => ['SiteBlocks.php', '++$this->count > $this->maxBlocks', 'false', 'show', 'limit.blocks'],
     'предел вложенности' => ['SiteBlocks.php', '$depth > $this->maxDepth', '$depth > 5', 'show', 'nested'],
     'расход страницы' => ['SiteBlocks.php', 'new Budget($this->limits, $this->page)', 'new Budget($this->limits)', 'show', 'limit.page'],
@@ -125,7 +127,7 @@ $mutations = [
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
 $sets = in_array($part = $argv[1] ?? '', ['sets', 'race'], true);
-$mutations = $sets ? array_filter(require __DIR__.'/mutations-sets.php', fn ($mutation) => ($mutation[3] === 'race') === ($part === 'race')) : $mutations;
+$mutations = $sets ? array_filter(require __DIR__.'/mutations-sets.php', fn ($mutation) => ($mutation[3] === 'race' || str_ends_with($mutation[4], '.race')) === ($part === 'race')) : $mutations;
 $queue = [];
 $bad = 0;
 $tmp = '/tmp/sx-stand-mutate'.($sets ? "-$part" : '');

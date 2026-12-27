@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\template\liquid\element;
 
+use skeeks\siteblocks\Pcre;
 use Keepsuit\Liquid\Contracts\HasParseTreeVisitorChildren;
 use Keepsuit\Liquid\Nodes\VariableLookup;
 use Keepsuit\Liquid\Parse\TagParseContext;
@@ -59,7 +60,7 @@ abstract class ElementTag extends Tag implements HasParseTreeVisitorChildren
             if ($value === null || $value instanceof UndefinedVariable) {
                 continue;
             }
-            if (!is_scalar($value) || strlen((string) $value) > 200 || ($name === 'class' && !preg_match('~^[\w\- ]*$~', (string) $value))) {
+            if (!is_scalar($value) || strlen((string) $value) > 200 || ($name === 'class' && !Pcre::match('~^[\w\- ]*$~', (string) $value))) {
                 throw new TemplateError('element.argument', static::tagName().": недопустимое значение параметра «{$name}»", $this->lineNumber());
             }
             $args[$name] = (string) $value;

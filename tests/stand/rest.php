@@ -57,7 +57,6 @@ foreach (['page', 'other'] as $name) {
     $pages[$name] = (int) $db->lastInsertID;
 }
 $content = skeeks\cms\models\CmsContent::findOne((int) $db->createCommand("SELECT content_id FROM {{%cms_content_element}} WHERE cms_site_id=6 AND active='Y' GROUP BY content_id ORDER BY COUNT(*) DESC LIMIT 1")->queryScalar());
-$db->createCommand('UPDATE {{%cms_theme}} SET created_by=NULL, updated_by=NULL')->execute(); // сотрудников на стенде нет, а ссылки на них остались
 $theme = (int) $db->createCommand('SELECT id FROM {{%cms_theme}} WHERE cms_site_id=6 AND is_active=1')->queryScalar();
 $db->createCommand('UPDATE {{%cms_site_view}} SET current_version_id=NULL WHERE cms_site_id=6 AND code IN ("sxr-btn","sxr-card")')->execute();
 $db->createCommand()->delete('{{%cms_site_view}}', ['cms_site_id' => 6, 'code' => ['sxr-btn', 'sxr-card']])->execute();
@@ -356,6 +355,33 @@ test('rest.seams', function () use ($rest, $other, $pages, $main) {
         ok(str_starts_with($html, 'до&lt;') && !preg_match('~<(script|img)~', $html), $html);
     }
     $rest('cms_tree_update', ['id' => $pages['other'], 'description_full' => '<main id="t">x</main>']);
+});
+test('rest.shared', function () use ($rest, $pages, $local, $main, $db) {
+    // в наборе только общие CSS и JS, а на странице ни одного блока: черновик виден, на сайте его нет
+    $db->createCommand()->update('{{%cms_tree}}', ['description_full' => '<main id="t">без блоков</main>'], ['id' => $pages['other']])->execute();
+    exec('rm -rf /app/new/frontend/runtime/cache');
+    $set = $rest('cms_change_set_save', ['name' => 'Общие '.bin2hex(random_bytes(3))])['change_set']['id'];
+    foreach (['css' => '.sxr-draft{color:blue}', 'js' => 'window.sxrDraft = 1'] as $kind => $text) {
+        $read = $rest('cms_site_asset_get', ['kind' => $kind]);
+        $rest('cms_site_asset_save', ['kind' => $kind, 'text' => $text, 'change_set_id' => $set] + ($read['latest_version'] ? ['version' => $read['latest_version']] : []));
+    }
+    $html = http($local($rest('cms_change_set_preview', ['change_set_id' => $set, 'object' => 'cms_tree', 'id' => $pages['other']])['links'][0]['url']))[1];
+    same(['без блоков', true, true], [$main($html), str_contains($html, '.sxr-draft{color:blue}'), str_contains($html, 'window.sxrDraft = 1')]);
+    ok(!str_contains(http('/sxr-other')[1], 'sxr-draft'), 'на сайте прежнее');
+});
+test('rest.theme.old', function () use ($rest, $theme, $local, $hook, $pages) {
+    // тема, которая пишет стили только файлом: черновик её настроек не показывается вовсе
+    $set = $rest('cms_change_set_save', ['name' => 'Тема '.bin2hex(random_bytes(3))])['change_set']['id'];
+    $rest('cms_theme_update', ['id' => $theme, 'config' => ['main_theme_color1' => '#fedcba'], 'change_set_id' => $set]);
+    $url = $local($rest('cms_change_set_preview', ['change_set_id' => $set, 'object' => 'cms_tree', 'id' => $pages['page']])['links'][0]['url']);
+    same(200, http($url)[0]);
+    $hook('$app->view->theme = new \yii\base\Theme;');
+    try {
+        [$status, $html] = http($url);
+    } finally {
+        $hook(null);
+    }
+    same([503, true, false], [$status, str_contains($html, 'Обновите тему'), str_contains($html, '<html')], mb_substr($html, 0, 300));
 });
 test('rest.theme.files', function () use ($rest, $theme, $local) {
     // тема кладёт свои стили в общую папку файлом с именем от настроек: черновик шапки, стилей и палитры там не появляется

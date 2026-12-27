@@ -12,9 +12,11 @@ $runs = [
     'animate' => '<svg><a><animate attributeName="href" values="x;javascript:a()"/>x</a></svg>', 'set' => '<svg><set attributeName=href to="&#106;avascript:a()"/></svg>', 'data' => '<iframe src="data:text/html,<script>a()</script>"></iframe>', 'data.iframe.image' => '<iframe src="data:image/svg+xml,x"></iframe>', 'data.use' => '<svg><use href="data:image/svg+xml,x#a"/></svg>',
     'srcdoc' => '<iframe srcdoc="x"></iframe>', 'base' => '<base href=//x>', 'object' => '<object data=/a></object>', 'embed' => '<embed src=/a>', 'refresh' => '<meta http-equiv=refresh content="0;url=javascript:a()">', 'meta.csp' => '<meta http-equiv="Content-Security-Policy" content="x">',
     'style.svg' => '<svg><style><img src=x onerror=a()></style></svg>', 'noscript' => '<noscript><p title="</noscript><img src=x onerror=a()>">', 'textarea' => '<textarea></textarea><img src=x onerror=a()>', 'title.svg' => '<svg><title><img src=x onerror=a()></title></svg>',
-    'open.tag' => '<p title="x', 'open.quote' => '<p title="x>y</p>', 'open.comment' => '<!-- x', 'open.after' => '<style>a{}</style><!-- x', 'open.style' => '<style>a{}', 'comment.bang' => '<!-- --!><img src=x onerror=a()>-->', 'comment.short' => '<!--><img src=x onerror=a()>-->', 'comment.dash' => '<!---><img src=x onerror=a()>-->',
+    'open.tag' => '<p title="x', 'open.quote' => '<p title="x>y</p>', 'open.comment' => '<!-- x', 'open.after' => '<style>a{}</style><!-- x', 'open.style' => '<style>a{}', 'comment.short.bang' => '<!---!>x', 'comment.bang' => '<!-- --!><img src=x onerror=a()>-->', 'comment.short' => '<!--><img src=x onerror=a()>-->', 'comment.dash' => '<!---><img src=x onerror=a()>-->',
     'seam.off' => '<<sx-block type="contacts" until="2020-01-01"></sx-block>script>a()</script>', 'seam.fallback' => '<<sx-block type="нет">script>a()</sx-block></script>', 'seam.image' => '<<sx-block type="contacts" until="2020-01-01"></sx-block>img src=x onerror=a()>', 'seam.inside' => '<sx-block type="нет">x<</sx-block>script>a()</script>',
     'seam.around' => '<sx-block type="нет"><svg></sx-block><b>x</b>', 'seam.wake' => '<svg><sx-block type="нет"></svg></sx-block><b>x</b></svg>', 'end.less' => 'x<', 'cdata.quote' => '<![CDATA[ a > <p title=" ]]><img src=x onerror=a()>">x</p>',
+    'vt.style' => "<style></style\x0B><p title=\"</style><img src=x onerror=a()>\">x</p>", 'vt.textarea' => "<textarea></textarea\x0B><p title=\"</textarea><img src=x onerror=a()>\">x</p>", 'vt.json' => "<script type=\"application/json\"></script\x0B><p title=\"</script><img src=x onerror=a()>\">x</p>",
+    'cut.iframe' => '<iframe src data-sx-item="x"=javascript:a()></iframe>', 'cut.a' => '<a href data-sx-list=\'\'=javascript:a()>x</a>', 'name.equals' => '<p =x>y</p>',
     'cdata' => '<![CDATA[><img src=x onerror=a()>]]>', 'bogus' => '<?x ><img src=x onerror=a()>?>', 'quote.name' => '<p title="a"onerror=a()>', 'plaintext' => '<plaintext>x', 'template' => '<template><img src=x onerror=a()></template>', 'svg.script.short' => '<svg><script href="data:,a()"/></svg>',
 ];
 $quiet = ['text' => 'onclick="a()" javascript:a()', 'link' => '<a href="/x?u=javascript:a()" title="про onclick">x</a>', 'json' => '<script type="application/ld+json">{"a":"b"}</script>', 'json.case' => '<script type=" Application/JSON ">{}</script>', 'comment' => '<!-- <script>a()</script> -->', 'image' => '<img src="data:image/png;base64,AA==" alt="a > b">',
@@ -82,6 +84,42 @@ test('seams.edit', function () {
         }
     }
     ok($quiet > 3000, "проверено $quiet");
+});
+test('seams.directed', function () {
+    // перебор по местам, где разбор расходится с браузером: концы тегов с необычными пробелами, признаки между именем и значением
+    $random = require __DIR__.'/seams.php';
+    mt_srand((int) (getenv('SX_SEED') ?: 13));
+    for ($i = $quiet = 0; $i < 30000; $i++) {
+        $html = $random->directed();
+        if (Executable::added('', $html) === []) {
+            $quiet++;
+            same([], Executable::added('', $page = $random->shown($html)), "$html\n=> $page");
+        }
+    }
+    ok($quiet > 1500, "проверено $quiet");
+});
+test('runs.hostile', function () {
+    // текст, который пишут, чтобы занять сервер: время растёт вместе с размером, сверх предела — исполняемое
+    foreach (['<svg>', '<table>', '<svg><p>', '<p onclick=a()>', '<<sx-block type="net">', '<sx-block type="net"></sx-block>', '<sx-block type="net"><b data-sx-item onclick=a>', '<title><textarea>', '<!--', '<style></style>', '<svg><style><b></style>', '<script>a</script>', '<', '</', '<a b=', '<![CDATA[', '&#1'] as $piece) {
+        $html = str_repeat($piece, intdiv(400000, strlen($piece)));
+        memory_reset_peak_usage();
+        [$time, $memory] = [microtime(true), memory_get_usage()];
+        Executable::added('', $html);
+        Executable::added("<b>$html", "<i>$html");
+        $time = microtime(true) - $time;
+        ok($time < 1.6, sprintf('%s: %.1f с', $piece, $time));
+        ok(memory_get_peak_usage() - $memory < 60 << 20, "$piece: память ".((memory_get_peak_usage() - $memory) >> 20).' МБ');
+    }
+    ok(Executable::added('', str_repeat('<svg>', 200).'<b>x</b>') !== [], 'глубже предела');
+    ok(Executable::added('', '<p '.implode(' ', array_map(fn ($i) => "a$i", range(1, 5000))).' onclick=a()>') !== [] && Executable::added('', '<p '.implode(' ', array_map(fn ($i) => "a$i", range(1, 5000))).'>') !== [], 'атрибутов больше предела');
+});
+test('runs.big', function () {
+    // обычная большая страница: ни отказа, ни памяти на все её теги сразу
+    $html = str_repeat("<div class=\"row\"><p>Текст &amp; <a href=\"/a\">ссылка</a></p><table><tr><td>1</td></tr></table><svg viewBox=\"0 0 1 1\"><path d=\"M0\"/></svg></div>\n", 13000);
+    memory_reset_peak_usage();
+    $memory = memory_get_usage();
+    same([], Executable::added('', $html));
+    ok(memory_get_peak_usage() - $memory < 12 << 20, 'память '.((memory_get_peak_usage() - $memory) >> 20).' МБ на '.(strlen($html) >> 20).' МБ текста');
 });
 test('runs.css', function () {
     same([], Executable::added('', 'a{content:"<script>"}', 'css_code'));

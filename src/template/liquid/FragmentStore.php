@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\template\liquid;
 
+use skeeks\siteblocks\Pcre;
 use Keepsuit\Liquid\Contracts\LiquidFileSystem;
 use skeeks\siteblocks\template\FragmentSource;
 use skeeks\siteblocks\template\Limits;
@@ -25,7 +26,7 @@ final class FragmentStore implements LiquidFileSystem
         if (count($this->read) >= $this->limits->fragments) {
             throw new TemplateError('fragment.count', "Больше {$this->limits->fragments} разных фрагментов");
         }
-        $fragment = preg_match('~^[a-z0-9][a-z0-9_-]{0,63}$~', $templateName) ? $this->source->find($templateName) : null;
+        $fragment = Pcre::match('~^[a-z0-9][a-z0-9_-]{0,63}$~', $templateName) ? $this->source->find($templateName) : null;
         if ($fragment === null) {
             throw new TemplateError('fragment.unknown', 'На сайте нет фрагмента «'.mb_substr($templateName, 0, 64).'»');
         }

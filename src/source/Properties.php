@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\source;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\cms\models\StorageFile;
 use skeeks\cms\relatedProperties\PropertyType;
 use skeeks\cms\relatedProperties\userPropertyTypes\UserPropertyTypeComboText;
@@ -66,7 +67,7 @@ final class Properties
         foreach ($rows as $row) {
             $code = (string) $row['code'];
             $kind = self::kind((string) $row['property_type'], (string) $row['component']);
-            if ($kind === null || !preg_match('~^[a-zA-Z]\w*$~D', $code)) {
+            if ($kind === null || !Pcre::match('~^[a-zA-Z]\w*$~D', $code)) {
                 continue;
             }
             $target = $kind === 'content' ? self::target((string) $row['component_settings']) : null;
@@ -261,7 +262,7 @@ final class Properties
             case 'enum':
                 return $enums[(int) $value] ?? null;
             case 'point':
-                return preg_match('~^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$~D', $value, $m) ? ['lat' => (float) $m[1], 'lng' => (float) $m[2]] : null;
+                return Pcre::match('~^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$~D', $value, $m) ? ['lat' => (float) $m[1], 'lng' => (float) $m[2]] : null;
             case 'file':
                 $file = $files[(int) $value] ?? null;
                 if (!$file) {

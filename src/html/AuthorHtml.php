@@ -53,17 +53,17 @@ final class AuthorHtml
         }
 
         $parts = [];
-        $at = 0;
+        $at = $next = 0;
         foreach ($blocks as [$fallbackStart, $fallbackEnd, $end, $token]) {
-            $parts[] = self::cut($html, $at, $token['start'], $cuts);
+            $parts[] = self::cut($html, $at, $token['start'], $cuts, $next);
             $attributes = [];
             foreach ($token['attributes'] as $attribute) {
                 $attributes[$attribute['name']] ??= html_entity_decode($attribute['value'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
             }
-            $parts[] = new BlockTag($attributes, self::cut($html, $fallbackStart, $fallbackEnd, $cuts), substr($html, $token['start'], $token['end'] - $token['start']));
+            $parts[] = new BlockTag($attributes, self::cut($html, $fallbackStart, $fallbackEnd, $cuts, $next), substr($html, $token['start'], $token['end'] - $token['start']));
             $at = $end;
         }
-        $parts[] = self::cut($html, $at, strlen($html), $cuts);
+        $parts[] = self::cut($html, $at, strlen($html), $cuts, $next);
 
         return array_values(array_filter($parts, fn ($part) => $part !== ''));
     }
@@ -75,6 +75,18 @@ final class AuthorHtml
     public static function seal(string $html): string
     {
         return str_ends_with($html, '<') ? substr($html, 0, -1).'&lt;' : $html;
+    }
+
+    /** Что встаёт на место признака, чтобы соседи читались как прежде. */
+    private static function gap(string $html, int $end): string
+    {
+        // Дальше «=»: без «/» это было бы значение предыдущего атрибута, а в тексте автора — имя нового.
+        if (($html[$end + strspn($html, " \t\r\n\f", $end)] ?? '') === '=') {
+            return ' /';
+        }
+
+        // Перед «/» пробел тоже нужен: он вошёл бы в значение без кавычек.
+        return str_contains(" \t\r\n\f>", $html[$end]) ? '' : ' ';
     }
 
     /** Убирает признаки платформы, блоки не трогает. */
@@ -95,13 +107,15 @@ final class AuthorHtml
         return self::cut($html, 0, strlen($html), $cuts);
     }
 
-    private static function cut(string $html, int $from, int $to, array $cuts): string
+    /** @param int $next первый ещё не пройденный признак: куски идут по порядку, и каждый признак смотрят один раз */
+    private static function cut(string $html, int $from, int $to, array $cuts, int &$next = 0): string
     {
         $result = '';
-        foreach ($cuts as [$start, $end]) {
+        for (; isset($cuts[$next]) && $cuts[$next][0] < $to; $next++) {
+            [$start, $end] = $cuts[$next];
             if ($start >= $from && $end <= $to) {
                 // Признак убирается вместе с пробелом перед ним; class="a"data-…="b"id="c" — без пробелов соседи слиплись бы.
-                $result .= substr($html, $from, $start - $from).($end < $to && !str_contains(" \t\r\n\f/>", $html[$end]) ? ' ' : '');
+                $result .= substr($html, $from, $start - $from).($end < $to ? self::gap($html, $end) : '');
                 $from = $end;
             }
         }

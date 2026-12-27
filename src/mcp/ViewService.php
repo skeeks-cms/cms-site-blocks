@@ -1,6 +1,8 @@
 <?php
 namespace skeeks\siteblocks\mcp;
 
+use skeeks\cms\models\CmsContentElement;
+use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\BlockError;
 use skeeks\siteblocks\BlockHost;
 use skeeks\siteblocks\cache\BlockCache;
@@ -11,7 +13,9 @@ use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\js\PageScript;
 use skeeks\siteblocks\SiteBlocks;
+use skeeks\siteblocks\source\ContentRecords;
 use skeeks\siteblocks\source\CurrentPage;
+use skeeks\siteblocks\source\SectionRecords;
 use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\template\liquid\LiquidEngine;
 use skeeks\siteblocks\template\liquid\SiteExtension;
@@ -119,6 +123,8 @@ final class ViewService extends Service
         $setId = $this->number($arguments, 'change_set_id');
         $repeated = $created = false;
         $save = function () use ($store, $code, $parts, $params, $arguments, &$repeated, &$created): array {
+            // Первым действием: прочитанное до замка — снимок базы, в котором чужой новой редакции ещё нет.
+            $store->lock();
             $view = $store->find($code);
             $purpose = $this->purpose($arguments, $view);
             if (!$view) {
@@ -195,11 +201,7 @@ final class ViewService extends Service
             if (!is_array($page)) {
                 throw new UserException('page — {"object": "cms_tree", "id": 12}');
             }
-            $record = $this->record((string) ($page['object'] ?? ''), (int) ($page['id'] ?? 0));
-            if ($record->active !== 'Y') {
-                throw new UserException('Эта страница не опубликована: для предпросмотра блока нужна открытая посетителю');
-            }
-            $blocks->opened = CurrentPage::of($record);
+            $blocks->opened = CurrentPage::of($this->openPage($site, (string) ($page['object'] ?? ''), (int) ($page['id'] ?? 0)));
         }
         $data = ['state' => 'draft', 'code' => $view->code, 'version' => (int) $version->version];
         if ($view->purpose === 'fragment') {
@@ -212,6 +214,20 @@ final class ViewService extends Service
         return $data + ['status' => $result->status, 'reason' => $result->code, 'message' => $about[$result->status].($result->message === '' ? '' : '. '.$result->message),
             'issues' => self::issues($blocks->views()->check($view, $version, array_diff_key($with, ['from' => 1, 'until' => 1]))), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices), 'html' => self::slice($result->html, 0), 'css' => self::slice($blocks->takeCss(), 0),
             'js' => self::slice(PageScript::compose($blocks->views()->scripts([$view->code])), 0)];
+    }
+
+    /** Видна ли страница, решают правила источников. Есть ли закрытая, из ответа не узнать. */
+    private function openPage(\skeeks\cms\models\CmsSite $site, string $object, int $id): CmsTree|CmsContentElement
+    {
+        $context = new SourceContext($site, new BlockCache(new \yii\caching\ArrayCache, 60));
+        $query = match ($object) {
+            'cms_tree' => SectionRecords::visible($context),
+            'cms_content_element' => ContentRecords::visible(CmsContentElement::find(), $context, null),
+            default => throw new UserException('object: cms_tree, cms_content_element'),
+        };
+
+        return $query->andWhere([($object === 'cms_tree' ? CmsTree::tableName() : CmsContentElement::tableName()).'.id' => $id])->one()
+            ?? throw new UserException("$object #$id: открытой посетителю страницы с таким номером на этом сайте нет");
     }
 
     /** Фрагмент сам по себе: значения передают прямо, записи и картинки ему даёт шаблон. */

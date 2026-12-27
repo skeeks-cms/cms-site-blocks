@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\source;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\cms\models\CmsSiteAddress;
 use skeeks\cms\models\CmsSiteSocial;
 use skeeks\siteblocks\cache\DataTags;
@@ -101,7 +102,7 @@ final class ContactsSource implements SourceInterface
     /** Добавочный в ссылку не входит: телефон набрал бы его вместе с номером. */
     private static function tel(string $phone): ?string
     {
-        $number = preg_replace('~(?!^\+)\D~', '', trim(preg_split('~доб|ext|#|,~iu', $phone)[0]));
+        $number = Pcre::replace('~(?!^\+)\D~', '', trim(Pcre::split('~доб|ext|#|,~iu', $phone)[0]));
 
         return strlen($number) > 2 ? 'tel:'.$number : null;
     }

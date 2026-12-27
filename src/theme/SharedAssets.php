@@ -30,7 +30,8 @@ final class SharedAssets
         $value = $cache->get($key);
         if ($value === false) {
             $dependency = $cache->depend([DataTags::views($siteId)]);
-            $value = self::load($siteId, $drafts);
+            // С основного сервера: отставшая реплика отдала бы прежнее, а кеш держал бы его до следующей публикации.
+            $value = CmsSiteView::getDb()->useMaster(fn () => self::load($siteId, $drafts));
             $cache->set($key, $value, $dependency);
         }
 

@@ -3,6 +3,8 @@ namespace skeeks\siteblocks\security;
 
 use skeeks\siteblocks\html\AuthorHtml;
 use skeeks\siteblocks\html\HtmlLexer;
+use skeeks\siteblocks\Pcre;
+use skeeks\siteblocks\PcreError;
 
 /**
  * Что в HTML автора выполняет код: script, обработчики on…, опасные адреса, srcdoc, теги с чужим содержимым.
@@ -27,6 +29,9 @@ final class Executable
     /** Обычный тег внутри SVG и MathML выводит браузер из них: дальше тот же кусок читается по-другому. */
     private const BREAKOUT = '~^(b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|font|h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|small|span|strong|strike|sub|sup|table|tt|u|ul|var)$~';
 
+    /** Глубже в тексте автора не бывает, а в незакрытых <svg> разбор завяз бы. */
+    private const MAX_DEPTH = 100;
+
     private const DATA = ['script' => ['application/json' => 1, 'application/ld+json' => 1]];
 
     /**
@@ -41,17 +46,21 @@ final class Executable
         if ((string) $before === (string) $after) {
             return [];
         }
-        $known = array_count_values(self::find((string) $before, $field));
-        $added = [];
-        foreach (self::find((string) $after, $field) as $piece) {
-            if (($known[$piece] ?? 0) > 0) {
-                $known[$piece]--;
-            } else {
-                $added[] = ltrim(strstr($piece, "\0") ?: $piece, "\0");
+        try {
+            $known = array_count_values(self::find((string) $before, $field));
+            $added = [];
+            foreach (self::find((string) $after, $field) as $piece) {
+                if (($known[$piece] ?? 0) > 0) {
+                    $known[$piece]--;
+                } else {
+                    $added[] = ltrim(strstr($piece, "\0") ?: $piece, "\0");
+                }
             }
-        }
 
-        return $added;
+            return $added;
+        } catch (PcreError) {
+            return [(string) $after]; // проверить не удалось
+        }
     }
 
     /** @return list<string> кусок вместе с тем, внутри чего он стоит: «svg>desc», нулевой байт, сам кусок */
@@ -63,60 +72,82 @@ final class Executable
 
             return $end === false ? [] : [substr($html, $end)];
         }
+        $found = [];
+        self::scan($html, '', 0, $found);
 
-        return array_map(fn ($piece) => $piece[0]."\0".$piece[1], self::scan($html));
+        return $found;
     }
 
-    /** @return list<array{0: string, 1: string}> окружение и кусок */
-    private static function scan(string $html, string $around = '', int $depth = 0): array
+    /**
+     * Текст читается за один проход, тег за тегом: память и время не зависят от того, как он написан. Кусок «…» — всё до конца текста,
+     * и на нём проход кончается: дальше судить не о чем.
+     *
+     * @param list<string> $found
+     */
+    private static function scan(string $html, string $around, int $depth, array &$found): void
     {
         if ($depth > 5) {
-            return [[$around, $html]];
+            $found[] = "$around\0$html";
+
+            return;
         }
-        $found = [];
         $inside = [];
-        $block = null; // открытый <sx-block>: где начался запасной текст и внутри чего он стоит
         $length = strlen($html);
-        $tokens = iterator_to_array(HtmlLexer::tokens($html), false);
-        $fallback = $depth === 0 ? self::fallbacks($html, $tokens) : [];
-        foreach ($tokens as $i => $token) {
+        // Код внутри блока показан, только когда блока нет. Он принадлежит своему блоку: вынести его или сменить блок — поставить заново.
+        $fallbacks = $depth === 0 && stripos($html, '<'.AuthorHtml::TAG) !== false ? self::fallbacks($html) : [];
+        $fallback = null; // [начало, конец, метка блока, внутри чего он стоит]
+        $tokens = HtmlLexer::tokens($html);
+        $take = static function () use ($tokens): ?array {
+            $token = $tokens->valid() ? $tokens->current() : null;
+            $tokens->next();
+
+            return $token;
+        };
+        $where = static function () use (&$inside, &$fallback, $around): string {
+            return self::short(($fallback[2] ?? $around).implode('>', $inside));
+        };
+        $add = static function (string $piece, string $mark = '') use (&$found, $where) {
+            $found[] = $where()."$mark\0$piece";
+        };
+        $next = $take();
+        for ($previous = null; $token = $next; $previous = $token) {
+            $next = $take();
             $raw = substr($html, $token['start'], $token['end'] - $token['start']);
-            $where = ($fallback[$i] ?? $around).implode('>', $inside);
             if ($token['type'] === 'text') {
-                $next = $tokens[$i + 1] ?? null;
                 if ($depth === 0 && str_ends_with(rtrim($raw, '/'), '<') && (!$next || ($next['name'] ?? '') === AuthorHtml::TAG)) {
-                    $found[] = ["$where>…", substr($html, $token['start'] + strrpos($raw, '<'))]; // тег достроит то, что окажется следом
+                    $add(substr($html, $token['start'] + strrpos($raw, '<')), '>…'); // тег достроит то, что окажется следом
+                    break;
                 }
                 continue;
             }
-            $foreign = end($inside) !== '!' && array_intersect(['svg', 'math'], $inside);
+            $foreign = $inside && end($inside) !== '!' && array_intersect(['svg', 'math'], $inside);
             if ($token['type'] === 'other') {
-                $content = ($tokens[$i - 1]['type'] ?? '') === 'open' && isset(self::RAW[$tokens[$i - 1]['name']]); // уже проверено вместе со своим тегом
+                $content = ($previous['type'] ?? '') === 'open' && isset(self::RAW[$previous['name']]); // уже проверено вместе со своим тегом
                 if (str_starts_with($raw, $foreign ? '<![' : '<![CDATA[') && ($foreign || !$content)) {
                     // CDATA в SVG кончается не там, где в HTML, а незакрытый <svg> может прийти и из шаблона, раньше этого текста.
-                    $found[] = [$where.($content ? ">{$tokens[$i - 1]['name']}" : '').'>…', substr($html, $token['start'])];
+                    $add(substr($html, $token['start']), ($content ? ">{$previous['name']}" : '').'>…');
                     break;
                 }
                 // Незакрытый комментарий, объявление или тег: чем он закончится, решит текст, который стоит на странице дальше.
                 if ($token['end'] === $length && !$content && !self::closed($raw)) {
-                    $found[] = [$where, $raw];
+                    $add($raw);
                 }
                 continue;
             }
             if (!$token['complete']) {
-                $found[] = [$where, $raw];
+                $add($raw);
                 continue;
             }
             $name = $token['name'];
-            if ($name === AuthorHtml::TAG && $depth === 0) {
-                if ($token['type'] === 'close' && $block && $block[1] !== $inside) {
+            if ($fallback && $token['start'] >= $fallback[1]) {
+                if ($fallback[3] !== $inside) {
                     // Показан запасной текст или нет, решится при показе: от этого зависит, внутри чего стоит всё дальше.
-                    $found[] = [implode('>', $block[1])."|$where>…", substr($html, $block[0])];
+                    $add(substr($html, $fallback[0]), '|'.implode('>', $fallback[3]).'>…');
                     break;
                 }
-                $block = $token['type'] === 'open' && !$token['selfClosing'] ? [$token['end'], $inside] : null;
+                $fallback = null;
             }
-            if ($foreign && ($token['type'] === 'open' ? preg_match(self::BREAKOUT, $name) : in_array($name, ['p', 'br'], true))) {
+            if ($foreign && ($token['type'] === 'open' ? Pcre::match(self::BREAKOUT, $name) : in_array($name, ['p', 'br'], true))) {
                 $inside[] = '!';
             }
             if ($token['type'] === 'close') {
@@ -125,54 +156,62 @@ final class Executable
                 $at === false or array_splice($inside, $at);
                 continue;
             }
-            $content = ($tokens[$i + 1]['type'] ?? '') === 'other' && isset(self::RAW[$name]) ? substr($html, $tokens[$i + 1]['start'], $tokens[$i + 1]['end'] - $tokens[$i + 1]['start']) : '';
+            $content = ($next['type'] ?? '') === 'other' && isset(self::RAW[$name]) ? substr($html, $next['start'], $next['end'] - $next['start']) : '';
             if (isset(self::RAW[$name]) && $token['end'] + strlen($content) >= $length) {
                 // Без закрывающего тега: такой скрипт ещё не работает, а закрытый — уже да, поэтому это разные куски.
-                $found[] = ["$where>…", substr($html, $token['start'])];
-                continue;
+                $add(substr($html, $token['start']), '>…');
+                break;
             }
             if ($name === 'script') {
                 if (str_contains($content, '<!--') || ($foreign && str_contains($content, '<'))) {
                     // «<!--<script>» внутри скрипта и любой тег в скрипте SVG: где он кончится, браузер решает по своим правилам. Дальше — всё его.
-                    $found[] = ["$where>…", substr($html, $token['start'])];
+                    $add(substr($html, $token['start']), '>…');
                     break;
                 }
                 if (!isset(self::DATA['script'][self::type($token['attributes'])])) {
-                    $found[] = [$where, $raw.$content];
+                    $add($raw.$content);
                 } else {
-                    array_push($found, ...self::scan($content, "$where>script>", $depth + 1));
+                    self::scan($content, $where().'>script>', $depth + 1, $found);
                 }
             } elseif ($content !== '') {
-                array_push($found, ...self::scan($content, "$where>$name>", $depth + 1));
+                self::scan($content, $where().">$name>", $depth + 1, $found);
             }
-            if (self::runs($name === 'script' ? '' : $name, $token['attributes'])) {
-                $found[] = [$where, $raw];
+            if (isset($token['more']) || self::runs($name === 'script' ? '' : $name, $token['attributes'])) {
+                $add($raw);
             }
-            isset(self::CONTEXT[$name]) and $inside[] = $name;
+            if (isset(self::CONTEXT[$name])) {
+                $inside[] = $name;
+                if (count($inside) > self::MAX_DEPTH) {
+                    $add(substr($html, $token['start']), '>…');
+                    break;
+                }
+            }
+            if ($fallbacks && $token['start'] === $fallbacks[0][3]) {
+                $fallback = array_shift($fallbacks);
+                $fallback[3] = $inside;
+            }
         }
-
-        return $found;
     }
 
-    /**
-     * Что стоит внутри блока, то показано, только когда блока нет. Код там принадлежит своему блоку: вынести его наружу или сменить сам
-     * блок — всё равно что поставить код заново.
-     *
-     * @return array<int, string> номер куска => тег блока, для которого он запасной
-     */
-    private static function fallbacks(string $html, array $tokens): array
+    /** Внутри чего стоит кусок. Длинный путь заменяет отпечаток: он повторяется в каждом куске. */
+    private static function short(string $where): string
+    {
+        return strlen($where) > 64 ? md5($where) : $where;
+    }
+
+    /** @return list<array{0: int, 1: int, 2: string, 3: int}> запасные тексты по порядку: начало, конец, метка блока, место его тега */
+    private static function fallbacks(string $html): array
     {
         $result = [];
         $open = null;
-        foreach ($tokens as $i => $token) {
+        foreach (HtmlLexer::tokens($html) as $token) {
             if (($token['name'] ?? '') !== AuthorHtml::TAG || !$token['complete']) {
                 continue;
             }
             if ($token['type'] === 'close' && $open !== null) {
-                $start = $tokens[$open]['start'];
-                $result += array_fill_keys(range($open + 1, $i), substr($html, $start, $tokens[$open]['end'] - $start));
+                $result[] = [$open['end'], $token['start'], 'sx:'.md5(substr($html, $open['start'], $open['end'] - $open['start'])).'>', $open['start']];
             }
-            $open = $token['type'] === 'open' && !$token['selfClosing'] ? $i : null;
+            $open = $token['type'] === 'open' && !$token['selfClosing'] ? $token : null;
         }
 
         return $result;
@@ -180,7 +219,12 @@ final class Executable
 
     private static function closed(string $raw): bool
     {
-        return str_starts_with($raw, '<!--') ? (bool) preg_match('~^<!--(?:-?>|.*--!?>)\z~s', $raw) : str_ends_with($raw, '>');
+        if (!str_starts_with($raw, '<!--')) {
+            return str_ends_with($raw, '>');
+        }
+        $end = substr($raw, max(4, strlen($raw) - 4));
+
+        return $raw === '<!-->' || $raw === '<!--->' || str_ends_with($end, '-->') || $end === '--!>';
     }
 
     /** Вид скрипта, как его прочтёт браузер: действует первый атрибут. */
@@ -202,16 +246,16 @@ final class Executable
         }
         foreach ($attributes as $attribute) {
             $name = $attribute['name'];
-            // «<» или кавычка в имени — след незакрытой кавычки раньше: границы атрибутов уже не те, что видит автор.
-            if (preg_match('~^on|[<"\'\x00]~', $name) || $name === 'srcdoc' || ($tag === 'meta' && $name === 'http-equiv')) {
+            // «<» или кавычка в имени — след незакрытой кавычки раньше, «=» в начале — знак, что значение оторвано от своего имени: границы не те, что видит автор.
+            if (Pcre::match('~^on|^=|[<"\'\x00]~', $name) || $name === 'srcdoc' || ($tag === 'meta' && $name === 'http-equiv')) {
                 return true;
             }
             $value = self::address($attribute['value']);
             $script = '~(java|vb|live)script:~';
-            if (isset(self::ANIMATION[$tag]) || $tag === 'meta' ? preg_match($script, $value) || str_contains($value, 'data:') : preg_match('~^(java|vb|live)script:~', $value)) {
+            if (isset(self::ANIMATION[$tag]) || $tag === 'meta' ? Pcre::match($script, $value) || str_contains($value, 'data:') : Pcre::match('~^(java|vb|live)script:~', $value)) {
                 return true;
             }
-            if (str_starts_with($value, 'data:') && ($tag === 'iframe' || $tag === 'use' || $tag === 'a' || !preg_match('~^data:(image|font|audio|video)/~', $value))) {
+            if (str_starts_with($value, 'data:') && ($tag === 'iframe' || $tag === 'use' || $tag === 'a' || !Pcre::match('~^data:(image|font|audio|video)/~', $value))) {
                 return true;
             }
         }
@@ -222,14 +266,14 @@ final class Executable
     /** Адрес глазами браузера: сущности раскрыты, в том числе без «;», управляющие знаки, табуляция и переводы строк выброшены. */
     private static function address(string $value): string
     {
-        $value = preg_replace('~&#(x[0-9a-f]+|[0-9]+);?~i', '&#$1;', $value) ?? $value;
-        $value = preg_replace_callback('~&#(x[0-9a-f]+|[0-9]+);~i', function ($m) {
+        $value = Pcre::replace('~&#(x[0-9a-f]+|[0-9]+);?~i', '&#$1;', $value);
+        $value = Pcre::replaceCallback('~&#(x[0-9a-f]+|[0-9]+);~i', function ($m) {
             $code = stripos($m[1], 'x') === 0 ? hexdec(substr($m[1], 1)) : (float) $m[1];
 
             return $code > 0 && $code < 0x110000 && ($code < 0xD800 || $code > 0xDFFF) ? (string) mb_chr((int) $code, 'UTF-8') : "\u{FFFD}";
-        }, $value) ?? $value;
+        }, $value);
         $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
-        return strtolower(preg_replace('~[\x00-\x20]+~', '', $value) ?? $value);
+        return strtolower(Pcre::replace('~[\x00-\x20]+~', '', $value));
     }
 }

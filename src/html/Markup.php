@@ -1,6 +1,8 @@
 <?php
 namespace skeeks\siteblocks\html;
 
+use skeeks\siteblocks\Pcre;
+
 /**
  * Служебные признаки в готовом HTML блока. Один корневой тег — признак ставится на него, разметка автора не меняется.
  * Иначе вокруг ставится <span style="display:contents">: в сетке и в списке он места не занимает, а разбор HTML не ломает
@@ -48,11 +50,7 @@ final class Markup
             return substr_replace($html, $text, $roots[0], 0);
         }
         if ($roots && !array_diff_key(array_flip($names), self::NO_WRAP)) {
-            foreach (array_reverse($roots) as $place) {
-                $html = substr_replace($html, $text, $place, 0);
-            }
-
-            return $html;
+            return self::insert($html, $roots, $text);
         }
 
         return '<span'.$text.self::attributes($wrapperOnly).' style="display:contents">'.$html.'</span>';
@@ -64,7 +62,7 @@ final class Markup
         $stack = [];
         $found = [];
         $lost = false;
-        $marker = preg_match('~^<([a-z0-9-]+)~', $place, $m) ? $m[1] : '';
+        $marker = Pcre::match('~^<([a-z0-9-]+)~', $place, $m) ? $m[1] : '';
         foreach (HtmlLexer::tokens($html) as $token) {
             if ($token['type'] === 'open') {
                 if ($token['name'] === $marker) {
@@ -80,12 +78,22 @@ final class Markup
         if (!$found || $lost) {
             return null;
         }
-        krsort($found);
-        foreach ($found as $offset => $_) {
-            $html = substr_replace($html, self::attributes($attributes), $offset, 0);
+        ksort($found);
+
+        return self::insert($html, array_keys($found), self::attributes($attributes));
+    }
+
+    /** @param list<int> $places по возрастанию */
+    private static function insert(string $html, array $places, string $text): string
+    {
+        $result = '';
+        $from = 0;
+        foreach ($places as $place) {
+            $result .= substr($html, $from, $place - $from).$text;
+            $from = $place;
         }
 
-        return $html;
+        return $result.substr($html, $from);
     }
 
     private static function attributes(array $attributes): string

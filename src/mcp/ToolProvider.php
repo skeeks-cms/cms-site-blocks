@@ -80,7 +80,7 @@ final class ToolProvider implements McpToolProviderInterface
     {
         $properties += ['cms_site_id' => ['type' => 'integer', 'description' => 'Только для сверки: работает с сайтом, к которому обращён запрос.']];
 
-        return new CallbackTool(['name' => $name, 'description' => $description, 'requiredScope' => $scope, 'callback' => $callback,
+        return new CallbackTool(['name' => $name, 'description' => $description, 'requiredScope' => $scope, 'callback' => fn (array $arguments) => Service::guarded(fn () => $callback($arguments)),
             'inputSchema' => ['type' => 'object', 'properties' => $properties, 'additionalProperties' => false] + ($required ? ['required' => $required] : [])]);
     }
 }

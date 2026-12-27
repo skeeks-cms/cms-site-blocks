@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\preview;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\models\CmsSiteChangeSet;
 
 /**
@@ -27,7 +28,7 @@ final class PreviewLink
     /** Набор и момент по ссылке; null — подпись не та, срок вышел, страница или сайт другие, набор уже не готовится. */
     public static function verify(string $token, string $path, int $siteId, ?int $now = null): ?self
     {
-        if (!preg_match('~^([1-9]\d{0,9})\.([1-9]\d{9})\.(0|[1-9]\d{0,10})\.([A-Za-z0-9_-]{43})$~D', $token, $m)) {
+        if (!Pcre::match('~^([1-9]\d{0,9})\.([1-9]\d{9})\.(0|[1-9]\d{0,10})\.([A-Za-z0-9_-]{43})$~D', $token, $m)) {
             return null;
         }
         $now ??= time();

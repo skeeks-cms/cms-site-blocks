@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\source;
 
+use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\BlockError;
 
 /** Параметр блока: что в нём пишут и как это прочитать. */
@@ -47,14 +48,14 @@ final class Param
         switch ($this->kind) {
             case 'code':
             case 'section':
-                if (!preg_match('~^[\w-]+(/[\w-]+)*$~uD', $text)) {
+                if (!mb_check_encoding($text, 'UTF-8') || !Pcre::match('~^[\w-]+(/[\w-]+)*$~uD', $text)) {
                     throw new BlockError('param.value', "Параметр $name: ожидается символьный код или номер");
                 }
 
                 return $text;
 
             case 'int':
-                if (!preg_match('~^[1-9]\d{0,8}$~D', $text)) {
+                if (!Pcre::match('~^[1-9]\d{0,8}$~D', $text)) {
                     throw new BlockError('param.value', "Параметр $name: ожидается число от 1");
                 }
                 if ((int) $text > $this->max) {
@@ -64,12 +65,12 @@ final class Param
                 return (int) $text;
 
             case 'ids':
-                $current = $this->current && preg_match('~(^|,)\s*current\s*(,|$)~', $text);
-                if ($current && preg_match('~^\s*current\s*$~', $text)) {
+                $current = $this->current && Pcre::match('~(^|,)\s*current\s*(,|$)~', $text);
+                if ($current && Pcre::match('~^\s*current\s*$~', $text)) {
                     return ['current'];
                 }
-                $text = $current ? trim(preg_replace('~(^|,)\s*current\s*(?=,|$)~', '', $text), ', ') : $text;
-                if (!preg_match('~^\d{1,10}(\s*,\s*\d{1,10})*$~D', $text)) {
+                $text = $current ? trim(Pcre::replace('~(^|,)\s*current\s*(?=,|$)~', '', $text), ', ') : $text;
+                if (!Pcre::match('~^\d{1,10}(\s*,\s*\d{1,10})*$~D', $text)) {
                     throw new BlockError('param.value', "Параметр $name: номера через запятую, например 101,205");
                 }
                 $ids = array_values(array_unique(array_map('intval', explode(',', $text))));

@@ -83,7 +83,10 @@ final class SourceContext
             throw new BlockError('limit.fields', 'Слишком много текста в полях записей: выводите краткий текст или меньше элементов');
         }
 
-        return HtmlCleaner::clean($html);
+        $clean = HtmlCleaner::clean($html, $simple);
+        $simple and $this->notice('html.simple', 'Поле с HTML выведено простым текстом: теги вложены слишком глубоко или у тега слишком много атрибутов');
+
+        return $clean;
     }
 
     /** Картинка для поля вида image. Уменьшить можно только ту, что прошла здесь. */
