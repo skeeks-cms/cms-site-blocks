@@ -29,7 +29,8 @@
         "skeeks/cms-theme-unify-v2": "<2.2.2.11"
     },
     "suggest": {
-        "skeeks/cms-mcp": "Templates of blocks and change sets of a site through REST and MCP (1.0.35 and newer)."
+        "skeeks/cms-mcp": "Templates of blocks and change sets of a site through REST and MCP (1.0.35 and newer).",
+        "skeeks/cms-search": "Search by the text of pages made of sections (3.0.1.16 and newer)."
     },
     "autoload": {
         "psr-4": {

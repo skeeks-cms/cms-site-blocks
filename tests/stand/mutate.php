@@ -126,11 +126,11 @@ $mutations = [
 
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
-// php mutate.php sections — страница из секций.
+// php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => $mutation[3] === 'race' || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter(require __DIR__.'/mutations-sets.php', $isRace),
     default => $mutations,
 };
@@ -139,9 +139,9 @@ $bad = 0;
 $tmp = '/tmp/sx-stand-mutate'.($part !== '' ? "-$part" : '');
 exec('rm -rf '.$tmp);
 foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => [$file, $from, $to, $suite, $test]) {
-    // cms: и mcp: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.
+    // cms:, mcp: и search: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.
     [$package, $file] = str_contains($file, ':') ? explode(':', $file, 2) : ['', $file];
-    $code = file_get_contents($package ? dirname($root).'/'.['cms' => 'cms', 'mcp' => 'cms-mcp'][$package]."/src/$file" : "$root/src/$file");
+    $code = file_get_contents($package ? dirname($root).'/'.['cms' => 'cms', 'mcp' => 'cms-mcp', 'search' => 'cms-search'][$package]."/src/$file" : "$root/src/$file");
     $code = str_replace("\r\n", "\n", $code);
     if (substr_count($code, $from) !== 1) {
         echo "НЕТ МЕСТА  $name: в $file искомое встречается ".substr_count($code, $from)." раз\n";

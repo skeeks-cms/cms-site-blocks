@@ -17,10 +17,22 @@ final class Access
     /** Права ключа, с которым пришёл этот запрос к API. Без ключа — админка и консоль: их права проверены раньше. */
     public static function current(): self
     {
-        $mcp = \Yii::$app->has('cmsMcp') ? \Yii::$app->get('cmsMcp', false) : null;
-        $token = $mcp instanceof \skeeks\cms\mcp\McpComponent ? $mcp->getCurrentAccessToken() : null;
+        $token = self::token();
 
         return new self(fn (string $right) => !$token || $token->hasScope($right));
+    }
+
+    /** Пришёл ли запрос с ключом API. */
+    public static function hasKey(): bool
+    {
+        return self::token() !== null;
+    }
+
+    private static function token(): ?object
+    {
+        $mcp = \Yii::$app->has('cmsMcp') ? \Yii::$app->get('cmsMcp', false) : null;
+
+        return $mcp instanceof \skeeks\cms\mcp\McpComponent ? $mcp->getCurrentAccessToken() : null;
     }
 
     public function has(string $right): bool

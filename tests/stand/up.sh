@@ -13,7 +13,8 @@ export MSYS_NO_PATHCONV=1
 P="$(pwd -W 2>/dev/null || pwd)"; W="$(dirname "$P")"
 CMS="${SX_CMS:-$W/cms-site-blocks-core}"; THEME="${SX_THEME:-$W/cms-theme-unify-v2-site-blocks}"
 MCP="${SX_MCP:-$W/cms-mcp-change-sets}"
-BASE_CMS="${BASE_CMS:-6.4.9.109}"; BASE_THEME="${BASE_THEME:-2.2.2.10}"; BASE_MCP="${BASE_MCP:-1.0.34}"
+SEARCH="${SX_SEARCH:-$W/cms-search-sections}"
+BASE_CMS="${BASE_CMS:-6.4.9.109}"; BASE_THEME="${BASE_THEME:-2.2.2.10}"; BASE_MCP="${BASE_MCP:-1.0.34}"; BASE_SEARCH="${BASE_SEARCH:-3.0.1.15}"
 S="${SX_STAND:-sxblk}"; PORT="${SX_PORT:-8094}"
 SITE=skeeks-com-local-php-1; SITEDB=skeeks-com-local-db-1
 if [ "$1" = down ]; then docker rm -f $S-php $S-db 2>/dev/null; docker network rm $S-net 2>/dev/null; exit 0; fi
@@ -42,10 +43,10 @@ fi
 if ! docker inspect $S-php >/dev/null 2>&1; then
     docker run -d --name $S-php --network $S-net -p 127.0.0.1:$PORT:8094 -p 127.0.0.1:$((PORT + 1)):8095 -p 127.0.0.1:$((PORT + 2)):8096 --tmpfs /app/state:size=300m \
         -v skeeks-com-local_app-fast-data:/ro/app:ro -v skeeks-com-local_vendor-data:/ro/vendor:ro -v skeeks-com-local_shared-vendor-fast-data:/ro/shared:ro \
-        -v "$P:/wt/cms-site-blocks:ro" -v "$CMS:/wt/cms:ro" -v "$THEME:/wt/cms-theme-unify-v2:ro" -v "$MCP:/wt/cms-mcp:ro" \
+        -v "$P:/wt/cms-site-blocks:ro" -v "$CMS:/wt/cms:ro" -v "$THEME:/wt/cms-theme-unify-v2:ro" -v "$MCP:/wt/cms-mcp:ro" -v "$SEARCH:/wt/cms-search:ro" \
         -e ENV=dev -w /app skeeks-com-local-php sleep infinity >/dev/null || exit 1
 fi
-for x in "$CMS $BASE_CMS cms" "$THEME $BASE_THEME cms-theme-unify-v2" "$MCP $BASE_MCP cms-mcp"; do set -- $x
+for x in "$CMS $BASE_CMS cms" "$THEME $BASE_THEME cms-theme-unify-v2" "$MCP $BASE_MCP cms-mcp" "$SEARCH $BASE_SEARCH cms-search"; do set -- $x
     git -C "$1" archive "$2" | docker exec -i $S-php sh -c "rm -rf /base/$3; mkdir -p /base/$3; tar x -C /base/$3" || exit 1
 done
 # Composer для проверки настоящей установки: берётся из образа, сеть ему не нужна.

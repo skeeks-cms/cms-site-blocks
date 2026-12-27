@@ -65,6 +65,29 @@ function person(string $name = 'Анна'): CmsUser
 
     return $user;
 }
+/** Сотрудник, который правит разделы, но скрипты — только если дать это право. Роль у каждого процесса своя: соседние испытания снимают с неё права. */
+function editor(string $name = 'Борис', bool $script = false): CmsUser
+{
+    $auth = Yii::$app->authManager;
+    $role = 'sx-editor-'.getmypid().($script ? '-script' : '');
+    $db = Yii::$app->db;
+    foreach ([$role => 1, 'cms.admin-access' => 2, 'cms/admin-tree' => 2, 'cms/admin-tree/update' => 2, 'cmsSiteBlocks/script' => 2] as $item => $type) {
+        $db->createCommand('INSERT IGNORE INTO {{%auth_item}} (name, type, description, created_at, updated_at) VALUES (:n, :t, :n, 0, 0)', [':n' => $item, ':t' => $type])->execute();
+        $type === 2 && ($script || $item !== 'cmsSiteBlocks/script') and $db->createCommand('INSERT IGNORE INTO {{%auth_item_child}} (parent, child) VALUES (:p, :c)', [':p' => $role, ':c' => $item])->execute();
+    }
+    $user = person($name);
+    $db->createCommand()->update('{{%auth_assignment}}', ['item_name' => $role], ['cms_user_id' => $user->id])->execute();
+    enter($user);
+
+    return $user;
+}
+/** Дальше действует этот сотрудник. */
+function enter(?CmsUser $user): void
+{
+    Yii::$app->cache->flush(); // права помнит кеш
+    Yii::$app->set('authManager', Yii::$app->getComponents()['authManager']);
+    Yii::$app->user->setIdentity($user);
+}
 function theme(): CmsTheme
 {
     $db = Yii::$app->db;
