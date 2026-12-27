@@ -77,6 +77,13 @@ final class PagePreview
             session_abort();
         }
         $_COOKIE = [];
+        unset($_SERVER['HTTP_COOKIE']);
+        $request->headers->remove('Cookie');
+        // Коллекция запроса могла быть прочитана раньше: сама она уже не изменится.
+        $cookies = $request->getCookies();
+        $cookies->readOnly = false;
+        $cookies->removeAll();
+        $cookies->readOnly = true;
         $app->set('session', new MemorySession);
         if ($app->has('user')) {
             $app->user->enableSession = false;

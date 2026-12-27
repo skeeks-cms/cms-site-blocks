@@ -233,6 +233,70 @@ test('rest.isolation', function () use ($draft, $hook, $main, $db, $pages, $cont
         $hook(null);
     }
 });
+test('rest.employee', function () use ($draft, $hook, $main, $user) {
+    // ссылку открывает вошедший сотрудник, и сайт прочитал его сессию и куки ещё до предпросмотра
+    // сессия — в файлах PHP: ту, что в базе или кеше, заодно защитили бы их замены
+    $hook(<<<'PHP'
+        if (isset($_SERVER['HTTP_X_STAND_LOGIN'])) {
+            $app->user->login(skeeks\cms\models\CmsUser::findOne((int) $_SERVER['HTTP_X_STAND_LOGIN']), 3600);
+            $app->session->set('sxr-own', 'цела');
+        }
+        $app->session->get('sxr-own');
+        $app->user->identity;
+        $app->request->cookies->count;
+        $log = function () use ($app) {
+            file_put_contents('/tmp/employee.json', json_encode(['user' => $app->user->id, 'session' => $app->session->get('sxr-own'), 'kind' => get_class($app->session), 'cookies' => $app->request->cookies->count, 'raw' => count($_COOKIE), 'trace' => $app->session->get('sxr-preview'), 'header' => (string) $app->request->headers->get('Cookie').($_SERVER['HTTP_COOKIE'] ?? '')], JSON_UNESCAPED_UNICODE));
+            str_contains($_SERVER['HTTP_X_STAND_TRACE'] ?? '', '1') and $app->session->set('sxr-preview', 'след');
+        };
+        $app->view->on(yii\web\View::EVENT_END_BODY, $log);
+        PHP);
+    $jar = tempnam('/tmp', 'jar');
+    touch(ROOT_DIR.'/file-session');
+    $open = function (string $path, array $headers = []) use ($jar): array {
+        @unlink('/tmp/employee.json');
+        $answer = http($path, [CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar, CURLOPT_HTTPHEADER => ['Host: stand.test', ...$headers]]);
+
+        return [...$answer, json_decode((string) @file_get_contents('/tmp/employee.json'), true)];
+    };
+    try {
+        $open('/sxr-page', ["X-Stand-Login: {$user->id}"]);
+        $seen = $open('/sxr-page')[3];
+        same([(int) $user->id, 'цела'], [(int) $seen['user'], $seen['session']], 'сотрудник вошёл');
+        same(yii\web\Session::class, $seen['kind']);
+        ok($seen['cookies'] > 0 && $seen['raw'] > 0 && $seen['header'] !== '', 'и куки у него есть');
+        [, $url] = $draft('ГОСТЮ');
+        [$status, $html, $headers, $inside] = $open($url, ['X-Stand-Trace: 1']);
+        same([200, 'ГОСТЮ'], [$status, $main($html)]);
+        same(['user' => null, 'session' => null, 'kind' => skeeks\siteblocks\preview\MemorySession::class, 'cookies' => 0, 'raw' => 0, 'trace' => null, 'header' => ''], $inside, 'предпросмотр видит гостя');
+        ok(stripos($headers, 'set-cookie') === false, $headers);
+        $after = $open('/sxr-page')[3];
+        same([(int) $user->id, 'цела', null], [(int) $after['user'], $after['session'], $after['trace']], 'после просмотра он по-прежнему вошёл, сессия цела');
+    } finally {
+        $hook(null);
+        unlink($jar);
+        unlink(ROOT_DIR.'/file-session');
+    }
+});
+test('rest.readonly', function () use ($draft, $hook) {
+    // база не приняла «только чтение»: черновиков нет ни в каком виде
+    foreach (['молча' => <<<'PHP'
+        if (!class_exists('DeafPdo', false)) {
+            eval('class DeafPdo extends PDO { public function exec(string $sql): int|false { return str_contains($sql, "READ ONLY") ? 0 : parent::exec($sql); } }');
+        }
+        $app->db->close();
+        $app->db->pdoClass = 'DeafPdo';
+        PHP, 'открыта транзакция' => '$app->db->beginTransaction();'] as $case => $code) {
+        [, $url] = $draft('НЕ ПОКАЗАТЬ');
+        $hook("if (!str_contains(\$_SERVER['REQUEST_URI'], 'sx-preview')) { return; }\n$code");
+        try {
+            [$status, $html, $headers] = http($url);
+        } finally {
+            $hook(null);
+        }
+        same([503, false, false], [$status, str_contains($html, 'НЕ ПОКАЗАТЬ'), str_contains($html, '<main')], "$case: $html");
+        ok(stripos($headers, 'no-store') !== false, "$case: $headers");
+    }
+});
 test('rest.views', function () use ($db, $rest, $local) {
     // просмотр записи не считается просмотром
     foreach ([1, 3, 4, 6] as $kind) { // у остальных вид страницы из темы проекта, на стенде её нет

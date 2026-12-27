@@ -245,6 +245,36 @@ test('sets.prune', function () use ($blog, $revert) {
         $revisions->limit = $limit;
     }
 });
+test('sets.gone', function () use ($revert) {
+    // раздел или запись удалили: до публикации — отказ, после неё остальное возвращается с except
+    $keep = Fixture::$trees[Fixture::$site->id.'/uslugi/design']->id;
+    byHand('cms_tree', $keep, 'description_full', 'Было');
+    foreach (['cms_tree' => 'раздел', 'cms_content_element' => 'запись'] as $type => $name) {
+        $make = fn (int $i): int => $type === 'cms_tree' ? (int) Fixture::tree(Fixture::$site, Fixture::$trees[Fixture::$site->id.'/uslugi'], "gone$i", 'Удалят')->id : Fixture::element("gone$i", ['name' => 'Удалят']);
+        $delete = fn (int $id) => Yii::$app->db->createCommand()->delete("{{%$type}}", ['id' => $id])->execute();
+        $tool = $type.'_update';
+        $id = $make(1);
+        $set = newSet();
+        $item = call($tool, ['id' => $id, 'description_full' => 'Стало', 'change_set_id' => $set])['items'][0]['item'];
+        call('cms_tree_update', ['id' => $keep, 'description_full' => "Стало $name", 'change_set_id' => $set]);
+        $delete($id);
+        $before = siteState();
+        $text = denied('remove_item', fn () => publishSet($set));
+        ok(str_contains($text, "item $item") && str_contains($text, "$name «удалён» (#$id)"), $text);
+        same($before, siteState());
+        call('cms_change_set_save', ['change_set_id' => $set, 'change_set_state' => setState($set), 'remove_item' => $item]);
+        $id = $make(2);
+        $item = call($tool, ['id' => $id, 'description_full' => 'Стало', 'change_set_id' => $set])['items'][0]['item'];
+        publishSet($set);
+        $delete($id);
+        $before = siteState();
+        $text = denied('перечислите их в except', fn () => $revert($set));
+        ok(str_contains($text, "item $item") && str_contains($text, "$name «удалён» (#$id)"), $text);
+        same([$before, 'published'], [siteState(), CmsSiteChangeSet::findOne($set)->status]);
+        same(true, $revert($set, ['except' => [$item]])['changed'], 'остальное возвращается');
+        same('Было', stored('cms_tree', $keep, 'description_full'));
+    }
+});
 test('sets.overflow', function () use ($theme) {
     // шапка, подвал и CSS темы — в одном поле базы: не помещаются — отказ, а не обрезанные настройки
     $set = newSet();

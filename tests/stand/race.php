@@ -63,6 +63,27 @@ test('race.two', function () use ($go, $publish, $fill, $now) {
         same(array_fill(0, 3, ['А', 'Б'][$won[0]].$round), $now(), "круг $round: на сайте один набор целиком");
     }
 });
+test('race.sections', function () use ($go, $publish) {
+    // одни и те же разделы, добавленные в обратном порядке: публикуется ровно один набор, второй не ждёт замка по кругу
+    $ids = [];
+    for ($i = 0; $i < 14; $i++) {
+        $ids[] = (int) Fixture::tree(Fixture::$site, Fixture::$trees[Fixture::$site->id.'/uslugi'], "race$i", "Гонка $i")->id;
+    }
+    for ($round = 0; $round < 4; $round++) {
+        $sets = [];
+        foreach (['А' => $ids, 'Б' => array_reverse($ids)] as $mark => $list) {
+            $sets[] = $set = newSet($mark);
+            foreach ($list as $id) {
+                call('cms_tree_update', ['id' => $id, 'description_full' => "$mark$round", 'change_set_id' => $set]);
+            }
+        }
+        $out = $go($publish($sets[0]), $publish($sets[1]));
+        $won = array_keys($out, 'ok', true);
+        same(1, count($won), "круг $round: ".implode(' | ', $out));
+        ok(str_starts_with($out[1 - $won[0]], 'refused conflict '), "круг $round: второй дождался и увидел чужое: ".$out[1 - $won[0]]);
+        same([['А', 'Б'][$won[0]].$round], array_values(array_unique(array_map(fn ($id) => stored('cms_tree', $id, 'description_full'), $ids))));
+    }
+});
 test('race.apart', function () use ($go, $publish, $fill, $now) {
     [$a, $b] = [$fill('Врозь1', false, ['tree', 'theme']), $fill('Врозь2', false, ['element', 'view'])];
     same(['ok', 'ok'], $go($publish($a), $publish($b)));

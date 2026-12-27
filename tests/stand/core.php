@@ -40,8 +40,22 @@ test('core.set', function () use ($revisions, $blog, $theme, $stop) {
 });
 test('core.together', function () use ($revisions, $blog, $theme, $stop) {
     $tree = CmsTree::findOne($blog);
-    $seen = $revisions->together([$theme, $tree, $tree], fn (array $models) => array_keys($models));
+    $seen = $revisions->together([$tree, $theme, $tree], fn (array $models) => array_keys($models));
     same(["cms_theme:{$theme->id}", "cms_tree:$blog"], $seen, 'один порядок, без повторов');
+    // страница, показанная между записью и завершением, положила прежнее в кеш: после завершения его там нет
+    $cached = fn () => array_map(fn ($record) => Yii::$app->cache->get('page:'.$record::tableName()), [$tree, $theme]);
+    Yii::$app->db->on(yii\db\Connection::EVENT_COMMIT_TRANSACTION, $page = function () use ($tree, $theme) {
+        foreach ([$tree, $theme] as $record) {
+            Yii::$app->cache->set('page:'.$record::tableName(), 'прежнее', 600, new yii\caching\TagDependency(['tags' => [$record->getTableCacheTag()]]));
+        }
+    });
+    $during = null;
+    Yii::$app->db->on(yii\db\Connection::EVENT_COMMIT_TRANSACTION, $look = function () use (&$during, $cached) { $during = $cached(); });
+    $revisions->together([$tree, $theme], fn () => 1);
+    Yii::$app->db->off(yii\db\Connection::EVENT_COMMIT_TRANSACTION, $page);
+    Yii::$app->db->off(yii\db\Connection::EVENT_COMMIT_TRANSACTION, $look);
+    same([['прежнее', 'прежнее'], [false, false]], [$during, $cached()], 'кеш записей сброшен после завершения');
+
     $transaction = Yii::$app->db->beginTransaction();
     try {
         $revisions->together([$tree], fn () => 1);

@@ -221,6 +221,49 @@ test('api.rights', function () use ($blog, $first, $theme) {
     }
     same(true, call('cms_change_set_publish', ['change_set_id' => $set, 'revert' => true])['changed']);
 });
+test('api.names', function () use ($blog, $first, $theme) {
+    // ключ, которому предмет читать нельзя, не узнаёт о нём ни из одного отказа и ответа
+    Yii::$app->db->createCommand()->update('{{%cms_tree}}', ['name' => 'ТАЙНА'], ['id' => $blog])->execute();
+    $hidden = function (string $text): void {
+        ok(!str_contains($text, 'ТАЙНА') && !str_contains($text, 'description_full') && !preg_match('~#'.Fixture::$trees[Fixture::$site->id.'/blog']->id.'\\b~', $text) && !str_contains($text, 'Испытаний'), $text);
+    };
+    $blind = keyOf(['cms.tree.read']); // менять может, читать — нет
+    $set = newSet();
+    $state = setState($set);
+    call('cms_tree_update', ['id' => $blog, 'description_full' => 'черновик', 'change_set_id' => $set]);
+    foreach ([$blind, new TestKey(['cms.view.read', 'cms.view.write'])] as $key) {
+        $hidden(denied('изменили после того', fn () => call('cms_change_set_save', ['change_set_id' => $set, 'change_set_state' => $state, 'name' => 'x'], $key)));
+    }
+    ok(str_contains(denied('изменили после того', fn () => call('cms_change_set_save', ['change_set_id' => $set, 'change_set_state' => $state, 'name' => 'x'])), 'ТАЙНА'), 'а с правом — узнаёт');
+    try {
+        call('cms_change_set_publish', ['change_set_id' => $set, 'change_set_state' => setState($set)], new TestKey(['cms.view.read', 'cms.view.write']));
+        throw new Exception('опубликовано без права');
+    } catch (yii\web\ForbiddenHttpException $error) {
+        $hidden($error->getMessage());
+    }
+    byHand('cms_tree', $blog, 'description_full', 'чужая правка');
+    $item = CmsSiteChangeSetItem::findOne(['cms_site_change_set_id' => $set])->id;
+    $hidden(denied('не опубликован', fn () => call('cms_change_set_publish', ['change_set_id' => $set, 'change_set_state' => setState($set)], $blind)));
+    $hidden(denied('ещё раз', fn () => call('cms_change_set_save', ['change_set_id' => $set, 'change_set_state' => setState($set), 'accept' => ['item' => $item, 'published_revision' => 'x']], $blind)));
+    call('cms_change_set_save', ['change_set_id' => $set, 'change_set_state' => setState($set), 'accept' => ['item' => $item, 'published_revision' => Yii::$app->siteRevisions->state(skeeks\cms\models\CmsTree::findOne($blog))['description_full']['revision']]]);
+    publishSet($set);
+    byHand('cms_tree', $blog, 'description_full', 'ещё правка');
+    $answer = call('cms_change_set_publish', ['change_set_id' => $set, 'revert' => true], $blind);
+    same(1, count($answer['later_changes']));
+    $hidden(json_encode($answer['later_changes'], JSON_UNESCAPED_UNICODE));
+    // страница вне набора, где стоит снимаемый шаблон
+    $fresh = newSet();
+    call('cms_view_draft_save', ['code' => 'fresh', 'source' => 'content', 'parts' => ['item' => '{{ item.name }}'], 'change_set_id' => $fresh]);
+    publishSet($fresh);
+    byHand('cms_tree', $blog, 'description_full', block(news('view="fresh"')));
+    $answer = call('cms_change_set_publish', ['change_set_id' => $fresh, 'revert' => true], $blind);
+    same(1, count($answer['warnings']));
+    $hidden($answer['warnings'][0]);
+    // ошибки шаблонов — тому, кто может их читать
+    $bad = newSet();
+    call('cms_view_draft_save', ['code' => 'secret-code', 'source' => 'content', 'parts' => ['item' => '{{ item.no }}'], 'change_set_id' => $bad]);
+    ok(!str_contains(denied('Ошибки в шаблонах', fn () => call('cms_change_set_publish', ['change_set_id' => $bad, 'change_set_state' => setState($bad)], keyOf(['cms.view.read']))), 'secret-code'), 'код шаблона');
+});
 test('api.foreign', function () use ($blog) {
     $set = newSet();
     call('cms_tree_update', ['id' => $blog, 'description_full' => 'свой черновик', 'change_set_id' => $set]);

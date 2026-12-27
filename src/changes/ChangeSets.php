@@ -108,7 +108,7 @@ final class ChangeSets
             $this->assertRight($item, 'write');
             $now = $this->kind($item)->state($item);
             if ($now !== $live) {
-                throw new ChangeError('stale', $this->kind($item)->title($item).' на сайте с тех пор изменили ещё раз. Прочитайте отличия заново через cms_change_set_diff');
+                throw new ChangeError('stale', $this->label($item).' на сайте с тех пор изменили ещё раз. Прочитайте отличия заново через cms_change_set_diff');
             }
             $item->base_state = $now;
             $this->save($item);
@@ -271,10 +271,10 @@ final class ChangeSets
             $kind = $this->kind($item);
             try {
                 if (!$kind->isBase($item) && !$kind->isDraft($item)) {
-                    $result[] = ['item' => (int) $item->id, 'title' => $kind->title($item), 'author' => $kind->author($item)];
+                    $result[] = ['item' => (int) $item->id, 'title' => $this->label($item), 'author' => $this->canRead($item) ? $kind->author($item) : 'изменён на сайте'];
                 }
             } catch (ChangeError $error) {
-                $result[] = ['item' => (int) $item->id, 'title' => $kind->title($item), 'author' => $error->getMessage()];
+                $result[] = ['item' => (int) $item->id, 'title' => $this->label($item), 'author' => $this->canRead($item) ? $error->getMessage() : 'на сайте его уже нет'];
             }
         }
 
@@ -306,8 +306,12 @@ final class ChangeSets
     }
 
     /** @param list<array{code: string, issue: Issue}|string> $errors @return list<string> */
-    private static function lines(array $errors): array
+    private function lines(array $errors): array
     {
+        if (!$this->access->has('cms.view.read')) {
+            return ['ошибок: '.count($errors).', прочитать их можно с правом cms.view.read'];
+        }
+
         return array_map(fn ($error) => is_string($error) ? $error : "«{$error['code']}» — {$error['issue']}", $errors);
     }
 
@@ -356,7 +360,8 @@ final class ChangeSets
             throw new ChangeError('empty', "В наборе «{$set->name}» ничего нет");
         }
         $this->assertRights($set->items, 'write');
-        $set = $this->together($set, $state, function (CmsSiteChangeSet $set) {
+        $this->assertAlive($set->items, 'Набор не опубликован. Уберите их из набора: cms_change_set_save с remove_item');
+        $set = $this->together($set, $set->items, $state, function (CmsSiteChangeSet $set) {
             $this->open($set);
             $this->assertRights($set->items, 'write');
             if ($conflicts = $this->conflicts($set)) {
@@ -364,7 +369,7 @@ final class ChangeSets
                     array_map(fn ($conflict) => "{$conflict['title']}: {$conflict['author']}", $conflicts));
             }
             if ($errors = $this->viewErrors($this->drafts($set))) {
-                throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним. Ошибки в шаблонах", self::lines($errors));
+                throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним. Ошибки в шаблонах", $this->lines($errors));
             }
             foreach ($this->ordered($set->items) as $item) {
                 $this->kind($item)->publish($item);
@@ -399,19 +404,22 @@ final class ChangeSets
         }
         $this->assertRights($set->items, 'write');
         $answer = null;
-        $set = $this->together($set, null, function (CmsSiteChangeSet $set) use ($except, $state, $confirm, &$answer) {
+        $returning = fn (CmsSiteChangeSet $set) => array_values(array_filter($set->items, fn ($item) => !in_array((int) $item->id, $except, true)));
+        // Удалённое вернуть нельзя, но и остальному набору оно не мешает: его называют в except.
+        $this->assertAlive($returning($set), 'Ничего не возвращено. Чтобы вернуть остальное, перечислите их в except');
+        $set = $this->together($set, $returning($set), null, function (CmsSiteChangeSet $set) use ($except, $returning, $state, $confirm, &$answer) {
             if ($set->status !== CmsSiteChangeSet::PUBLISHED) {
                 throw new ChangeError('stale', "Набор «{$set->name}» за это время уже вернули");
             }
             $this->assertRights($set->items, 'write');
-            $items = array_values(array_filter($set->items, fn ($item) => !in_array((int) $item->id, $except, true)));
+            $items = $returning($set);
             $later = $states = $drafts = [];
             foreach ($items as $item) {
                 $kind = $this->kind($item);
                 $states[] = [(int) $item->id, $kind->state($item)];
                 if (!$kind->isReturned($item)) {
                     $changes = $kind->later($item);
-                    $changes and $later[] = ['item' => (int) $item->id, 'title' => $kind->title($item), 'changes' => $changes];
+                    $changes and $later[] = ['item' => (int) $item->id, 'title' => $this->label($item), 'changes' => $this->canRead($item) ? $changes : ['изменён после публикации']];
                     $item->kind === 'view' and $drafts[(int) $item->object_id] = (int) $item->before_id;
                 }
             }
@@ -425,7 +433,7 @@ final class ChangeSets
                 throw new ChangeError('stale', 'Сайт с тех пор изменился ещё раз. Ничего не возвращено: повторите без confirm и посмотрите список заново');
             }
             if ($errors = $this->viewErrors($drafts)) {
-                throw new ChangeError('invalid', "Набор «{$set->name}» не возвращён, сайт остался прежним. С прежними редакциями сломались бы шаблоны", self::lines($errors));
+                throw new ChangeError('invalid', "Набор «{$set->name}» не возвращён, сайт остался прежним. С прежними редакциями сломались бы шаблоны", $this->lines($errors));
             }
             foreach ($this->ordered($items) as $item) {
                 if (!$this->kind($item)->isReturned($item)) {
@@ -459,7 +467,7 @@ final class ChangeSets
         foreach ($gone ? CmsSiteView::find()->andWhere(['id' => $gone, 'purpose' => 'card'])->all() : [] as $view) {
             foreach ((new Usage($this->blocks, $this->siteId))->texts([$view]) as $place) {
                 $inside = array_filter($items, fn ($item) => $item->kind === 'text' && [$item->object_type, (int) $item->object_id, $item->field] === [$place['object'], $place['id'], $place['field']]);
-                $inside or $result[] = "шаблон «{$view->code}» снимется с сайта, а он стоит вне набора: {$place['title']}, {$place['field']}";
+                $inside or $result[] = "шаблон «{$view->code}» снимется с сайта, а он стоит вне набора: ".($this->access->has(TextKind::rightOf($place['object'], 'read')) ? "{$place['title']}, {$place['field']}" : 'на странице, читать которую у вас нет права');
             }
         }
 
@@ -469,12 +477,13 @@ final class ChangeSets
     /**
      * Общая транзакция: замки всех текстов, строка набора, строки шаблонов — и только потом чтение.
      *
+     * @param CmsSiteChangeSetItem[] $items предметы, которые меняются: только их замки и берутся
      * @param callable(CmsSiteChangeSet): mixed $change false — ничего не изменено
      */
-    private function together(CmsSiteChangeSet $set, ?int $state, callable $change): CmsSiteChangeSet
+    private function together(CmsSiteChangeSet $set, array $items, ?int $state, callable $change): CmsSiteChangeSet
     {
         $records = [];
-        foreach ($set->items as $item) {
+        foreach ($items as $item) {
             array_push($records, ...$this->kind($item)->records($item));
         }
         $seen = (int) $set->draft_state;
@@ -548,7 +557,7 @@ final class ChangeSets
     {
         $last = CmsSiteChangeSetItem::find()->andWhere(['cms_site_change_set_id' => $set->id])->orderBy(['updated_at' => SORT_DESC, 'id' => SORT_DESC])->limit(1)->one();
 
-        return new ChangeError('stale', "Набор «{$set->name}» изменили после того, как вы его прочитали".($last ? ': '.$this->kind($last)->title($last).($last->client !== '' ? ", {$last->client}" : '') : '')
+        return new ChangeError('stale', "Набор «{$set->name}» изменили после того, как вы его прочитали".($last ? ': '.$this->label($last).($last->client !== '' && $this->canRead($last) ? ", {$last->client}" : '') : '')
             .". Ничего не изменено. Прочитайте его через cms_change_set_diff, сейчас состояние {$set->draft_state}");
     }
 
@@ -583,7 +592,32 @@ final class ChangeSets
 
     public function assertRight(CmsSiteChangeSetItem $item, string $action): void
     {
-        $this->access->assert($this->kind($item)->right($item, $action), "в наборе есть {$item->object_type} #{$item->object_id}");
+        $this->access->assert($this->kind($item)->right($item, $action), "оно нужно предмету набора #{$item->id}");
+    }
+
+    /** Название предмета тому, кто вправе его читать; остальным — только его номер в наборе. */
+    private function label(CmsSiteChangeSetItem $item): string
+    {
+        return $this->canRead($item) ? $this->kind($item)->title($item) : "предмет #{$item->id} (чтобы его назвать, нужно право ".$this->kind($item)->right($item, 'read').')';
+    }
+
+    /** @param CmsSiteChangeSetItem[] $items */
+    private function assertAlive(array $items, string $advice): void
+    {
+        $gone = [];
+        foreach ($items as $item) {
+            try {
+                $this->kind($item)->state($item);
+            } catch (ChangeError $error) {
+                if ($error->reason !== 'gone') {
+                    throw $error;
+                }
+                $gone[] = "item {$item->id}: ".$this->label($item);
+            }
+        }
+        if ($gone) {
+            throw new ChangeError('gone', "Этого на сайте уже нет. $advice", $gone);
+        }
     }
 
     public function canRead(CmsSiteChangeSetItem $item): bool
