@@ -6,7 +6,7 @@ use skeeks\siteblocks\template\RenderHost;
 use skeeks\siteblocks\template\TemplateError;
 
 /**
- * Показ шаблона страницы. На месте готовой части в выводе движка стоит метка со случайным числом запроса: сама часть подставляется потом, и её HTML
+ * Показ шаблона страницы, шапки или подвала. На месте готовой части в выводе движка стоит метка со случайным числом запроса: сама часть подставляется потом, и её HTML
  * шаблон ни прочитать, ни изменить не может.
  */
 final class PageHost implements RenderHost
@@ -39,7 +39,7 @@ final class PageHost implements RenderHost
     public function split(string $html): array
     {
         $pieces = [];
-        foreach ($this->parts ? Pcre::split("~<sx-{$this->mark}-part-([a-z]+)></sx-{$this->mark}-part-\\1>~", $html, -1, PREG_SPLIT_DELIM_CAPTURE) : [$html] as $i => $piece) {
+        foreach ($this->parts ? Pcre::split("~<sx-{$this->mark}-part-([a-z-]+)></sx-{$this->mark}-part-\\1>~", $html, -1, PREG_SPLIT_DELIM_CAPTURE) : [$html] as $i => $piece) {
             $pieces[] = $i % 2 ? new PagePart($piece, $this->parts[$piece]) : $piece;
         }
 

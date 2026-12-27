@@ -11,10 +11,10 @@
 cd "$(dirname "$0")/../.." || exit 1
 export MSYS_NO_PATHCONV=1
 P="$(pwd -W 2>/dev/null || pwd)"; W="$(dirname "$P")"
-CMS="${SX_CMS:-$W/cms-record-pages}"; THEME="${SX_THEME:-$W/cms-theme-unify-v2-site-blocks}"
+CMS="${SX_CMS:-$W/cms-site-header}"; THEME="${SX_THEME:-$W/cms-theme-unify-v2-site-header}"
 MCP="${SX_MCP:-$W/cms-mcp-sections}"
 SEARCH="${SX_SEARCH:-$W/cms-search-sections}"
-BASE_CMS="${BASE_CMS:-6.4.9.110}"; BASE_THEME="${BASE_THEME:-2.2.2.11}"; BASE_MCP="${BASE_MCP:-1.0.35}"; BASE_SEARCH="${BASE_SEARCH:-3.0.1.16}"
+BASE_CMS="${BASE_CMS:-6.4.9.111}"; BASE_THEME="${BASE_THEME:-2.2.2.11}"; BASE_MCP="${BASE_MCP:-1.0.35}"; BASE_SEARCH="${BASE_SEARCH:-3.0.1.16}"
 S="${SX_STAND:-sxblk}"; PORT="${SX_PORT:-8094}"
 # Откуда данные: локальный стенд или своя копия его базы (SX_SITEDB), если он остановлен.
 SITEDB="${SX_SITEDB:-skeeks-com-local-db-1}"

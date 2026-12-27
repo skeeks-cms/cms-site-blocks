@@ -3,7 +3,7 @@
 use skeeks\siteblocks\html\SectionHtml;
 use skeeks\siteblocks\page\{ClosedText, PageHost, PagePart};
 use skeeks\siteblocks\template\{ArrayFragments, Budget, CheckResult, Limits, RenderResult, Template, Type};
-use skeeks\siteblocks\template\liquid\element\PartTag;
+use skeeks\siteblocks\template\liquid\element\{AreaPartTag, PartTag};
 use skeeks\siteblocks\template\liquid\LiquidEngine;
 
 function pageEngine(array $fragments = [], bool $collect = false): LiquidEngine
@@ -126,5 +126,73 @@ test('text.closed', function () {
         '<div><style>a{}</style>x', '<div><noscript>x</noscript>', '<p><template><b>x</b></template>', '<div><iframe></iframe>', '<div class="x" style="behavior:url(x)">', '<div><textarea>x</textarea>', '<div><video src="x"><object data="y"></object>', '<div', '<p title="x>y',
         str_repeat('<div>', 300).'x', '<b '.implode(' ', array_map(fn ($i) => "a$i", range(1, 600))).'>x', str_repeat('<p>x', 300000)] as $source) {
         same(null, ClosedText::of($source), 'потеря не замечена: '.substr($source, 0, 80).' → '.substr((string) ClosedText::of($source), 0, 80));
+    }
+});
+
+// ---------- шапка и подвал ----------
+function areaEngine(array $fragments = [], bool $collect = false): LiquidEngine
+{
+    return new LiquidEngine(new ArrayFragments(...$fragments), new Limits, [AreaPartTag::class], $collect);
+}
+function areaRefused(string $code, string $source, array $fragments = []): void
+{
+    $issues = areaEngine($fragments, true)->check(template($source))->issues;
+    ok(in_array($code, array_map(fn ($issue) => $issue->code, $issues), true), "проверка пропустила $code: $source — ".implode('; ', $issues));
+    same($code, areaEngine($fragments)->render(template($source), ['item' => item(), 'items' => [item(), item()]], new PageHost(new TestHost, 'abc'))->error?->code, "показ $source");
+}
+test('area.part.list', function () {
+    $source = '<header>{% part "search", class: "s s--top", label: "Поиск: «товары»" %}{% part "login" %}{% part "mobile-menu", root: "uslugi/uborka-1", label: "Меню" %}</header>';
+    $host = new PageHost(new TestHost, 'abc');
+    $result = areaEngine()->render(template($source), ['item' => item()], $host);
+    ok($result->ok(), (string) $result->error);
+    same([['search', ['class' => 's s--top', 'label' => 'Поиск: «товары»']], ['login', []], ['mobile-menu', ['root' => 'uslugi/uborka-1', 'label' => 'Меню']]],
+        array_values(array_map(fn ($piece) => [$piece->name, $piece->args], array_filter($host->split($result->html), fn ($piece) => $piece instanceof PagePart))));
+    $check = areaEngine([], true)->check(template($source));
+    same([[], ['search', 'login', 'mobile-menu'], [['root' => 'uslugi/uborka-1', 'label' => 'Меню']]], [$check->issues, $check->parts, $check->partArgs['mobile-menu']]);
+    foreach (['text', 'breadcrumbs', 'schema', 'cart', 'favorites', 'compare', 'Search', 'mobile_menu'] as $name) {
+        areaRefused('part.unknown', "{% part \"$name\" %}");
+    }
+    foreach (['cart' => 'вместе с шаблонами магазина', 'breadcrumbs' => 'только в шаблоне страницы записи', 'net' => 'есть: search, login, mobile-menu'] as $name => $says) {
+        $message = (string) areaEngine([], true)->check(template("{% part \"$name\" %}"))->issues[0];
+        ok(str_contains($message, $says), $message);
+    }
+    foreach (['search', 'login', 'mobile-menu'] as $name) {
+        pageRefused('part.unknown', "{% part \"$name\" %}");
+        refused('tag.forbidden', "{% part \"$name\" %}");
+    }
+});
+test('area.part.args', function () {
+    foreach (['"<b>x</b>"', '"a>b"', '""', '"  "', 'item.name', '5', '"'.str_repeat('я', 61).'"', "\"раз\nдва\"", "\"\u{85}\""] as $label) {
+        areaRefused('part.argument', "{% part \"login\", label: $label %}");
+    }
+    foreach (['"current"', '"../x"', '"a//b"', '"/a"', '"a b"', '"a/"', "\"a'\"", 'item.name', '"'.str_repeat('a', 256).'"'] as $root) {
+        areaRefused('part.argument', "{% part \"mobile-menu\", root: $root %}");
+    }
+    areaRefused('part.argument', '{% part "search", root: "uslugi" %}');
+    areaRefused('part.argument', '{% part "login", class: \'a" onclick=\' %}');
+    areaRefused('part.argument', '{% part "login", label: "a", label: "b" %}');
+    foreach (['"'.str_repeat('я', 60).'"', '"Rock &amp; \'n\' roll"', '"[sx]w=form[/sx]"'] as $label) {
+        same([], areaEngine([], true)->check(template("{% part \"login\", label: $label %}"))->issues, $label);
+    }
+    foreach (['"услуги"', '"uslugi/seo-2.0"', '"15"'] as $root) {
+        same([], areaEngine([], true)->check(template("{% part \"mobile-menu\", root: $root %}"))->issues, $root);
+    }
+});
+test('area.part.place', function () {
+    areaRefused('html.place', '<a title="{% part "search" %}">x</a>');
+    areaRefused('html.place', '<div {% part "login" %}>x</div>');
+    areaRefused('part.twice', '{% part "login" %}<hr>{% part "login" %}');
+    areaRefused('part.twice', '{% for i in items %}{% part "search" %}{% endfor %}');
+    areaRefused('part.place', '{% render "f" %}', [new Template('f', '<b>{% part "login" %}</b>', [])]);
+    same([], areaEngine([], true)->check(template('{% if item.sale %}{% part "login" %}{% else %}<b>x</b>{% part "login" %}{% endif %}'))->issues, 'в разных ветвях');
+});
+test('area.samples', function () {
+    $error = fn (string $source) => (new SectionHtml(areaEngine([], true)->check(template($source))->samples[0]))->error[0] ?? null;
+    foreach (['<header>{% part "search" %}{% part "login" %}{% part "mobile-menu" %}</header>', '<ul><li>{% part "login" %}</li></ul>'] as $good) {
+        same(null, $error($good), $good);
+    }
+    // Что встанет на место части, известно заранее: форма в форме и ссылка в ссылке видны до публикации.
+    foreach (['<form>{% part "search" %}</form>', '<a href="/">{% part "login" %}</a>', '<header>{% part "search" %}'] as $bad) {
+        ok($error($bad) !== null, $bad);
     }
 });

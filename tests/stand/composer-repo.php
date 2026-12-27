@@ -3,7 +3,7 @@
 // Второй параметр — «old»: ядро прежнего выпуска, на которое пакет встать не должен.
 [, $root] = $argv;
 $old = ($argv[2] ?? '') === 'old';
-define('OWN', ['skeeks/cms' => $old ? ['/base/cms', '6.4.9.110'] : ['/wt/cms', '6.4.9.111'], 'skeeks/cms-mcp' => ['/wt/cms-mcp', '1.0.35'], 'skeeks/cms-theme-unify-v2' => ['/wt/cms-theme-unify-v2', '2.2.2.11']]);
+define('OWN', ['skeeks/cms' => $old ? ['/base/cms', '6.4.9.111'] : ['/wt/cms', '6.4.9.112'], 'skeeks/cms-mcp' => ['/wt/cms-mcp', '1.0.35'], 'skeeks/cms-theme-unify-v2' => ['/wt/cms-theme-unify-v2', '2.2.2.12']]);
 $installed = json_decode(file_get_contents('/ro/vendor/composer/installed.json'), true)['packages'];
 $packages = [];
 foreach ($installed as $package) {
@@ -55,7 +55,7 @@ $site['repositories'] = [
 foreach ($site['require'] as $name => $constraint) {
     $site['require'][$name] = str_starts_with($name, 'skeeks/') ? '*@dev' : $constraint;
 }
-$site['require'] = ['skeeks/cms-site-blocks' => '^1.0', 'skeeks/cms' => $old ? '*' : '^6.4.9.111', 'skeeks/cms-theme-unify-v2' => '^2.2.2.11'] + $site['require'];
+$site['require'] = ['skeeks/cms-site-blocks' => '^1.0', 'skeeks/cms' => $old ? '*' : '^6.4.9.112', 'skeeks/cms-theme-unify-v2' => '^2.2.2.12'] + $site['require'];
 unset($site['scripts'], $site['require-dev'], $site['config']['platform']);
 file_put_contents("$root/composer.json", json_encode($site, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 echo 'пакетов в хранилище: '.count($packages)."\n";

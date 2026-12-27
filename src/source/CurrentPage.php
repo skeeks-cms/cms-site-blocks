@@ -36,6 +36,12 @@ final class CurrentPage
         return new self($kind, $section, $element);
     }
 
+    /** Страница, у которой нет ни раздела, ни записи: ошибка 404. */
+    public static function none(): self
+    {
+        return new self('other', null, null);
+    }
+
     /** Страница, которую называет предпросмотр блока. */
     public static function of(CmsTree|CmsContentElement $record): self
     {

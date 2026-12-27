@@ -22,6 +22,8 @@ use skeeks\siteblocks\js\PageScript;
 use skeeks\siteblocks\js\RegisterFile;
 use skeeks\siteblocks\js\ScriptOutput;
 use skeeks\siteblocks\models\CmsSiteSectionVersion;
+use skeeks\siteblocks\page\AreaAdvice;
+use skeeks\siteblocks\page\AreaPart;
 use skeeks\siteblocks\page\ClosedText;
 use skeeks\siteblocks\page\PageHost;
 use skeeks\siteblocks\page\PagePart;
@@ -39,8 +41,10 @@ use skeeks\siteblocks\source\Param;
 use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\source\SourceInterface;
 use skeeks\siteblocks\template\Budget;
+use skeeks\siteblocks\template\CheckResult;
 use skeeks\siteblocks\template\Issue;
 use skeeks\siteblocks\template\Limits;
+use skeeks\siteblocks\template\liquid\element\AreaPartTag;
 use skeeks\siteblocks\template\liquid\element\PartTag;
 use skeeks\siteblocks\template\liquid\HtmlSamples;
 use skeeks\siteblocks\template\liquid\LiquidEngine;
@@ -79,6 +83,11 @@ class SiteBlocks extends Component
     public $limits = [];
     /** @var Limits|array общий расход страницы */
     public $pageLimits = ['steps' => 200000, 'outputBytes' => 4194304, 'seconds' => 3.0];
+
+    /** @var Limits|array расход шапки и отдельно подвала, вместе с их блоками: длинная страница не должна оставить сайт без шапки */
+    public $areaLimits = ['steps' => 100000, 'outputBytes' => 1048576, 'seconds' => 1.5];
+    /** Блоков в шапке и отдельно в подвале. */
+    public int $maxAreaBlocks = 20;
 
     private const MIN_ITEMS = 'min-items';
     private const OWN_FAQ = 'siteBlocks.ownFaq';
@@ -141,9 +150,17 @@ class SiteBlocks extends Component
     private ?TemplateEngine $engine = null;
     /** Движок страниц записей: в нём есть готовые части, а предел один — всей страницы. */
     private ?TemplateEngine $pageEngine = null;
-    /** Своя страница записи ещё собирается: ей может не хватить чего-то в самом конце, и тогда стилей и скриптов от неё не остаётся. */
+    /** Движок шапки и подвала: у них свои готовые части и свои пределы. */
+    private ?TemplateEngine $areaEngine = null;
+    /** Своя страница записи, шапка или подвал ещё собираются: им может не хватить чего-то в самом конце, и тогда стилей и скриптов от них не остаётся. */
     private bool $isAssembling = false;
     private ?BlockResult $recordPage = null;
+    /** @var array<string, BlockResult> чем кончился показ шапки и подвала этой страницы */
+    private array $areas = [];
+    /** @var array<string, array<string, array|null>> разделы страницы => шаблоны её шапки и подвала: места читаются одним запросом */
+    private array $areaViews = [];
+    /** Сколько блоков можно там, где сейчас идёт показ; null — обычная страница. */
+    private ?int $blockLimit = null;
     /** @var array<string, SourceInterface> */
     private array $created = [];
     /** @var array<int, ViewStore> */
@@ -156,6 +173,7 @@ class SiteBlocks extends Component
         parent::init();
         $this->limits = is_array($this->limits) ? new Limits(...$this->limits) : $this->limits;
         $this->pageLimits = is_array($this->pageLimits) ? new Limits(...$this->pageLimits) : $this->pageLimits;
+        $this->areaLimits = is_array($this->areaLimits) ? new Limits(...$this->areaLimits) : $this->areaLimits;
         $this->mark = bin2hex(random_bytes(12));
         $this->reset();
     }
@@ -475,6 +493,202 @@ class SiteBlocks extends Component
         return [$html, $error];
     }
 
+    /** Шаблоны шапки и подвала включены на всех сайтах, кроме быстрых: там это отдельное решение, как и свои страницы. */
+    public static function areAreasEnabled(): bool
+    {
+        return (bool) (\Yii::$app->params['siteBlocks']['areas'] ?? !defined('QUICK_SITE'));
+    }
+
+    /** Точка ядра Skeeks::$siteAreas: своя шапка (header) или подвал (footer), null — та, что выводит тема. */
+    public static function siteArea(string $area): ?string
+    {
+        $site = \Yii::$app->skeeks->site;
+        if (!$site || !self::areAreasEnabled()) {
+            return null;
+        }
+        // Точку спрашивают на каждой странице. Сайту без своей шапки это не стоит ни запроса, ни компонента.
+        $blocks = \Yii::$app->has('siteBlocks', true) ? \Yii::$app->get('siteBlocks') : null;
+
+        return $blocks?->placeDrafts || PlaceStore::hasAreas((int) $site->id, \Yii::$app->cache) ? \Yii::$app->get('siteBlocks')->area($area) : null;
+    }
+
+    /**
+     * HTML своей шапки или своего подвала; null — места нет или показать не вышло, и нужна шапка темы. Второй раз на той же странице — тот же ответ,
+     * без нового расхода.
+     */
+    public function area(string $area): ?string
+    {
+        // Ошибка могла случиться уже после шапки: у страницы ошибки раздела нет, и шапка у неё может быть другой.
+        $key = $area.(self::isErrorPage() ? ' error' : '');
+        $result = $this->areas[$key] ??= $this->showArea($area);
+
+        return $result->status === 'ok' ? $result->html : null;
+    }
+
+    /** Чем кончился показ шапки или подвала на этой странице: ok, none (места нет) или error; null — её не спрашивали: у сайта нет ни одного такого места. */
+    public function areaResult(string $area): ?BlockResult
+    {
+        return $this->areas[$area.(self::isErrorPage() ? ' error' : '')] ?? null;
+    }
+
+    public function hasArea(): bool
+    {
+        return (bool) array_filter($this->areas, fn (BlockResult $result) => $result->status === 'ok');
+    }
+
+    private static function isErrorPage(): bool
+    {
+        return \Yii::$app->has('errorHandler') && \Yii::$app->errorHandler->exception !== null;
+    }
+
+    private function showArea(string $area): BlockResult
+    {
+        $view = $before = null;
+        $page = [$this->page, $this->pageLinks, $this->count, $this->blockLimit, $this->opened, $this->isAssembling];
+        try {
+            $site = \Yii::$app->skeeks->site;
+            // Без раздела — поиск, вход, кабинет, ошибка 404: у них место всего сайта. У записи раздел её собственный, основной.
+            $opened = $this->opened ?? (self::isErrorPage() ? CurrentPage::none() : CurrentPage::detect((int) $site->id));
+            $tree = $opened->element ? $opened->element->cmsTree : $opened->section;
+            $above = $tree && (int) $tree->cms_site_id === (int) $site->id ? PlaceStore::above($tree) : [];
+            $view = ($this->areaViews[implode('/', $above)] ??= $this->views($site)->places()->areasFor($above))[$area];
+            if (!$view) {
+                return new BlockResult('', 'none');
+            }
+            $before = $this->remembered();
+            $this->opened = $opened;
+            $this->isAssembling = true;
+            $this->page = new Budget($this->areaLimits);
+            $this->pageLinks = new LinkLimits($this->maxLinksInField, $this->maxLinks);
+            $this->count = 0;
+            $this->blockLimit = $this->maxAreaBlocks;
+            $result = $this->buildArea($area, $view, $opened, $site);
+        } catch (\Throwable $error) {
+            $before === null or $this->restore($before);
+            $code = $error instanceof BlockError || $error instanceof TemplateError ? $error->issueCode : 'internal';
+            $result = new BlockResult('', 'error', $code, $code === 'internal' ? get_class($error).': '.$error->getMessage().' '.basename($error->getFile()).':'.$error->getLine() : $error->getMessage());
+            $this->logArea($area, $view, $code, "[$code] {$result->message}. Показано то, что выводит тема");
+        } finally {
+            [$this->page, $this->pageLinks, $this->count, $this->blockLimit, $this->opened, $this->isAssembling] = $page;
+        }
+        $result->status === 'ok' and $this->attach();
+
+        return $result;
+    }
+
+    private function buildArea(string $area, array $view, CurrentPage $page, CmsSite $site): BlockResult
+    {
+        if (!$view['active'] || !$view['version']) {
+            throw new BlockError($view['active'] ? 'view.draft' : 'view.off', "Шаблон «{$view['code']}» ".($view['active'] ? 'не опубликован' : 'выключен').', а место за ним осталось');
+        }
+        $views = $this->views($site);
+        $cache = new BlockCache($this->cache(), $this->cacheDuration);
+        $parts = $this->text($view, $site);
+        $blocks = TemplateBlocks::extract($parts['item'], $this->mark);
+        $views->preload(array_map(fn (BlockTag $tag) => $tag->attributes['view'] ?? '', $blocks->blocks));
+        // Ошибка помнится минуту и только для этой страницы: данные одной страницы не должны менять шапку остальным.
+        $errorKey = ['area-error', $area, (int) $site->id, $view['version'], $views->fragments(), $page->key()];
+        if (($error = $cache->get($errorKey)) !== false) {
+            throw new BlockError(...$error);
+        }
+        try {
+            $facts = $this->areaFacts($view, $parts, $blocks->source, $site, $cache);
+            $context = new SourceContext($site, $cache, $facts['uses'], $page, $this->pageLinks);
+            $variables = $this->variables($facts, $page, $context);
+            if ($facts['logo']) {
+                $variables['site']['logo'] = $context->image($site->image, (string) $site->name);
+            }
+            $host = new PageHost(new BlockHost($context), $this->mark);
+            $result = $this->areaEngine($site, $parts)->render(self::areaTemplate($view['code'], $blocks->source), $variables, $host, $this->page);
+            if ($result->error) {
+                throw self::error($result->error);
+            }
+            $own = AuthorHtml::withoutReserved($result->html);
+            self::noticeFaq($own);
+            $this->addFiles($views, ...$this->files($view, $parts, $result->fragments, $site));
+            $html = $this->assembleArea($area, $view, $host, $blocks->split($own), $context, $cache);
+        } catch (TemplateError|BlockError $error) {
+            $cache->set($errorKey, [$error->issueCode, $error->getMessage()], $cache->depend([DataTags::schema(), DataTags::site(), $site->getCacheTag()]), null, $this->errorDuration);
+            throw $error;
+        }
+        $notices = [...$facts['notices'], ...array_map(fn (Issue $issue) => [$issue->code, (string) $issue], $result->notices), ...$context->notices];
+        foreach ($notices as [$code, $message]) {
+            $this->logArea($area, $view, $code, "[$code] $message", false);
+        }
+
+        return new BlockResult($html, 'ok', '', '', $notices);
+    }
+
+    /**
+     * Шапка из кусков шаблона, блоков и готовых частей. Незаконченная сломала бы всю страницу, поэтому проверяется целиком; не сошлось — вместо
+     * блоков запасной текст, не помогло — шапка темы.
+     *
+     * @param list<string|BlockTag> $template
+     */
+    private function assembleArea(string $area, array $view, PageHost $host, array $template, SourceContext $context, BlockCache $cache): string
+    {
+        $pieces = $spare = [];
+        foreach ($template as $piece) {
+            if ($piece instanceof BlockTag) {
+                $spare[count($pieces)] = $piece->fallback;
+                $result = $this->render($piece);
+                // Шапка без меню хуже шапки темы: предел у них свой, и упёрлась в него сама шапка.
+                if ($result->status === 'error' && str_starts_with($result->code, 'limit.')) {
+                    throw new BlockError($result->code, "Блок {$piece->source}: {$result->message}");
+                }
+                $pieces[] = $result->html;
+                continue;
+            }
+            foreach ($host->split($piece) as $inner) {
+                if ($inner instanceof PagePart) {
+                    $inner = (new AreaPart($inner->name, $inner->args, $context, $cache, self::address()))->html();
+                    $this->page->bytes(strlen($inner));
+                }
+                $pieces[] = $inner;
+            }
+        }
+        [$html, $problem] = $this->closed($pieces);
+        if ($problem && $spare) {
+            $first = $problem;
+            [$html, $problem] = $this->closed(array_replace($pieces, $spare));
+            $problem or $this->logArea($area, $view, 'page.block', "[page.block] Блок не закрыл свои теги ({$first[1]}). Вместо блоков показан запасной текст");
+        }
+        if ($problem) {
+            throw new BlockError('page.html', "HTML не закончен: {$problem[1]}");
+        }
+        if (SectionHtml::isBlank($html)) {
+            throw new BlockError('page.blank', 'Шаблон ничего не вывел');
+        }
+
+        return $html;
+    }
+
+    private function areaFacts(array $view, array $parts, string $source, CmsSite $site, BlockCache $cache): array
+    {
+        return $cache->remember(['area-facts', (int) $site->id, $view['version'], array_column($this->views($site)->fragments(), 'version')], [DataTags::schema()], function () use ($view, $parts, $source, $site) {
+            $check = $this->areaEngine($site, $parts)->check(self::areaTemplate($view['code'], $source));
+            if (!$check->parsed) {
+                throw self::error($check->issues[0]);
+            }
+
+            return self::named($check->uses) + ['notices' => array_map(fn (Issue $issue) => [$issue->code, (string) $issue], $check->issues)];
+        });
+    }
+
+    /** Одна причина — не чаще раза в 10 минут: шапка стоит на каждой странице. */
+    private function logArea(string $area, ?array $view, string $code, string $message, bool $isError = true): void
+    {
+        try {
+            $site = (int) (\Yii::$app->skeeks->site->id ?? 0);
+            if (!$this->isolated && \Yii::$app->cache->add([self::class, 'area-log', $site, $area, $view['version'] ?? 0, $code], 1, 600)) {
+                $text = "$message. ".($area === 'header' ? 'Шапка' : 'Подвал').', шаблон «'.($view['code'] ?? '')."», сайт $site, страница ".(\Yii::$app->request instanceof \yii\web\Request ? '/'.\Yii::$app->request->pathInfo : 'консоль');
+                $isError ? \Yii::error($text, self::LOG) : \Yii::warning($text, self::LOG);
+            }
+        } catch (\Throwable) {
+            // Журнал не должен ронять страницу.
+        }
+    }
+
     /** Что нужно шаблону страницы: как у блока, но поля — одного вида содержимого. */
     private function pageFacts(array $view, array $parts, string $source, int $contentId, CmsSite $site, BlockCache $cache, CurrentPage $page): array
     {
@@ -537,7 +751,7 @@ class SiteBlocks extends Component
         $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl, $this->isolated || $this->drafts);
         $this->script = new PageScript;
         $this->count = 0;
-        $this->results = $this->questions = $this->texts = [];
+        $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = [];
     }
 
     /** Доверенный HTML с выполненными блоками. Без блоков — тот же текст, байт в байт. */
@@ -660,8 +874,8 @@ class SiteBlocks extends Component
     public function render(BlockTag $tag, int $depth = 1): BlockResult
     {
         try {
-            if (++$this->count > $this->maxBlocks) {
-                throw new BlockError('limit.blocks', "На странице больше {$this->maxBlocks} блоков");
+            if (++$this->count > ($this->blockLimit ?? $this->maxBlocks)) {
+                throw new BlockError('limit.blocks', $this->blockLimit === null ? "На странице больше {$this->maxBlocks} блоков" : "В шапке или подвале больше {$this->blockLimit} блоков");
             }
             if ($depth > $this->maxDepth) {
                 throw new BlockError('limit.nesting', "Блоки вложены глубже {$this->maxDepth}");
@@ -1024,15 +1238,72 @@ class SiteBlocks extends Component
      */
     public function checkPage(array $parts, array $contentIds = [null], array $drafts = []): array
     {
+        return $this->checkWhole($parts, fn (string $source) => $this->pageChecks($parts, $source, $contentIds, $drafts), $contentIds ?: [null]);
+    }
+
+    /**
+     * Проверка шаблона шапки (header) или подвала (footer): законченный HTML сам по себе, готовые части, разделы меню.
+     *
+     * @param array<string, array{text: string, params: array<string, string>}> $drafts
+     * @return list<Issue>
+     */
+    public function checkArea(string $area, array $parts, array $drafts = []): array
+    {
+        $issues = [];
+        $all = $this->checkWhole($parts, function (string $source) use ($parts, $drafts, &$issues) {
+            $check = $this->areaCheck($parts, $source, $drafts);
+            foreach ($check->partArgs as $name => $places) {
+                foreach ($places as $args) {
+                    $problem = AreaPart::problem($name, $args, (int) \Yii::$app->skeeks->site->id);
+                    $problem === null or $issues[] = new Issue('part.argument', "Часть «{$name}», параметр «root»: $problem", 'item');
+                }
+            }
+
+            return [$check];
+        });
+        $count = count($this->templateTags(['item' => (string) ($parts['item'] ?? '')]));
+        if ($count > $this->maxAreaBlocks) {
+            $issues[] = new Issue('limit.blocks', "Блоков $count, а в шапке и в подвале можно не больше {$this->maxAreaBlocks}", 'item');
+        }
+
+        return [...$all, ...$issues];
+    }
+
+    /** Один движок на проверку, советы и состав: черновик не должен запомниться как опубликованный. */
+    private function areaCheck(array $parts, string $source, array $drafts = []): CheckResult
+    {
+        return $this->checkEngine($parts, $drafts, AreaPartTag::class)->check(self::areaTemplate('', $source));
+    }
+
+    /**
+     * Что стоит поправить в шаблоне шапки или подвала, хотя работать он будет и так.
+     *
+     * @return list<Issue>
+     */
+    public function areaAdvice(string $area, array $parts): array
+    {
+        try {
+            $blocks = TemplateBlocks::extract((string) ($parts['item'] ?? ''), $this->mark);
+            $check = $this->areaCheck($parts, $blocks->source);
+        } catch (TemplateError|BlockError) {
+            return []; // об ошибке скажет проверка
+        }
+
+        return $check->parsed ? (new AreaAdvice($area, $check, $blocks->blocks, $this->views(), \Yii::$app->skeeks->site))->issues() : [];
+    }
+
+    /** @param callable(string): list<CheckResult> $checks получает текст, в котором вместо блоков стоят метки @param list<int|null> $contentIds @return list<Issue> */
+    private function checkWhole(array $parts, callable $checks, array $contentIds = []): array
+    {
         $issues = $this->checkFiles($parts);
         $text = (string) ($parts['item'] ?? '');
         if (trim($text) === '') {
-            return [...$issues, new Issue('view.item', 'Шаблон страницы пустой', 'item')];
+            return [...$issues, new Issue('view.item', 'Шаблон пустой', 'item')];
         }
         try {
             $blocks = TemplateBlocks::extract($text, $this->mark);
             $broken = false;
-            foreach ($this->pageChecks($parts, $blocks->source, $contentIds, $drafts) as $check) {
+            foreach ($checks($blocks->source) as $check) {
                 array_push($issues, ...$check->issues);
                 $broken = $broken || !$check->parsed || array_filter($check->issues, fn (Issue $issue) => str_starts_with($issue->code, 'html.'));
                 foreach ($broken ? [] : $check->samples as $sample) {
@@ -1043,7 +1314,7 @@ class SiteBlocks extends Component
                 }
             }
             foreach ($blocks->blocks as $tag) {
-                $error = $this->checkTag($tag, $contentIds ?: [null]);
+                $error = $this->checkTag($tag, $contentIds);
                 $error and $issues[] = new Issue($error[0], $error[1].': '.mb_substr($tag->source, 0, 120), 'item', self::lineOf($text, $tag->source));
             }
         } catch (TemplateError|BlockError $error) {
@@ -1057,10 +1328,10 @@ class SiteBlocks extends Component
         return array_values($unique);
     }
 
-    /** @return list<\skeeks\siteblocks\template\CheckResult> по одному на вид содержимого */
+    /** @return list<CheckResult> по одному на вид содержимого */
     private function pageChecks(array $parts, string $source, array $contentIds, array $drafts = []): array
     {
-        $engine = $this->checkEngine($parts, $drafts, true);
+        $engine = $this->checkEngine($parts, $drafts, PartTag::class);
 
         return array_map(fn ($contentId) => $engine->check($this->pageTemplate('', $source, $contentId, $this->plainContext())), $contentIds ?: [null]);
     }
@@ -1206,14 +1477,15 @@ class SiteBlocks extends Component
     /**
      * Фрагменты, до которых доходит шаблон: по разобранному тексту, а не по его записи — движок понимает и render"код" без пробела.
      *
-     * @param string|null $sourceCode null — это сам фрагмент или, с $page, страница записи
+     * @param string|null $sourceCode null — это не карточка: что именно, говорит $purpose
      * @return list<string>
      */
-    public function fragmentsOf(?string $sourceCode, array $parts, array $params = [], bool $page = false): array
+    public function fragmentsOf(?string $sourceCode, array $parts, array $params = [], string $purpose = 'card'): array
     {
-        if ($page) {
+        if ($purpose === 'page' || isset(PlaceStore::AREAS[$purpose])) {
             try {
-                $check = $this->pageChecks($parts, TemplateBlocks::extract((string) ($parts['item'] ?? ''), $this->mark)->source, [null])[0];
+                $source = TemplateBlocks::extract((string) ($parts['item'] ?? ''), $this->mark)->source;
+                $check = $purpose === 'page' ? $this->pageChecks($parts, $source, [null])[0] : $this->areaCheck($parts, $source);
                 if ($check->parsed) {
                     return $check->fragments;
                 }
@@ -1255,13 +1527,17 @@ class SiteBlocks extends Component
         return $issues;
     }
 
-    /** Отдельный движок: проверка черновика не должна запомнить его как опубликованный фрагмент. */
-    private function checkEngine(array $parts, array $drafts, bool $page = false): TemplateEngine
+    /**
+     * Отдельный движок: проверка черновика не должна запомнить его как опубликованный фрагмент.
+     *
+     * @param class-string<PartTag>|null $partTag какие готовые части есть: у страницы записи свои, у шапки и подвала свои, у карточки никаких
+     */
+    private function checkEngine(array $parts, array $drafts, ?string $partTag = null): TemplateEngine
     {
         $fragments = new SiteFragments($this, $this->views()->fragments(), $this->plainContext(), $drafts);
         $fragments->preload($parts['item'] ?? '', $parts['wrapper'] ?? '', $parts['empty'] ?? '');
 
-        return new LiquidEngine($fragments, $page ? $this->wholePage() : $this->limits, $page ? [PartTag::class] : [], collect: true);
+        return new LiquidEngine($fragments, $partTag === null ? $this->limits : $this->whole($partTag === PartTag::class ? $this->pageLimits : $this->areaLimits), $partTag === null ? [] : [$partTag], collect: true);
     }
 
     private function plainContext(): SourceContext
@@ -1272,7 +1548,7 @@ class SiteBlocks extends Component
     /** Новая редакция опубликована: разобранное до неё больше не годится. */
     public function forgetTemplates(): void
     {
-        $this->engine = $this->pageEngine = $this->fragments = null;
+        $this->engine = $this->pageEngine = $this->areaEngine = $this->fragments = null;
     }
 
     /** Описание источника: параметры и поля с подписями. */
@@ -1366,7 +1642,7 @@ class SiteBlocks extends Component
             $this->engineSite = (int) $site->id;
             $this->fragments = new SiteFragments($this, $this->views($site)->fragments(), $this->plainContext());
             $this->engine = new LiquidEngine($this->fragments, $this->limits);
-            $this->pageEngine = null;
+            $this->pageEngine = $this->areaEngine = null;
         }
         $this->fragments->preload($parts['item'], $parts['wrapper'], $parts['empty']);
 
@@ -1378,13 +1654,26 @@ class SiteBlocks extends Component
     {
         $this->engine($site, $parts);
 
-        return $this->pageEngine ??= new LiquidEngine($this->fragments, $this->wholePage(), [PartTag::class]);
+        return $this->pageEngine ??= new LiquidEngine($this->fragments, $this->whole($this->pageLimits), [PartTag::class]);
     }
 
-    /** Шаблон страницы на странице один, поэтому предел у него — предел всей страницы, а не блока. */
-    private function wholePage(): Limits
+    private function areaEngine(CmsSite $site, array $parts): TemplateEngine
     {
-        return new Limits(...['steps' => $this->pageLimits->steps, 'outputBytes' => $this->pageLimits->outputBytes, 'seconds' => $this->pageLimits->seconds] + get_object_vars($this->limits));
+        $this->engine($site, $parts);
+
+        return $this->areaEngine ??= new LiquidEngine($this->fragments, $this->whole($this->areaLimits), [AreaPartTag::class]);
+    }
+
+    /** Шаблон страницы на странице один, поэтому предел у него — предел всей страницы, а не блока. То же с шапкой и подвалом. */
+    private function whole(Limits $limits): Limits
+    {
+        return new Limits(...['steps' => $limits->steps, 'outputBytes' => $limits->outputBytes, 'seconds' => $limits->seconds] + get_object_vars($this->limits));
+    }
+
+    /** Данные шапки и подвала: только site, page и section. */
+    private static function areaTemplate(string $code, string $source): Template
+    {
+        return new Template(ltrim("$code/item", '/'), $source, self::common());
     }
 
     /** Данные шаблона страницы: запись вида $contentId (null — любого), те же поля, что у блока content, и её вопросы. */

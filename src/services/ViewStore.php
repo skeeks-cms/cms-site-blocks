@@ -55,16 +55,20 @@ final class ViewStore
         return CmsSiteView::find()->andWhere(['cms_site_id' => $this->siteId])->orderBy(['code' => SORT_ASC])->all();
     }
 
-    /** @param string $source у фрагмента пусто: данные ему передаёт шаблон */
+    /** @param string $source у фрагмента пусто: данные ему передаёт шаблон; у шапки и подвала — тоже: у них только site, page и section */
     public function create(string $code, string $name, string $source, string $purpose = 'card'): CmsSiteView
     {
         if (($purpose === 'shared') !== in_array($code, SharedAssets::CODES, true)) {
             throw new BlockError('view.code', 'Коды '.implode(' и ', SharedAssets::CODES).' заняты общими CSS и JS сайта');
         }
-        if (!in_array($purpose, ['fragment', 'shared'], true)) {
+        $area = PlaceStore::AREAS[$purpose] ?? null;
+        if ($area === null && !in_array($purpose, ['fragment', 'shared'], true)) {
             $this->blocks->source($source);
         } elseif ($source !== '') {
-            throw new BlockError('view.source', 'У фрагмента нет источника данных');
+            throw new BlockError('view.source', $area === null ? 'У фрагмента нет источника данных' : "У шаблона «{$area}» нет источника данных: меню и контакты ставятся блоками");
+        }
+        if ($area !== null) {
+            SiteBlocks::areAreasEnabled() || throw new BlockError('areas_off', 'Шаблоны шапки и подвала на этом сайте не включены. Ничего не изменено');
         }
         if ($purpose === 'page') {
             SiteBlocks::arePagesEnabled() || throw new BlockError('pages_off', 'Свои страницы записей на этом сайте не включены. Ничего не изменено');
@@ -149,6 +153,9 @@ final class ViewStore
         if ($view->purpose === 'page' && array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null])) {
             throw new BlockError('view.part', 'У страницы записи один текст — item, обёртки и пустого списка нет');
         }
+        if (isset(PlaceStore::AREAS[$view->purpose]) && array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null])) {
+            throw new BlockError('view.part', 'У шапки и подвала один текст — item, обёртки и пустого списка нет');
+        }
         $fragment = $view->purpose === 'fragment';
         if ($fragment ? array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null]) : $params) {
             throw new BlockError('view.part', $fragment ? 'У фрагмента один текст — item, обёртки и пустого списка нет' : 'Параметры бывают только у фрагмента');
@@ -215,12 +222,15 @@ final class ViewStore
 
             return $this->blocks->checkPage($version->parts(), $contents ?: [null]);
         }
+        if (isset(PlaceStore::AREAS[$view->purpose])) {
+            return $this->blocks->checkArea($view->purpose, $version->parts());
+        }
 
         return $this->blocks->checkParts($view->source, $version->parts(), $params);
     }
 
     /**
-     * Советы к шаблону страницы: публикации они не мешают.
+     * Советы к шаблону страницы, шапки или подвала: публикации они не мешают.
      *
      * @return list<\skeeks\siteblocks\template\Issue>
      */
@@ -228,7 +238,11 @@ final class ViewStore
     {
         $this->own($view, $version);
 
-        return $view->purpose === 'page' ? $this->blocks->pageAdvice($version->parts()) : [];
+        return match (true) {
+            $view->purpose === 'page' => $this->blocks->pageAdvice($version->parts()),
+            isset(PlaceStore::AREAS[$view->purpose]) => $this->blocks->areaAdvice($view->purpose, $version->parts()),
+            default => [],
+        };
     }
 
     /**
@@ -391,6 +405,28 @@ final class ViewStore
         return $this->places()->pageFor($contentId, $treeIds);
     }
 
+    /** Шаблон шапки или подвала: всему сайту или разделу вместе с подразделами. См. PlaceStore. */
+    public function setAreaPlace(CmsSiteView $view, string|int|null $section = null): CmsSiteViewPlace
+    {
+        $this->own($view);
+        $key = $this->places()->areaKey($view->purpose, $section);
+        $this->places()->set($key, $view);
+
+        return $this->places()->find($key);
+    }
+
+    /** Выключенного места будто нет: действует место раздела выше, затем всего сайта, затем настройка темы. */
+    public function offAreaPlace(string $area, string|int|null $section = null): bool
+    {
+        return $this->places()->set($this->places()->areaKey($area, $section), null);
+    }
+
+    /** @return list<string> почему назначенный шаблон может не подействовать */
+    public function areaWarnings(string $area): array
+    {
+        return $this->places()->areaWarnings($area);
+    }
+
     /** Код шаблона для блока без view. @param list<array{0: string, 1: int}> $scopes от узкого к общему */
     public function placed(string $source, array $scopes): ?string
     {
@@ -517,7 +553,7 @@ final class ViewStore
     /** @return list<string> */
     private function fragmentsOf(CmsSiteView $view, CmsSiteViewVersion $version): array
     {
-        return $this->blocks->fragmentsOf($view->purpose === 'card' ? $view->source : null, $version->parts(), $version->fragmentParams(), $view->purpose === 'page');
+        return $this->blocks->fragmentsOf($view->purpose === 'card' ? $view->source : null, $version->parts(), $version->fragmentParams(), $view->purpose);
     }
 
     /**

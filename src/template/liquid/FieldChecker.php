@@ -36,6 +36,8 @@ final class FieldChecker
     private array $fragmentUses = [];
     /** @var array<string, true> готовые части страницы */
     private array $parts = [];
+    /** @var array<string, list<array<string, string>>> часть => её параметры в каждом месте, где она стоит */
+    private array $partArgs = [];
     /** @var array<string, true> поля, выведенные через raw */
     private array $raw = [];
     private string $code = '';
@@ -54,7 +56,7 @@ final class FieldChecker
         $uses = array_keys($this->uses);
         sort($uses);
 
-        return new CheckResult(array_values($this->issues), $uses, array_map('strval', array_keys($this->fragmentUses)), parts: array_keys($this->parts), raw: array_keys($this->raw));
+        return new CheckResult(array_values($this->issues), $uses, array_map('strval', array_keys($this->fragmentUses)), parts: array_keys($this->parts), raw: array_keys($this->raw), partArgs: $this->partArgs);
     }
 
     private function template(Template $template, ParsedTemplate $parsed): void
@@ -145,6 +147,7 @@ final class FieldChecker
 
             case $node instanceof PartTag:
                 $this->parts[$node->part] = true;
+                $this->partArgs[$node->part][] = $node->args;
 
                 return $env;
 

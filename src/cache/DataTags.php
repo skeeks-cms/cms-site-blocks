@@ -30,7 +30,7 @@ final class DataTags
     public static function tree(int $siteId): string { return self::PREFIX."tree:$siteId"; }
     public static function contacts(int $siteId): string { return self::PREFIX."contacts:$siteId"; }
     public static function site(): string { return self::PREFIX.'site'; }
-    /** Шаблоны сайта: по ней общие CSS и JS узнают о публикации. */
+    /** Шаблоны и места сайта: по ней общие CSS и JS узнают о публикации, а точка шапки — о назначенном месте. */
     public static function views(int $siteId): string { return self::PREFIX."views:$siteId"; }
     /** Виды содержимого, поля и списки значений. */
     public static function schema(): string { return self::PREFIX.'schema'; }
@@ -155,6 +155,7 @@ final class DataTags
                 return $site ? [self::contacts((int) $site)] : [];
 
             case 'cms_site_view':
+            case 'cms_site_view_place':
                 return [self::views((int) $record->cms_site_id)];
             case 'cms_site':
                 return [self::site(), self::contacts((int) $record->id)];

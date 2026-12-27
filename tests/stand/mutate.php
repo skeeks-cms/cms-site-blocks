@@ -25,7 +25,7 @@ $mutations = [
     'поля записи без чистки' => [$S.'SourceContext.php', '$clean = HtmlCleaner::clean($html, $simple);', '[$clean, $simple] = [$html, false];', 'attack', 'attack.html-field'],
     'простой текст поля молча' => [$S.'SourceContext.php', "\$simple and \$this->notice(", "false and \$this->notice(", 'edges', 'edges.hostile'],
     'общие стили с реплики' => ['theme/SharedAssets.php', "CmsSiteView::getDb()->useMaster(fn () => self::load(\$siteId, \$drafts))", "self::load(\$siteId, \$drafts)", 'edges', 'edges.replica'],
-    'предел блоков' => ['SiteBlocks.php', '++$this->count > $this->maxBlocks', 'false', 'show', 'limit.blocks'],
+    'предел блоков' => ['SiteBlocks.php', '++$this->count > ($this->blockLimit ?? $this->maxBlocks)', 'false', 'show', 'limit.blocks'],
     'предел вложенности' => ['SiteBlocks.php', '$depth > $this->maxDepth', '$depth > 5', 'show', 'nested'],
     'расход страницы' => ['SiteBlocks.php', 'new Budget($this->limits, $this->page)', 'new Budget($this->limits)', 'show', 'limit.page'],
     'расход из кеша' => ['SiteBlocks.php', "\$this->page->bytes(array_sum(", 'abs(array_sum(', 'show', 'limit.page'],
@@ -126,11 +126,11 @@ $mutations = [
 
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
-// php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
+// php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => $mutation[3] === 'race' || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter(require __DIR__.'/mutations-sets.php', $isRace),
     default => $mutations,
 };

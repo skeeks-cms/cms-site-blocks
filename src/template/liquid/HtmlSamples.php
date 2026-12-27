@@ -70,7 +70,7 @@ final class HtmlSamples
                 return ['x', false];
 
             case $node instanceof PartTag:
-                return [self::PLACE, false];
+                return [$node->sample(), false];
 
             case $node instanceof Tags\IfTag: // и unless
             case $node instanceof Tags\CaseTag:

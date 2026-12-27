@@ -24,10 +24,11 @@ final class PageEnd
     private static function finish(Application $app, View $view): void
     {
         try {
-            if ($app->request->isAjax || !$app->skeeks->site || (class_exists(BackendComponent::class) && BackendComponent::getCurrent())) {
+            $blocks = $app->has('siteBlocks', true) ? $app->get('siteBlocks') : null;
+            // Кабинет посетителя показывает шапку сайта: если она своя, ей нужны и общие стили. Админка её не выводит.
+            if ($app->request->isAjax || !$app->skeeks->site || (class_exists(BackendComponent::class) && BackendComponent::getCurrent() && !$blocks?->hasArea())) {
                 return;
             }
-            $blocks = $app->has('siteBlocks', true) ? $app->get('siteBlocks') : null;
             $shared = $blocks ? $blocks->shared() : SharedAssets::of((int) $app->skeeks->site->id, $app->cache);
             // Страница уже собрана и лежит в буфере макета.
             $html = (string) ob_get_contents();

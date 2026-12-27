@@ -4,21 +4,26 @@ namespace skeeks\siteblocks\services;
 use skeeks\cms\controllers\ContentElementController;
 use skeeks\cms\models\CmsContent;
 use skeeks\cms\models\CmsSite;
+use skeeks\cms\models\CmsTheme;
 use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\BlockError;
 use skeeks\siteblocks\cache\BlockCache;
+use skeeks\siteblocks\cache\DataTags;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewPlace;
 use skeeks\siteblocks\models\CmsSiteViewPlaceVersion;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
+use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\SiteBlocks;
 use skeeks\siteblocks\source\ContentTypes;
 use skeeks\siteblocks\source\Sections;
 use skeeks\siteblocks\source\SourceContext;
+use yii\base\Theme;
+use yii\caching\CacheInterface;
 use yii\db\Query;
 
 /**
- * Места одного сайта: какой шаблон выводит страницы записей и блоки без view. Что действует, стоит в самой строке места, а история — рядом:
+ * Места одного сайта: какой шаблон выводит страницы записей, шапку, подвал и блоки без view. Что действует, стоит в самой строке места, а история — рядом:
  * публикация и возврат двигают указатель на запись истории. Место, которое готовит набор, выключено и ни на что не показывает.
  *
  * Прав служба не проверяет: их спрашивает тот, кто вызывает, а о скриптах — $guard под теми же замками, что и сама правка.
@@ -30,6 +35,8 @@ final class PlaceStore
     /** Дальше — номер вида содержимого, поэтому место у вида на сайте одно, а условие остаётся разделу. */
     private const PAGE = 'page.content.';
     private const BLOCK = 'block.';
+    /** Шапка и подвал: место называется так же, как назначение шаблона, условие — раздел вместе с подразделами. */
+    public const AREAS = ['header' => 'шапка', 'footer' => 'подвал'];
 
     /** Программа, которая меняет места: пишется в историю. */
     public string $client = '';
@@ -66,7 +73,22 @@ final class PlaceStore
         return ['place' => self::BLOCK.$source, 'scope_type' => $type, 'scope_id' => $id];
     }
 
-    /** Вид содержимого у места страниц; null — это место блоков. */
+    /** Место шапки или подвала: всего сайта или раздела с подразделами. */
+    public function areaKey(string $area, string|int|null $section = null): array
+    {
+        isset(self::AREAS[$area]) || throw new BlockError('place.area', 'Такого места нет, есть: '.implode(', ', array_keys(self::AREAS)));
+        $treeId = $section === null ? 0 : (int) Sections::find((string) $section, $this->siteId)->id;
+
+        return ['place' => $area, 'scope_type' => $treeId ? 'tree' : '', 'scope_id' => $treeId];
+    }
+
+    /** header или footer; null — это другое место. */
+    public static function areaOf(array|CmsSiteViewPlace $key): ?string
+    {
+        return isset(self::AREAS[$key['place']]) ? $key['place'] : null;
+    }
+
+    /** Вид содержимого у места страниц; null — это другое место. */
     public static function contentOf(array|CmsSiteViewPlace $key): ?int
     {
         return str_starts_with($key['place'], self::PAGE) ? (int) substr($key['place'], strlen(self::PAGE)) : null;
@@ -82,7 +104,8 @@ final class PlaceStore
     {
         $content = self::contentOf($key);
         $name = fn (?\yii\db\ActiveRecord $record, int $id) => $record ? "«{$record->name}»" : "#$id (удалён)";
-        $title = $content === null ? 'блоки «'.self::sourceOf($key).'» без view' : 'страницы записей '.$name(CmsContent::findOne($content), $content);
+        $area = self::areaOf($key);
+        $title = $area !== null ? self::AREAS[$area].($key['scope_type'] === '' ? ' всего сайта' : '') : ($content === null ? 'блоки «'.self::sourceOf($key).'» без view' : 'страницы записей '.$name(CmsContent::findOne($content), $content));
 
         return $title.match ($key['scope_type']) {
             'tree' => ', раздел '.$name(CmsTree::findOne((int) $key['scope_id']), (int) $key['scope_id']),
@@ -238,6 +261,9 @@ final class PlaceStore
             $view->purpose === 'page' || throw new BlockError('view.purpose', "Шаблон «{$view->code}» — не страница записи");
             $type = CmsContent::findOne($content) ?? throw new BlockError('content.unknown', "Вида содержимого #$content уже нет");
             $type->base_role !== CmsContent::ROLE_PRODUCTS || throw new BlockError('place.products', "«{$type->name}» — товары: своя страница товара шаблоном пока не задаётся");
+        } elseif (($area = self::areaOf($key)) !== null) {
+            SiteBlocks::areAreasEnabled() || throw new BlockError('areas_off', 'Шаблоны шапки и подвала на этом сайте не включены. Ничего не изменено');
+            $view->purpose === $area || throw new BlockError('view.purpose', "Шаблон «{$view->code}» — не ".self::AREAS[$area]);
         } elseif ($view->source !== $source || $view->purpose !== 'card') {
             throw new BlockError('view.source', "Шаблон «{$view->code}» сделан для источника {$view->source} ({$view->purpose}), а место — для блоков $source");
         }
@@ -319,6 +345,47 @@ final class PlaceStore
     }
 
     /**
+     * Есть ли у сайта хоть одно действующее место шапки или подвала. Помнит кеш, сбрасывает любая правка места; срок — запас для правок мимо кеша
+     * сайта, например из консоли.
+     */
+    public static function hasAreas(int $siteId, CacheInterface $store): bool
+    {
+        $cache = new BlockCache($store, 600);
+        $key = ['has-areas', $siteId];
+        $value = $cache->get($key);
+        if ($value === false) {
+            $dependency = $cache->depend([DataTags::views($siteId)]);
+            try {
+                // С основного сервера, как общие CSS и JS: отставшая реплика отдала бы прежнее, а кеш держал бы его.
+                $value = CmsSiteView::getDb()->useMaster(fn ($db) => (new Query)->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $siteId, 'place' => array_keys(self::AREAS), 'is_active' => 1])->exists($db)) ? 'yes' : 'no';
+            } catch (\yii\db\Exception) {
+                return false; // код обновили раньше, чем применили миграцию
+            }
+            $cache->set($key, $value, $dependency);
+        }
+
+        return $value === 'yes';
+    }
+
+    /**
+     * Шаблоны шапки и подвала страницы: у каждого своё место ближайшего вверх раздела, затем место всего сайта. Место решает раньше состояния
+     * шаблона, как и у страниц записей. Запрос один на оба.
+     *
+     * @param list<int> $treeIds раздел страницы и все над ним, ближайший первым; пусто — у страницы раздела нет
+     * @return array<string, array{id: int, code: string, source: string, purpose: string, version: int, active: bool}|null>
+     */
+    public function areasFor(array $treeIds): array
+    {
+        $rows = $this->rows(['and', ['p.place' => array_keys(self::AREAS)], ['or', ['p.scope_type' => '', 'p.scope_id' => 0], ['p.scope_type' => 'tree', 'p.scope_id' => $treeIds]]]);
+        $result = [];
+        foreach (self::AREAS as $area => $name) {
+            $result[$area] = self::nearest(array_filter($rows, fn ($row) => $row['place'] === $area), $treeIds, $area);
+        }
+
+        return $result;
+    }
+
+    /**
      * То же для многих разделов подряд: места читаются один раз.
      *
      * @return \Closure(list<int>): ?array
@@ -330,13 +397,13 @@ final class PlaceStore
         return fn (array $treeIds) => self::nearest($rows, $treeIds);
     }
 
-    private static function nearest(array $rows, array $treeIds): ?array
+    private static function nearest(array $rows, array $treeIds, string $purpose = 'page'): ?array
     {
         $order = array_flip($treeIds);
         $best = null;
         foreach ($rows as $row) {
             $rank = $row['scope_type'] === 'tree' ? $order[$row['scope_id']] ?? null : ($row['scope_type'] === '' ? PHP_INT_MAX : null);
-            if ($row['view']['purpose'] === 'page' && $rank !== null && ($best === null || $rank < $best[0])) {
+            if ($row['view']['purpose'] === $purpose && $rank !== null && ($best === null || $rank < $best[0])) {
                 $best = [$rank, $row['view']];
             }
         }
@@ -390,8 +457,10 @@ final class PlaceStore
         $result = [];
         foreach ([...(new Query)->select(['place', 'scope_type', 'scope_id'])->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $this->siteId])->all(CmsSiteView::getDb()), ...$also] as $key) {
             $content = self::contentOf($key);
-            if ($content !== null) {
-                $view = $this->pageFor($content, $key['scope_type'] === 'tree' ? self::above(CmsTree::findOne((int) $key['scope_id'])) : []);
+            $area = self::areaOf($key);
+            if ($content !== null || $area !== null) {
+                $above = $key['scope_type'] === 'tree' ? self::above(CmsTree::findOne((int) $key['scope_id'])) : [];
+                $view = $area === null ? $this->pageFor($content, $above) : $this->areasFor($above)[$area];
                 $code = $view && $view['active'] && $view['version'] ? $view['code'] : null;
             } else {
                 $code = $this->placed((string) self::sourceOf($key), $key['scope_type'] === '' ? [] : [[$key['scope_type'], (int) $key['scope_id']]]);
@@ -414,16 +483,17 @@ final class PlaceStore
     }
 
     /**
-     * Включённые места страниц, у записей которых всё равно штатная страница: шаблон сняли, выключили или он не подходит.
+     * Включённые места страниц, шапки и подвала, которые не действуют: шаблон сняли, выключили или он не подходит. Посетитель видит то, что выводит тема.
      *
      * @return array<int, string> место => почему
      */
     public function idle(): array
     {
         $result = [];
-        foreach ($this->rows(['like', 'p.place', self::PAGE.'%', false]) as $row) {
+        foreach ($this->rows(['or', ['like', 'p.place', self::PAGE.'%', false], ['p.place' => array_keys(self::AREAS)]]) as $row) {
             if ($why = $this->whyIdle($row)) {
-                $result[$row['id']] = 'место «'.self::title($row)."»: $why, у этих записей штатная страница".($row['scope_type'] === 'tree' ? ', а не шаблон всего вида содержимого' : '');
+                $area = self::areaOf($row);
+                $result[$row['id']] = 'место «'.self::title($row)."»: $why, ".($area === null ? 'у этих записей штатная страница' : self::AREAS[$area].' — по настройке темы').($row['scope_type'] === 'tree' ? ', а не шаблон всего '.($area === null ? 'вида содержимого' : 'сайта') : '');
             }
         }
 
@@ -433,11 +503,14 @@ final class PlaceStore
     private function whyIdle(array $row): ?string
     {
         $view = $row['view'];
+        $area = self::areaOf($row);
 
         return match (true) {
-            $view['purpose'] !== 'page' => "«{$view['code']}» — не шаблон страницы",
+            $area !== null && $view['purpose'] !== $area => "«{$view['code']}» — не ".self::AREAS[$area],
+            $area === null && $view['purpose'] !== 'page' => "«{$view['code']}» — не шаблон страницы",
             !$view['active'] => "шаблон «{$view['code']}» выключен",
             !$view['version'] => "шаблон «{$view['code']}» не опубликован",
+            $area !== null => SiteBlocks::areAreasEnabled() ? null : 'шаблоны шапки и подвала на этом сайте не включены',
             CmsContent::findOne((int) self::contentOf($row))?->base_role === CmsContent::ROLE_PRODUCTS => 'это товары',
             !SiteBlocks::arePagesEnabled() => 'свои страницы записей на этом сайте не включены',
             default => null,
@@ -490,6 +563,64 @@ final class PlaceStore
         }
 
         return $result;
+    }
+
+    /**
+     * Файл проекта, который выводит шапку или подвал этого сайта и точку Skeeks::siteArea() не спрашивает: шаблон там не подействует. Путь — от корня
+     * проекта; null — спрашивает файл темы, шаблон подействует.
+     */
+    public function projectFile(string $area): ?string
+    {
+        $theme = $this->theme();
+        $find = function (string $view) use ($theme): ?string {
+            $file = \Yii::getAlias("@app/views/$view.php");
+            $file = $theme ? $theme->applyTo($file) : $file;
+
+            return is_file($file) ? $file : null;
+        };
+        // Без комментариев: упомянуть точку — ещё не спросить её.
+        $asks = fn (string $file) => Pcre::match('~->\s*siteArea\s*\(~', php_strip_whitespace($file));
+        $short = fn (string $file) => ltrim(str_replace([str_replace('\\', '/', ROOT_DIR), '\\'], ['', '/'], str_replace('\\', '/', $file)), '/');
+        $layout = $find('layouts/main');
+        if ($layout && !$asks($layout) && !Pcre::match("~['\"][@\\w/.-]*\\b$area(\\.php)?['\"]~", php_strip_whitespace($layout))) {
+            return $short($layout); // макет проекта выводит шапку сам
+        }
+        $file = $find($area);
+
+        return $file && !$asks($file) ? $short($file) : null;
+    }
+
+    /**
+     * Почему назначенный шаблон шапки или подвала может не показаться, хотя место верное.
+     *
+     * @return list<string>
+     */
+    public function areaWarnings(string $area): array
+    {
+        $this->areaKey($area);
+        try {
+            $file = $this->projectFile($area);
+        } catch (\Throwable $error) {
+            return ['Не удалось узнать, чем сайт выводит '.($area === 'header' ? 'шапку' : 'подвал').': назначенный шаблон может не подействовать'];
+        }
+
+        return $file === null ? [] : [($area === 'header' ? 'Шапку' : 'Подвал')." этого сайта выводит файл проекта $file, шаблон не подействует. Чтобы подействовал, файл должен первым делом спросить \\Yii::\$app->skeeks->siteArea('$area') "
+            .'и вывести ответ, если он не null, как это делает views/'.$area.'.php темы skeeks/cms-theme-unify-v2'];
+    }
+
+    /** Тема, с которой посетитель видит страницы этого сайта: в админке и в API текущая тема другая. */
+    private function theme(): ?Theme
+    {
+        $view = \Yii::$app->view;
+        $current = $view->theme instanceof Theme ? $view->theme : null;
+        if (!$view instanceof \skeeks\cms\web\View || !$view->themes) {
+            return $current;
+        }
+        $code = $view->forceThemeId ?: (CmsTheme::findActiveForSite($this->siteId)?->code ?? $view->defaultThemeId);
+        $config = $code ? $view->themes[$code] ?? null : null;
+        $theme = $config ? \Yii::createObject($config) : null;
+
+        return $theme instanceof Theme ? $theme : $current;
     }
 
     private function save(\yii\db\ActiveRecord $record): void

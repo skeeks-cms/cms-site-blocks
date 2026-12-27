@@ -32,7 +32,7 @@ final class LiquidEngine implements TemplateEngine
     /** @var array<string, ParsedTemplate> */
     private array $parsed = [];
 
-    /** @param list<class-string<element\ElementTag|element\PartTag>> $elements рабочие элементы пакетов; PartTag — только движку страниц: в карточке такого тега нет */
+    /** @param list<class-string<element\ElementTag|element\PartTag>> $elements рабочие элементы пакетов; PartTag — только движку страниц и AreaPartTag — движку шапки: в карточке такого тега нет */
     public function __construct(
         private readonly FragmentSource $source,
         private readonly Limits $limits = new Limits,
@@ -91,7 +91,7 @@ final class LiquidEngine implements TemplateEngine
         $issues = [...$found, ...$result->issues];
         usort($issues, fn (Issue $a, Issue $b) => [$a->template, (int) $a->line] <=> [$b->template, (int) $b->line]);
 
-        return new CheckResult($issues, $result->uses, $result->fragments, $result->parsed && !$found, $result->parts, $result->raw, $result->samples);
+        return new CheckResult($issues, $result->uses, $result->fragments, $result->parsed && !$found, $result->parts, $result->raw, $result->samples, $result->partArgs);
     }
 
     private function checkOnce(Template $template): CheckResult
@@ -104,7 +104,7 @@ final class LiquidEngine implements TemplateEngine
             $result = $checker->check($template, $parsed);
 
             return $this->collect ? new CheckResult([...$extension->pass()->takeIssues(), ...$result->issues], $result->uses, $result->fragments, parts: $result->parts, raw: $result->raw,
-                samples: in_array(element\PartTag::class, $this->elements, true) ? HtmlSamples::of($parsed, $this->environment, $this->limits->fragmentDepth) : []) : $result;
+                partArgs: $result->partArgs, samples: array_filter($this->elements, fn ($tag) => is_a($tag, element\PartTag::class, true)) ? HtmlSamples::of($parsed, $this->environment, $this->limits->fragmentDepth) : []) : $result;
         } catch (\Throwable $error) {
             $issues = $this->collect ? $extension->pass()->takeIssues() : [];
 
