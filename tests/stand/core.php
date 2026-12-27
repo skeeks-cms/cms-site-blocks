@@ -103,6 +103,56 @@ test('core.together', function () use ($revisions, $blog, $theme, $stop) {
     }
     same([1, 1], $free());
 });
+test('core.fields', function () use ($revisions, $blog, $stop) {
+    // поле истории, которое добавил пакет: целиком, не кусками; «не задано» остаётся NULL; проверка пакета — под замком и до записи
+    $tree = fn () => CmsTree::findOne($blog);
+    $guards = $revisions->guards;
+    $asked = [];
+    $revisions->guards = ['x' => function ($model, $field, $value) use (&$asked) {
+        $asked[] = [$field, $value, Yii::$app->db->getTransaction() !== null];
+        if ($value === 'home') {
+            throw new skeeks\cms\revision\RevisionException('no', 'нельзя');
+        }
+    }, 'off' => null];
+    try {
+        $state = fn () => $revisions->state($tree())['view_file']['revision'];
+        $was = $tree()->view_file;
+        $set = $revisions->set($tree(), 'view_file', 'text', $state());
+        same([true, 'text', [['view_file', 'text', true]]], [$set['changed'], $tree()->view_file, $asked]);
+        $stop('no', fn () => $revisions->set($tree(), 'view_file', 'home', $state()));
+        same('text', $tree()->view_file);
+        $revisions->restore($set['before'], $state(), true);
+        same([$was, null], [$tree()->view_file, stored('cms_tree', $blog, 'view_file')], 'снова NULL, а не пустая строка');
+        $stop('no_field', fn () => $revisions->replace($tree(), 'view_file', [['old' => 'a', 'new' => 'b']]));
+    } finally {
+        $revisions->guards = $guards;
+    }
+    // без пакета у раздела — только тексты
+    same(['description_short', 'description_full'], (new skeeks\cms\revision\Revisions)->fields('cms_tree'));
+    same(['description_short', 'description_full'], $revisions->fields('cms_content_element'));
+});
+test('core.views', function () {
+    // виды пакетов: предлагаются любой теме, свои у темы — важнее
+    $skeeks = Yii::$app->skeeks;
+    $was = $skeeks->treeViews;
+    $skeeks->treeViews = ['one' => ['name' => 'Один', 'viewFile' => '@vendor/x/views/one'], 'two' => ['name' => 'Два', 'viewFile' => '@vendor/x/views/two', 'isOffered' => fn () => false], 'home' => ['name' => 'Чужая главная', 'viewFile' => '@vendor/x/views/home'], 'off' => null];
+    try {
+        same(['one' => ['name' => 'Один', 'description' => ''], 'home' => ['name' => 'Чужая главная', 'description' => '']], $skeeks->offeredTreeViews());
+        $views = (new class extends skeeks\cms\base\Theme {})->getTreeViews();
+        same(['Один', 'Главная страница', false], [$views['one']['name'], $views['home']['name'], isset($views['two'])]);
+        same(['@vendor/x/views/one.php', null, null, null], [$skeeks->treeViewFile('one'), $skeeks->treeViewFile('off'), $skeeks->treeViewFile('нет'), $skeeks->treeViewFile(null)]);
+        $skeeks->treeViews = ['bad' => ['viewFile' => '@app/../../etc/passwd']];
+        $refused = false;
+        try {
+            $skeeks->treeViewFile('bad');
+        } catch (yii\base\InvalidConfigException) {
+            $refused = true;
+        }
+        ok($refused, 'путь наружу');
+    } finally {
+        $skeeks->treeViews = $was;
+    }
+});
 test('core.isolated', function () {
     // показ черновика ничего не оставляет ни в общем кеше, ни в файлах
     $view = view('iso', 'content', ['item' => 'x{{ item.name }}', 'css' => '.iso{color:red}'], false);

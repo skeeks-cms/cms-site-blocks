@@ -136,7 +136,7 @@ test('api.draftset.fields', function () use ($blog, $first, $theme) {
     foreach ([
         ['cms_tree_update', ['id' => $blog, 'description_full' => 'a', 'name' => 'Имя'], 'name'],
         ['cms_tree_update', ['id' => $blog, 'description_full' => 'a', 'publish' => false], 'publish'],
-        ['cms_tree_update', ['id' => $blog, 'attributes' => ['description_full' => 'a', 'view_file' => 'x']], 'view_file'],
+        ['cms_tree_update', ['id' => $blog, 'attributes' => ['description_full' => 'a', 'view_file' => 'x']], 'Шаблона страницы «x»'],
         ['cms_content_element_update', ['id' => $first, 'description_full' => 'a', 'properties' => ['city' => 'x']], 'properties'],
         ['cms_theme_update', ['id' => $theme->id, 'config' => ['css_code' => 'a', 'header' => 'v1']], 'header'],
         ['cms_theme_update', ['id' => $theme->id, 'config' => ['css_code' => 'a'], 'unset' => ['footer_bg_color']], 'footer_bg_color'],
@@ -152,7 +152,8 @@ test('api.unknown', function () {
     $before = siteState();
     $set = newSet();
     $every = new class { public $client_id = 7; public $client; public function hasScope($scope) { return true; } };
-    $known = ['cms_html_patch', 'cms_tree_update', 'cms_content_element_update', 'cms_theme_update', 'cms_view_draft_save', 'cms_view_validate', 'cms_view_preview', 'cms_site_asset_save', 'cms_change_set_save', 'cms_change_set_diff', 'cms_change_set_validate', 'cms_change_set_preview', 'cms_change_set_publish'];
+    $known = ['cms_html_patch', 'cms_tree_update', 'cms_content_element_update', 'cms_theme_update', 'cms_view_draft_save', 'cms_view_validate', 'cms_view_preview', 'cms_site_asset_save', 'cms_change_set_save', 'cms_change_set_diff', 'cms_change_set_validate', 'cms_change_set_preview', 'cms_change_set_publish',
+        'cms_section_list', 'cms_section_get', 'cms_section_save', 'cms_section_order', 'cms_section_split'];
     $refused = 0;
     foreach (Yii::$app->cmsMcp->getTools() as $name => $tool) {
         $knows = isset(((array) $tool->getInputSchema()['properties'])['change_set_id']);
@@ -269,6 +270,7 @@ test('api.foreign', function () use ($blog) {
     call('cms_tree_update', ['id' => $blog, 'description_full' => 'свой черновик', 'change_set_id' => $set]);
     $alien = Fixture::$trees[Fixture::$other->id.'/blog']->id;
     denied('такого номера нет', fn () => call('cms_tree_update', ['id' => $alien, 'description_full' => 'x', 'change_set_id' => $set]));
+    denied('такого номера нет', fn () => call('cms_content_element_update', ['id' => Fixture::$ids['foreign'], 'description_full' => 'x', 'change_set_id' => $set]));
     denied('только с сайтом, к которому обращён', fn () => call('cms_view_list', ['cms_site_id' => Fixture::$other->id]));
     Fixture::enter(Fixture::$other);
     try {

@@ -59,4 +59,10 @@ interface ItemKind
 
     /** Добавляет черновик к показу страницы. */
     public function show(CmsSiteChangeSetItem $item, Drafts $drafts): void;
+
+    /** Доверенный HTML черновика: в нём бывают блоки. @return array<string, string> поле => текст */
+    public function trusted(CmsSiteChangeSetItem $item): array;
+
+    /** Страница, на которой предмет виден: таблица и номер; null — не на одной. @return array{0: string, 1: int}|null */
+    public function page(CmsSiteChangeSetItem $item): ?array;
 }

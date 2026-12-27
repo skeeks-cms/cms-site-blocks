@@ -6,6 +6,7 @@ use skeeks\cms\models\CmsTheme;
 use skeeks\cms\revision\Revisions;
 use skeeks\siteblocks\models\CmsSiteChangeSetItem;
 use skeeks\siteblocks\preview\Drafts;
+use skeeks\siteblocks\section\PageView;
 use skeeks\siteblocks\security\Executable;
 use skeeks\siteblocks\theme\Palette;
 use yii\db\ActiveRecord;
@@ -48,6 +49,9 @@ final class TextKind implements ItemKind
     {
         if ($type === Revisions::THEME && ($error = Palette::error($field, $value))) {
             throw new ChangeError('bad_value', $error.'. Ничего не изменено');
+        }
+        if ($type === Revisions::TREE && $field === PageView::FIELD) {
+            PageView::assertName($value, (int) \Yii::$app->skeeks->site->id);
         }
     }
 
@@ -182,7 +186,7 @@ final class TextKind implements ItemKind
 
     public function addedScripts(CmsSiteChangeSetItem $item, bool $return = false): array
     {
-        if ($return && !$item->after_id) {
+        if ($item->field === PageView::FIELD || $return && !$item->after_id) { // вид и секции страницы — вместе: ChangeSets::pages()
             return [];
         }
         $now = $this->revisions->value($this->live($item), $item->field);
@@ -193,5 +197,21 @@ final class TextKind implements ItemKind
     public function show(CmsSiteChangeSetItem $item, Drafts $drafts): void
     {
         $drafts->text($item->object_type, (int) $item->object_id, $item->field, $item->content);
+    }
+
+    public function trusted(CmsSiteChangeSetItem $item): array
+    {
+        return in_array($item->field, ['description_short', 'description_full', 'header_custom_html', 'footer_custom_html'], true) ? [$item->field => (string) $item->content] : [];
+    }
+
+    public function page(CmsSiteChangeSetItem $item): ?array
+    {
+        return $item->object_type === Revisions::THEME ? null : [$item->object_type, (int) $item->object_id];
+    }
+
+    /** Текст, каким он станет после возврата. */
+    public function former(CmsSiteChangeSetItem $item): string
+    {
+        return (string) $this->before($item)->getText();
     }
 }

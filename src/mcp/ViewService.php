@@ -275,7 +275,7 @@ final class ViewService extends Service
         ['templates' => $templates, 'cards' => $cards] = $usage->templates($view);
         [$limit, $offset] = $this->page($arguments);
         // Название страницы — уже её содержание: без права читать разделы, записи или темы её нет в списке.
-        $rights = ['cms_tree' => 'cms.tree.read', 'cms_content_element' => 'cms.content.read', 'cms_theme' => 'cms.theme.read'];
+        $rights = ['cms_tree' => 'cms.tree.read', 'cms_site_section' => 'cms.tree.read', 'cms_content_element' => 'cms.content.read', 'cms_theme' => 'cms.theme.read'];
         $texts = $usage->texts($cards);
         $seen = array_values(array_filter($texts, fn ($text) => $this->access()->has($rights[$text['object']])));
 

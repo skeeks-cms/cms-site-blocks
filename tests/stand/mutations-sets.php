@@ -19,7 +19,7 @@ return [
     'удалённое без подсказки' => [$CS, "\$this->assertAlive(\$returning(\$set), ", "(fn (...\$x) => null)(\$returning(\$set), ", 'sets', 'sets.gone'],
     'название без права читать' => [$CS, "return \$this->canRead(\$item) ? \$this->kind(\$item)->title(\$item) :", "return true ? \$this->kind(\$item)->title(\$item) :", 'api', 'api.names'],
     'автор без права читать' => [$CS, "\$this->canRead(\$item) ? \$kind->author(\$item) : 'изменён на сайте'", '$kind->author($item)', 'api', 'api.names'],
-    'страница вне набора без права' => [$CS, "(\$this->access->has(TextKind::rightOf(\$place['object'], 'read')) ?", '(true ?', 'api', 'api.names'],
+    'страница вне набора без права' => [$CS, "(\$this->access->has(\$place['object'] === SectionKind::TYPE ? 'cms.tree.read' : TextKind::rightOf(\$place['object'], 'read')) ?", '(true ?', 'api', 'api.names'],
     'ошибки шаблонов без права' => [$CS, "if (!\$this->access->has('cms.view.read')) {", 'if (false) {', 'api', 'api.names'],
     'старая база не замечена' => [$RV, "if (count(\$held) > 1 && !\$this->ask('SELECT IS_USED_LOCK", "if (false && !\$this->ask('SELECT IS_USED_LOCK", 'core', 'core.together'],
     'замок на реплике' => [$RV, "return \$this->db()->useMaster(static function (\$db) use (\$sql, \$params) { return \$db->createCommand(\$sql, \$params)->queryScalar(); });", "return \$this->db()->createCommand(\$sql, \$params)->queryScalar();", 'edges', 'edges.replica'],
@@ -71,7 +71,7 @@ return [
     'change_set_id внутри параметров' => ['mcp:tools/ChangeSetArgument.php', 'if ($misplaced !== null) {', 'if (false) {', 'api', 'api.unknown'],
     'пустой change_set_id' => ['mcp:tools/ChangeSetArgument.php', 'if (!(is_int($value) && $value > 0)', 'if (false && !(is_int($value) && $value > 0)', 'api', 'api.unknown'],
     'набор, а меняется сайт' => ['mcp:tools/DraftTool.php', 'array_key_exists(ChangeSetArgument::NAME, $arguments) ?', 'false ?', 'api', 'api.draftset'],
-    'лишние поля раздела' => ['mcp/DraftTools.php', "\$this->only(\$arguments, ['id', 'change_set_id', 'change_set_state', 'cms_site_id', 'attributes', ...self::TEXTS]);", '', 'api', 'api.draftset.fields'],
+    'лишние поля раздела' => ['mcp/DraftTools.php', "\$this->only(\$arguments, ['id', 'change_set_id', 'change_set_state', 'cms_site_id', 'attributes', ...\$known]);", '', 'api', 'api.draftset.fields'],
     'поле без истории в наборе' => ['changes/TextKind.php', 'if (!in_array($field, $this->revisions->fields($type), true)) {', 'if (false) {', 'api', 'api.draftset.fields'],
     // черновики шаблонов
     'правка поверх чужой редакции' => [$VS, '$newest && $newest->version != $base && $newest->version != $latest', 'false', 'api', 'api.draft'],
@@ -82,7 +82,7 @@ return [
     'строка начала, а не ошибки' => ['template/liquid/HtmlState.php', "\$line + substr_count(\$text, \"\\n\", 0, \$i)", '$line', 'api', 'api.validate'],
     'черновик в общем кеше' => ['SiteBlocks.php', "return \$this->store ??= \$this->isolated || \$this->drafts ? new ArrayCache : \\Yii::\$app->cache;", "return \$this->store ??= \\Yii::\$app->cache;", 'core', 'core.isolated'],
     'стили черновика файлом' => ['SiteBlocks.php', 'new Stylesheets($this->cssPath, $this->cssUrl, $this->isolated || $this->drafts)', 'new Stylesheets($this->cssPath, $this->cssUrl)', 'core', 'core.isolated'],
-    'ответ без предела' => ['mcp/Service.php', 'mb_strcut($text, min($offset, $size), self::MAX_TEXT', 'mb_strcut($text, min($offset, $size), null', 'api', 'api.size'],
+    'ответ без предела' => ['mcp/Service.php', 'mb_strcut($text, min($offset, $size), $room', 'mb_strcut($text, min($offset, $size), null', 'api', 'api.size'],
     // скрипты: право
     'скрипт в черновике текста без права' => [$CS, 'if ($added = Executable::added($before, $after, $item->field)) {', 'if (false) {', 'assets', 'script.right.text'],
     'чужой текст в отказе' => [$CS, "(\$this->canRead(\$item) ? ': '.mb_substr(mb_scrub(\$added[0])", "(true ? ': '.mb_substr(mb_scrub(\$added[0])", 'edges', 'edges.write-only'],

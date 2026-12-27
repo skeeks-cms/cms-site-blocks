@@ -9,6 +9,11 @@ use skeeks\siteblocks\models\CmsSiteChangeSetItem;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\js\PageScript;
+use skeeks\siteblocks\section\PageSnapshot;
+use skeeks\siteblocks\section\PageState;
+use skeeks\siteblocks\section\PageView;
+use skeeks\siteblocks\section\SectionSplit;
+use skeeks\siteblocks\section\SectionStore;
 use skeeks\siteblocks\security\Executable;
 use skeeks\siteblocks\SiteBlocks;
 use skeeks\siteblocks\theme\Palette;
@@ -21,8 +26,8 @@ use yii\db\Query;
 /**
  * Наборы изменений одного сайта. Правки идут в черновики; публикация и возврат — одна транзакция на весь набор.
  *
- * Порядок замков один для всех: именованные замки текстов → строки текстов → строка набора → строки шаблонов сайта. Правка
- * черновика берёт только строку набора.
+ * Порядок замков один для всех: именованные замки текстов → строки текстов → строка набора → строки шаблонов сайта → строки секций.
+ * Секции и порядок страницы держит строка её раздела. Правка черновика берёт строку набора, а у секции — ещё и её строку.
  */
 final class ChangeSets
 {
@@ -32,13 +37,15 @@ final class ChangeSets
     /** @var array<string, ItemKind> */
     private array $kinds;
     private readonly Revisions $revisions;
+    private readonly SectionStore $sections;
     private readonly Connection $db;
 
     /** @param string $client программа, которая меняет набор */
     public function __construct(private readonly SiteBlocks $blocks, private readonly int $siteId, private readonly Access $access, private readonly string $client = '')
     {
         $this->revisions = Revisions::instance() ?? throw new ChangeError('no_history', 'История текстов на этом сайте выключена, без неё набор нельзя вернуть');
-        $this->kinds = ['view' => new ViewKind($blocks->views($siteId)), 'text' => new TextKind($this->revisions, $siteId)];
+        $this->sections = $blocks->sections($siteId, $client);
+        $this->kinds = ['view' => new ViewKind($blocks->views($siteId)), 'text' => new TextKind($this->revisions, $siteId), 'section' => new SectionKind($this->sections), 'section_order' => new SectionOrderKind($this->sections)];
         $this->db = CmsSiteChangeSet::getDb();
     }
 
@@ -184,6 +191,7 @@ final class ChangeSets
             $text = $item->isNewRecord ? $this->revisions->shown($record, $field) : (string) $item->content;
             $value = TextPatch::apply($text, $edits);
             TextKind::assertValue($type, $field, $value);
+            $type === Revisions::TREE && $this->assertPageText($set, $id, [$field => $value]);
             $this->assertSize($value);
             $this->assertNoNewScript($item, $text, $value);
             $this->putText($item, $value, $live, $request);
@@ -218,6 +226,8 @@ final class ChangeSets
         $items = [];
         $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($type, $id, $values, $state, $records, &$items) {
             $changed = false;
+            $type === Revisions::TREE && $this->assertPageText($set, $id, $values);
+            $before = isset($values[PageView::FIELD]) ? $this->inSet($set, $id) : null;
             foreach ($values as $field => $value) {
                 $items[] = $item = $this->itemOf($set, 'text', $type, $id, (string) $field);
                 $value = $value === null && $type !== Revisions::THEME ? '' : $value;
@@ -232,11 +242,279 @@ final class ChangeSets
                 $this->putText($item, $value, $this->revisions->state($records[$field])[$field]['revision'], '');
                 $changed = true;
             }
+            if ($before && $changed) {
+                $this->assertPageScripts($before, $this->inSet($set, $id), 'вид страницы');
+            }
 
             return $changed;
         });
 
         return ['set' => $set, 'items' => $items];
+    }
+
+    // ---------- секции ----------
+
+    /**
+     * Черновик секции: новая, правка, копия.
+     *
+     * @param array<string, mixed>|callable(array): array<string, mixed> $fields
+     * @param string|null $revision прочитанное состояние, сайта или черновика; null — новая секция
+     * @return array{set: CmsSiteChangeSet, item: CmsSiteChangeSetItem|null, section: \skeeks\siteblocks\models\CmsSiteSection, version: \skeeks\siteblocks\models\CmsSiteSectionVersion, same: bool}
+     */
+    public function putSection(int $setId, int $treeId, ?string $code, array|callable $fields, ?string $revision, ?string $copyFrom, string $note): array
+    {
+        $this->access->assert('cms.tree.write', 'секция страницы');
+        SectionStore::assertEnabled();
+        $answer = [];
+        $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($treeId, $code, $fields, $revision, $copyFrom, $note, &$answer) {
+            $this->sections->tree($treeId);
+            $before = $this->inSet($set, $treeId);
+            [$section, $version, $same] = $this->sections->compose($treeId, $code, $fields, $revision, $copyFrom, $note, fn ($section) => $this->sectionNow($set, $section)[0], fn ($section, $version) => $this->sectionNow($set, $section)[1]);
+            $item = $same ? CmsSiteChangeSetItem::findOne(['cms_site_change_set_id' => $set->id, 'kind' => 'section', 'object_type' => SectionKind::TYPE, 'object_id' => $section->id]) : $this->putSectionItem($set, $section, $version);
+            $answer = ['item' => $item, 'section' => $section, 'version' => $version, 'same' => $same];
+            $same or $this->assertPageScripts($before, $this->inSet($set, $treeId), "секция «{$section->code}»");
+
+            return !$same;
+        });
+
+        return ['set' => $set] + $answer;
+    }
+
+    private function putSectionItem(CmsSiteChangeSet $set, \skeeks\siteblocks\models\CmsSiteSection $section, \skeeks\siteblocks\models\CmsSiteSectionVersion $version): CmsSiteChangeSetItem
+    {
+        $item = $this->itemOf($set, 'section', SectionKind::TYPE, (int) $section->id, '');
+        if ($item->isNewRecord) {
+            $item->base_state = $this->kind($item)->state($item);
+        }
+        $item->draft_id = $version->id;
+        $item->client = $this->client;
+        $this->save($item);
+
+        return $item;
+    }
+
+    /** Секция, какой её видят в этом наборе, и её состояние для следующей правки. @return array{0: \skeeks\siteblocks\models\CmsSiteSectionVersion|null, 1: string} */
+    public function sectionNow(CmsSiteChangeSet $set, \skeeks\siteblocks\models\CmsSiteSection $section): array
+    {
+        $item = CmsSiteChangeSetItem::findOne(['cms_site_change_set_id' => $set->id, 'kind' => 'section', 'object_type' => SectionKind::TYPE, 'object_id' => $section->id]);
+        $version = $item ? $this->sections->version($section, (int) $item->draft_id) : $section->currentVersion;
+
+        return [$version, $item ? SectionStore::draftRevision($version) : SectionStore::revision($version)];
+    }
+
+    /**
+     * @param list<string> $codes весь список: и новые секции набора
+     * @return array{set: CmsSiteChangeSet, item: CmsSiteChangeSetItem}
+     */
+    public function putOrder(int $setId, int $treeId, array $codes, string $revision): array
+    {
+        $this->access->assert('cms.tree.write', 'порядок секций');
+        SectionStore::assertEnabled();
+        $item = null;
+        $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($treeId, $codes, $revision, &$item) {
+            $this->sections->tree($treeId);
+            $ids = $this->sections->listed($this->inSet($set, $treeId)->state, $codes);
+            $item = $this->itemOf($set, 'section_order', SectionOrderKind::TYPE, $treeId, '');
+            if (!$item->isNewRecord && SectionOrderKind::ids($item) === $ids) {
+                return false;
+            }
+            if ($revision !== $this->orderNow($set, $treeId)) {
+                throw new ChangeError('stale', 'Порядок секций изменился после того, как вы его прочитали. Ничего не изменено: прочитайте cms_section_list с этим набором заново');
+            }
+            $this->putOrderItem($item, $ids);
+
+            return true;
+        });
+
+        return ['set' => $set, 'item' => $item];
+    }
+
+    /** @param list<int> $ids */
+    private function putOrderItem(CmsSiteChangeSetItem $item, array $ids): void
+    {
+        if ($item->isNewRecord) {
+            $item->base_state = $this->kind($item)->state($item);
+        }
+        $item->content = implode(',', $ids);
+        $item->client = $this->client;
+        $this->save($item);
+    }
+
+    /** Состояние порядка в этом наборе: черновик или сайт. */
+    public function orderNow(CmsSiteChangeSet $set, int $treeId): string
+    {
+        $item = CmsSiteChangeSetItem::findOne(['cms_site_change_set_id' => $set->id, 'kind' => 'section_order', 'object_type' => SectionOrderKind::TYPE, 'object_id' => $treeId]);
+
+        return $item ? SectionOrderKind::draftRevision($item) : PageState::of($treeId)->orderState();
+    }
+
+    /**
+     * Текст страницы — секциями, одним действием: секции, порядок и вид. Сам текст раздела не меняется и остаётся для возврата. Он тоже
+     * предмет набора, без отличий: изменят его на сайте до публикации — набор откажет, а не выложит секции из старого текста.
+     *
+     * @param string $shown отпечаток деления, которое показали
+     * @return array{set: CmsSiteChangeSet, split: SectionSplit}
+     */
+    public function split(int $setId, int $treeId, string $by, array $names, string $shown): array
+    {
+        $this->access->assert('cms.tree.write', 'секции страницы');
+        SectionStore::assertEnabled();
+        $split = null;
+        $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($treeId, $by, $names, $shown, &$split) {
+            $tree = $this->sections->tree($treeId);
+            foreach ($set->items as $item) {
+                if ($this->kind($item)->page($item) === [Revisions::TREE, $treeId] && $item->field !== 'description_short') {
+                    throw new ChangeError('split', "В наборе уже есть черновик этой страницы: {$this->label($item)}. Делить можно только нынешний текст сайта: уберите черновик или возьмите новый набор");
+                }
+            }
+            $this->sections->assertSplittable($tree);
+            $split = SectionSplit::of((string) $tree->description_full, $by, $names);
+            if ($split->state() !== $shown) {
+                throw new ChangeError('stale', 'Текст страницы или параметры деления не те, что были показаны. Ничего не изменено: посмотрите деление заново без confirm');
+            }
+            $before = $this->inSet($set, $treeId);
+            $ids = [];
+            foreach ($split->pieces as $piece) {
+                [$section, $version] = $this->sections->compose($treeId, $piece['code'], array_diff_key($piece, ['code' => 1, 'wrapped' => 1]), null, null, 'Из текста страницы', fn () => null, fn () => '');
+                if ($version->html !== $piece['html']) {
+                    throw new ChangeError('split', "HTML секции «{$piece['code']}» при сохранении изменился бы. Ничего не изменено");
+                }
+                $this->putSectionItem($set, $section, $version);
+                $ids[] = (int) $section->id;
+            }
+            $this->putOrderItem($this->itemOf($set, 'section_order', SectionOrderKind::TYPE, $treeId, ''), $ids);
+            $state = $this->revisions->state($tree);
+            foreach ([PageView::FIELD => PageState::VIEW, 'description_full' => (string) $tree->description_full] as $field => $value) {
+                TextKind::assertValue(Revisions::TREE, $field, $value);
+                $this->putText($this->itemOf($set, 'text', Revisions::TREE, $treeId, $field), $value, $state[$field]['revision'], '');
+            }
+            $after = $this->inSet($set, $treeId);
+            if ($errors = $this->sections->errors($after->state)) {
+                throw new ChangeError('page', 'Ничего не изменено', $errors);
+            }
+            $this->assertPageScripts($before, $after, 'секции страницы');
+
+            return true;
+        });
+
+        return ['set' => $set, 'split' => $split];
+    }
+
+    /** Страница раздела со всеми черновиками набора. */
+    public function inSet(CmsSiteChangeSet $set, int $treeId): PageSnapshot
+    {
+        unset($set->items);
+
+        return $this->pages($set->items, false, $treeId)[$treeId][1] ?? PageSnapshot::now($this->sections->tree($treeId));
+    }
+
+    private function assertPageScripts(PageSnapshot $before, PageSnapshot $after, string $what): void
+    {
+        if ($added = PageSnapshot::added($before, $after)) {
+            $this->access->assert(self::SCRIPT, "$what: появляется или меняется то, что выполняет код".($this->access->has('cms.tree.read') ? ': '.mb_substr(mb_scrub($added[0]), 0, 120) : ''));
+        }
+    }
+
+    /** Прежний текст страницы из секций посетителю не виден: написанное туда пропало бы молча. Судим по виду, каким он станет в наборе. */
+    private function assertPageText(CmsSiteChangeSet $set, int $treeId, array $values): void
+    {
+        $now = $this->inSet($set, $treeId);
+        $view = array_key_exists(PageView::FIELD, $values) ? (string) $values[PageView::FIELD] : $now->view;
+        $text = array_key_exists('description_full', $values) ? (string) $values['description_full'] : $now->text;
+        if ($view === PageState::VIEW && $text !== (string) $this->sections->tree($treeId)->description_full) {
+            throw new ChangeError('sections', self::TEXT_HIDDEN);
+        }
+    }
+
+    public const TEXT_HIDDEN = 'Страница собрана из секций, её description_full посетителю не виден. Ничего не изменено: правьте секции — cms_section_list, cms_section_get, cms_section_save или cms_html_patch с object=cms_site_section';
+
+    /**
+     * Страницы, которые меняет набор: какие они сейчас и какими станут — после публикации, а с $return после возврата.
+     *
+     * @param CmsSiteChangeSetItem[] $items
+     * @param int|null $only только этот раздел
+     * @return array<int, array{0: PageSnapshot, 1: PageSnapshot, order: list<int>|null, view: bool, sections: bool}>
+     */
+    private function pages(array $items, bool $return, ?int $only = null): array
+    {
+        $changes = [];
+        foreach ($items as $item) {
+            $kind = $this->kind($item);
+            $isText = $kind instanceof TextKind;
+            if ($isText && ($item->object_type !== Revisions::TREE || !in_array($item->field, [PageView::FIELD, 'description_full'], true)) || $kind instanceof ViewKind || $return && !$item->after_id) {
+                continue;
+            }
+            try {
+                $treeId = $kind->page($item)[1];
+            } catch (ChangeError) {
+                continue; // удалено: об этом скажет сам предмет
+            }
+            if ($only !== null && $only !== $treeId) {
+                continue;
+            }
+            $changes[$treeId] ??= ['versions' => [], 'order' => null, 'texts' => []];
+            if ($isText) {
+                $changes[$treeId]['texts'][$item->field] = $return ? $kind->former($item) : (string) $item->content;
+            } elseif ($kind instanceof SectionKind) {
+                $changes[$treeId]['versions'][(int) $item->object_id] = (int) ($return ? $item->before_id : $item->draft_id);
+            } else {
+                $changes[$treeId]['order'] = $return ? \skeeks\siteblocks\models\CmsSiteSectionOrder::findOne($item->before_id)?->ids() : SectionOrderKind::ids($item);
+            }
+        }
+        $pages = [];
+        foreach ($changes as $treeId => ['versions' => $versions, 'order' => $order, 'texts' => $texts]) {
+            try {
+                $now = PageSnapshot::now($this->sections->tree($treeId));
+            } catch (ChangeError) {
+                continue;
+            }
+            $after = new PageSnapshot($texts[PageView::FIELD] ?? $now->view, $texts['description_full'] ?? $now->text, $versions || $order !== null ? PageState::of($treeId, $versions, $order) : $now->state);
+            $pages[$treeId] = [$now, $after, 'order' => $order, 'view' => $after->view !== $now->view, 'sections' => (bool) $versions];
+        }
+
+        return $pages;
+    }
+
+    /** С чем страницы набора выйти на сайт не могут. @param array<int, array> $pages @return list<string> */
+    private function pageErrors(array $pages, bool $return): array
+    {
+        $errors = [];
+        foreach ($pages as $treeId => $page) {
+            [$now, $after] = $page;
+            $title = $this->access->has('cms.tree.read') ? "раздел «{$this->sections->tree($treeId)->name}»" : "раздел #$treeId";
+            $found = $page['sections'] ? $this->sections->errors($after->state) : [];
+            if ($after->view === PageState::VIEW && !$after->state->sections) {
+                $found[] = $return ? 'возврат уберёт все секции, а вид страницы останется прежним: верните и его, не перечисляя в except' : 'вид — секции, а ни одной секции на странице не будет. Добавьте их в этот же набор: cms_section_save или cms_section_split';
+            }
+            if (!$return && $after->view === PageState::VIEW && $after->text !== $now->text) {
+                $found[] = 'в наборе есть новый description_full, а страница собрана из секций: посетитель его не увидит. Уберите этот предмет: remove_item';
+            }
+            if (!$return && $page['order'] !== null && (array_diff($page['order'], $after->state->ids()) || array_diff($after->state->ids(), $page['order']))) {
+                $found[] = 'в порядке секций названы не все секции страницы. Задайте его заново: cms_section_order с этим набором';
+            }
+            if ($page['view']) {
+                try {
+                    PageView::assertName($after->view, $this->siteId);
+                } catch (ChangeError $error) {
+                    $found[] = $error->getMessage();
+                }
+            }
+            array_push($errors, ...array_map(fn ($error) => "$title: $error", $found));
+        }
+
+        return $errors;
+    }
+
+    /** Страницы, где меняются секции или вид: их код судят целиком. @param array<int, array> $pages */
+    private static function isWhole(array $page): bool
+    {
+        return $page['sections'] || $page['view'];
+    }
+
+    /** Предмет, код которого уже рассудила его страница. @param array<int, array> $pages */
+    private function isJudged(CmsSiteChangeSetItem $item, array $pages): bool
+    {
+        return $item->object_type === Revisions::TREE && $item->field === 'description_full' && isset($pages[(int) $item->object_id]) && self::isWhole($pages[(int) $item->object_id]);
     }
 
     /** Черновик сравнивается с тем, что правят: скрипт, который уже стоял, правке рядом не мешает. */
@@ -262,8 +540,14 @@ final class ChangeSets
         if ($this->access->has(self::SCRIPT)) {
             return;
         }
+        $pages = $this->pages($items, $return);
+        foreach ($pages as $treeId => $page) {
+            if (self::isWhole($page) && ($added = PageSnapshot::added($page[0], $page[1]))) {
+                $this->access->assert(self::SCRIPT, ($return ? 'возврат снова поставит на сайт' : 'набор добавляет или меняет').' скрипт'.($this->access->has('cms.tree.read') ? ", раздел «{$this->sections->tree($treeId)->name}»: ".mb_substr(mb_scrub($added[0]), 0, 120) : " в разделе #$treeId"));
+            }
+        }
         foreach ($items as $item) {
-            if ($this->kind($item)->addedScripts($item, $return)) {
+            if (!$this->isJudged($item, $pages) && $this->kind($item)->addedScripts($item, $return)) {
                 $this->access->assert(self::SCRIPT, ($return ? 'возврат снова поставит на сайт' : 'набор добавляет или меняет').' скрипт: '.$this->label($item));
             }
         }
@@ -272,8 +556,14 @@ final class ChangeSets
     /** Есть ли в наборе скрипт, которого на сайте нет: такой просмотр идёт в песочнице. */
     public function hasNewScripts(CmsSiteChangeSet $set): bool
     {
+        $pages = $this->pages($set->items, false);
+        foreach ($pages as $page) {
+            if (self::isWhole($page) && PageSnapshot::added($page[0], $page[1])) {
+                return true;
+            }
+        }
         foreach ($set->items as $item) {
-            if ($this->kind($item)->addedScripts($item)) {
+            if (!$this->isJudged($item, $pages) && $this->kind($item)->addedScripts($item)) {
                 return true;
             }
         }
@@ -290,20 +580,30 @@ final class ChangeSets
     {
         $after = $this->blocks->withDrafts($this->drafts($set));
         $views = $after->views($this->siteId);
-        $result = [];
+        $result = $sections = [];
+        $codes = fn (string $html) => array_filter(array_map(fn ($tag) => $tag->attributes['view'] ?? null, SiteBlocks::tagsOf($html)));
         $shared = isset($after->shared()['js']) ? $views->scripts([SharedAssets::CODES['js']]) : [];
         $pages = [];
         foreach ($set->items as $item) {
             if ($item->kind === 'text' && in_array($item->object_type, [Revisions::TREE, Revisions::ELEMENT], true)) {
-                $pages[$this->label($item)] = [array_filter(array_map(fn ($tag) => $tag->attributes['view'] ?? null, SiteBlocks::tagsOf((string) $item->content))), (string) $item->content];
+                $pages[$this->label($item)] = [$codes((string) $item->content), (string) $item->content];
             } elseif ($item->kind === 'view') {
                 $code = CmsSiteView::find()->select('code')->andWhere(['id' => $item->object_id])->scalar();
                 $pages[$this->label($item)] = [[$code], ''];
             }
         }
+        foreach ($this->pages($set->items, false) as $treeId => [, $page]) {
+            if ($page->isSectioned()) {
+                $texts = $page->state->texts($page->state->ids(), ['html', 'js']);
+                $name = "раздел «{$this->sections->tree($treeId)->name}»";
+                $html = implode('', array_column($texts, 'html'));
+                $pages[$name] = [$codes($html), $html];
+                $sections[$name] = array_combine(array_map(fn ($id) => 'section:'.$page->state->sections[$id]['code'], array_keys($texts)), array_column($texts, 'js'));
+            }
+        }
         $output = $after->scriptOutput();
         foreach ($pages as $name => [$codes, $html]) {
-            $text = PageScript::compose($shared + $views->scripts(array_values($codes)));
+            $text = PageScript::compose($shared + $views->scripts(array_values($codes)) + ($sections[$name] ?? []));
             if ($text === '') {
                 continue;
             }
@@ -413,9 +713,19 @@ final class ChangeSets
         $after = $this->blocks->withDrafts($drafts);
         $warnings = [];
         foreach ($set->items as $item) {
-            if ($item->kind === 'text' && in_array($item->field, ['description_short', 'description_full', 'header_custom_html', 'footer_custom_html'], true)) {
-                foreach ($after->checkText((string) $item->content, $item->field) as $issue) {
-                    $warnings[] = $this->kind($item)->title($item).' — '.$issue;
+            if ($item->kind !== 'section') { // о секциях скажет их страница
+                foreach ($this->kind($item)->trusted($item) as $field => $text) {
+                    foreach ($after->checkText($text, $field) as $issue) {
+                        $warnings[] = $this->kind($item)->title($item).' — '.$issue;
+                    }
+                }
+            }
+        }
+        $pages = $this->pages($set->items, false);
+        foreach ($pages as $treeId => $page) {
+            if ($page['sections'] || $page['order'] !== null || $page['view'] && $page[1]->isSectioned()) {
+                foreach ($this->sections->warnings($page[1]->state, $after) as $warning) {
+                    $warnings[] = "раздел «{$this->sections->tree($treeId)->name}»: $warning";
                 }
             }
         }
@@ -423,7 +733,7 @@ final class ChangeSets
         $overflow = $this->texts()->overflow($set->items);
         array_push($warnings, ...$this->assetWarnings($set));
 
-        return ['conflicts' => $this->conflicts($set), 'errors' => [...($overflow ? [$overflow] : []), ...$this->viewErrors($drafts)], 'warnings' => $warnings];
+        return ['conflicts' => $this->conflicts($set), 'errors' => [...($overflow ? [$overflow] : []), ...$this->pageErrors($pages, false), ...$this->viewErrors($drafts)], 'warnings' => $warnings];
     }
 
     /** Предпросмотр покажет то же, что выйдет после публикации, — если это помещается в базу. */
@@ -462,12 +772,17 @@ final class ChangeSets
             if ($errors = $this->viewErrors($this->drafts($set))) {
                 throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним. Ошибки в шаблонах", $this->lines($errors));
             }
+            if ($errors = $this->pageErrors($this->pages($set->items, false), false)) {
+                throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним", $errors);
+            }
             // Под теми же замками, что и состояние: сравнивается то, что на сайте в эту минуту.
             $this->assertScripts($set->items, false);
-            foreach ($this->ordered($set->items) as $item) {
-                $this->kind($item)->publish($item);
-                $this->save($item);
-            }
+            PageView::trusted(function () use ($set) {
+                foreach ($this->ordered($set->items) as $item) {
+                    $this->kind($item)->publish($item);
+                    $this->save($item);
+                }
+            });
             $set->status = CmsSiteChangeSet::PUBLISHED;
             $set->published_at = time();
             $set->published_by = $this->userId();
@@ -528,14 +843,19 @@ final class ChangeSets
             if ($errors = $this->viewErrors($drafts)) {
                 throw new ChangeError('invalid', "Набор «{$set->name}» не возвращён, сайт остался прежним. С прежними редакциями сломались бы шаблоны", $this->lines($errors));
             }
-            $this->assertScripts($items, true);
-            foreach ($this->ordered($items) as $item) {
-                if (!$this->kind($item)->isReturned($item)) {
-                    $this->kind($item)->revert($item);
-                }
-                $item->returned_at = time();
-                $this->save($item);
+            if ($errors = $this->pageErrors($this->pages($items, true), true)) {
+                throw new ChangeError('invalid', "Набор «{$set->name}» не возвращён, сайт остался прежним", $errors);
             }
+            $this->assertScripts($items, true);
+            PageView::trusted(function () use ($items) {
+                foreach ($this->ordered($items) as $item) {
+                    if (!$this->kind($item)->isReturned($item)) {
+                        $this->kind($item)->revert($item);
+                    }
+                    $item->returned_at = time();
+                    $this->save($item);
+                }
+            });
             $set->status = CmsSiteChangeSet::RETURNED;
             $set->returned_at = time();
             $set->returned_by = $this->userId();
@@ -560,8 +880,8 @@ final class ChangeSets
         $result = [];
         foreach ($gone ? CmsSiteView::find()->andWhere(['id' => $gone, 'purpose' => 'card'])->all() : [] as $view) {
             foreach ((new Usage($this->blocks, $this->siteId))->texts([$view]) as $place) {
-                $inside = array_filter($items, fn ($item) => $item->kind === 'text' && [$item->object_type, (int) $item->object_id, $item->field] === [$place['object'], $place['id'], $place['field']]);
-                $inside or $result[] = ($this->access->has('cms.view.read') ? "шаблон «{$view->code}»" : 'шаблон из набора (его код виден с правом cms.view.read)')." снимется с сайта, а он стоит вне набора: ".($this->access->has(TextKind::rightOf($place['object'], 'read')) ? "{$place['title']}, {$place['field']}" : 'на странице, читать которую у вас нет права');
+                $inside = array_filter($items, fn ($item) => $item->kind !== 'view' && [$item->object_type, (int) $item->object_id, $item->kind === 'section' ? 'html' : $item->field] === [$place['object'], $place['id'], $place['field']]);
+                $inside or $result[] = ($this->access->has('cms.view.read') ? "шаблон «{$view->code}»" : 'шаблон из набора (его код виден с правом cms.view.read)')." снимется с сайта, а он стоит вне набора: ".($this->access->has($place['object'] === SectionKind::TYPE ? 'cms.tree.read' : TextKind::rightOf($place['object'], 'read')) ? "{$place['title']}, {$place['field']}" : 'на странице, читать которую у вас нет права');
             }
         }
 

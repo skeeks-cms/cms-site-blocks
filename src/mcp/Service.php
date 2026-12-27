@@ -49,9 +49,7 @@ abstract class Service
 
     protected function access(): Access
     {
-        $token = $this->mcp()?->getCurrentAccessToken();
-
-        return new Access(fn (string $right) => !$token || $token->hasScope($right));
+        return Access::current();
     }
 
     /** Скрипт шаблона и общий скрипт сохраняет и ставит на сайт только тот, у кого есть право на скрипты. */
@@ -73,7 +71,12 @@ abstract class Service
 
     protected function sets(): ChangeSets
     {
-        return new ChangeSets($this->blocks(), (int) $this->site()->id, $this->access(), mb_substr((string) $this->mcp()?->getCurrentClientName(), 0, 128));
+        return new ChangeSets($this->blocks(), (int) $this->site()->id, $this->access(), $this->client());
+    }
+
+    protected function client(): string
+    {
+        return mb_substr((string) $this->mcp()?->getCurrentClientName(), 0, 128);
     }
 
     protected function assertUser(): void
@@ -173,10 +176,10 @@ abstract class Service
     }
 
     /** Кусок текста по знакам, а не по байтам. @return array{text: string, size: int, next_offset?: int} */
-    protected static function slice(string $text, int $offset): array
+    protected static function slice(string $text, int $offset, int $room = self::MAX_TEXT): array
     {
         $size = strlen($text);
-        $piece = mb_strcut($text, min($offset, $size), self::MAX_TEXT, 'UTF-8');
+        $piece = $room > 0 ? mb_strcut($text, min($offset, $size), $room, 'UTF-8') : '';
         $next = min($offset, $size) + strlen($piece);
 
         return ['text' => $piece, 'size' => $size] + ($next < $size ? ['next_offset' => $next] : []);

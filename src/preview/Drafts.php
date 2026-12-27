@@ -20,6 +20,10 @@ final class Drafts
     private array $texts = [];
     /** @var array<int, int> шаблон => редакция */
     public array $views = [];
+    /** @var array<int, int> секция => редакция */
+    public array $sections = [];
+    /** @var array<int, list<int>> раздел => порядок секций */
+    public array $orders = [];
 
     public function text(string $type, int $id, string $field, ?string $text): void
     {

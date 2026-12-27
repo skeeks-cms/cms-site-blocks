@@ -14,12 +14,13 @@ use yii\web\View;
  */
 final class Stylesheets
 {
-    /** Порядок в странице: общие, фрагменты, шаблоны — каждый следующий может уточнить прежнее. */
+    /** Порядок в странице: общие, фрагменты, шаблоны, секции — каждый следующий может уточнить прежнее. */
     public const SHARED = -1;
     public const FRAGMENT = 0;
     public const VIEW = 1;
+    public const SECTION = 2;
 
-    private const NOTHING = [self::SHARED => [], self::FRAGMENT => [], self::VIEW => []];
+    private const NOTHING = [self::SHARED => [], self::FRAGMENT => [], self::VIEW => [], self::SECTION => []];
 
     /** @var array<int, array<string, true>> */
     private array $files = self::NOTHING;
@@ -32,7 +33,7 @@ final class Stylesheets
 
     public function takeText(): string
     {
-        $text = implode("\n", $this->texts[self::SHARED] + $this->texts[self::FRAGMENT] + $this->texts[self::VIEW]);
+        $text = implode("\n", $this->texts[self::SHARED] + $this->texts[self::FRAGMENT] + $this->texts[self::VIEW] + $this->texts[self::SECTION]);
         $this->texts = self::NOTHING;
 
         return $text;
@@ -75,7 +76,7 @@ final class Stylesheets
 
             return;
         }
-        $files = array_keys($this->files[self::SHARED] + $this->files[self::FRAGMENT] + $this->files[self::VIEW]);
+        $files = array_keys($this->files[self::SHARED] + $this->files[self::FRAGMENT] + $this->files[self::VIEW] + $this->files[self::SECTION]);
         $this->files = self::NOTHING;
         $after = array_keys(array_filter($view->assetBundles));
         foreach ($files as $name) {

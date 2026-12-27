@@ -43,6 +43,24 @@ try {
     $db->createCommand()->delete('cms_site_change_set')->execute();
     $expect((int) $db->createCommand('SELECT COUNT(*) FROM cms_site_change_set_item')->queryScalar() === 0, 'состав уходит с набором');
     $expect($harness->run($db, $class, 'safeDown') === null && $db->getTableSchema('cms_site_change_set', true) === null, 'без них проходит');
+
+    // секции страниц
+    $class = 'm261227_200000__create_tables__cms_site_section';
+    require_once dirname(__DIR__, 2).'/src/migrations/'.$class.'.php';
+    $server->exec("CREATE TABLE `$name`.cms_tree LIKE `skeeks_local`.cms_tree");
+    $harness->check($db, $class, ['cms_site_section', 'cms_site_section_version', 'cms_site_section_order', 'cms_site', 'cms_user', 'cms_tree'], $expect);
+    $db->createCommand('SET FOREIGN_KEY_CHECKS=0')->execute();
+    $db->createCommand()->insert('cms_tree', ['id' => 1, 'cms_site_id' => 1, 'name' => 'x', 'seo_h1' => '', 'level' => 0])->execute();
+    $db->createCommand()->insert('cms_site_section', ['id' => 1, 'cms_site_id' => 1, 'cms_tree_id' => 1, 'code' => 'hero'])->execute();
+    $db->createCommand('SET FOREIGN_KEY_CHECKS=1')->execute();
+    $db->createCommand()->insert('cms_site_section_version', ['created_at' => 1, 'cms_site_section_id' => 1, 'version' => 1, 'name' => 'x 😀', 'html' => str_repeat('я', 262144)])->execute();
+    $db->createCommand()->insert('cms_site_section_order', ['created_at' => 1, 'cms_tree_id' => 1, 'sections' => '1'])->execute();
+    $expect((int) $db->createCommand('SELECT LENGTH(html) FROM cms_site_section_version')->queryScalar() === 524288, 'предел секции помещается');
+    $error = $harness->run($db, $class, 'safeDown');
+    $expect($error !== null && str_contains($error, 'секции страниц: 1') && $db->getTableSchema('cms_site_section_version', true) !== null, 'откат с секциями запрещён');
+    $db->createCommand()->delete('cms_tree', ['id' => 1])->execute();
+    $expect((int) $db->createCommand('SELECT (SELECT COUNT(*) FROM cms_site_section) + (SELECT COUNT(*) FROM cms_site_section_version) + (SELECT COUNT(*) FROM cms_site_section_order)')->queryScalar() === 0, 'секции уходят с разделом');
+    $expect($harness->run($db, $class, 'safeDown') === null && $db->getTableSchema('cms_site_section', true) === null, 'без них проходит');
 } finally {
     $server->exec("DROP DATABASE IF EXISTS `$name`");
 }

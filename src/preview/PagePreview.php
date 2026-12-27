@@ -151,7 +151,7 @@ final class PagePreview
 
         $definition = $app->getComponents()['siteBlocks'] ?? SiteBlocks::class;
         $definition = is_array($definition) ? $definition : ['class' => is_string($definition) ? $definition : SiteBlocks::class];
-        $app->set('siteBlocks', ['isolated' => true, 'sandbox' => $sandbox, 'at' => $link->at, 'drafts' => $drafts->views] + $definition);
+        $app->set('siteBlocks', ['isolated' => true, 'sandbox' => $sandbox, 'at' => $link->at, 'drafts' => $drafts->views, 'sectionDrafts' => $drafts->sections, 'orderDrafts' => $drafts->orders] + $definition);
         // Создан сразу: страница без единого блока иначе взяла бы общие CSS и JS с сайта, а не из набора.
         $app->get('siteBlocks');
         $drafts->themes() and self::theme($app, $drafts->themes());

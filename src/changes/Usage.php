@@ -4,6 +4,8 @@ namespace skeeks\siteblocks\changes;
 use skeeks\cms\models\CmsContentElement;
 use skeeks\cms\models\CmsTheme;
 use skeeks\cms\models\CmsTree;
+use skeeks\siteblocks\models\CmsSiteSection;
+use skeeks\siteblocks\models\CmsSiteSectionVersion;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewPlace;
 use skeeks\siteblocks\SiteBlocks;
@@ -56,6 +58,14 @@ final class Usage
                         array_push($found, ...$this->inText($views, (string) $row[$field], ['object' => $type, 'id' => (int) $row['id'], 'field' => $field, 'title' => "$name «{$row['name']}»"]));
                     }
                 }
+            }
+        }
+        // Секции — только те редакции, что на сайте.
+        $rows = (new Query)->select(['s.id', 's.code', 'tree' => 't.name', 'v.html'])->from(['s' => CmsSiteSection::tableName()])->innerJoin(['v' => CmsSiteSectionVersion::tableName()], 'v.id = s.current_version_id')
+            ->innerJoin(['t' => CmsTree::tableName()], 't.id = s.cms_tree_id')->andWhere(['s.cms_site_id' => $this->siteId])->andWhere(['like', 'v.html', '<sx-block'])->orderBy(['s.id' => SORT_ASC]);
+        foreach ($rows->batch(50, CmsSiteSection::getDb()) as $batch) {
+            foreach ($batch as $row) {
+                array_push($found, ...$this->inText($views, (string) $row['html'], ['object' => SectionKind::TYPE, 'id' => (int) $row['id'], 'field' => 'html', 'title' => "секция «{$row['code']}», раздел «{$row['tree']}»"]));
             }
         }
         foreach (CmsTheme::find()->andWhere(['cms_site_id' => $this->siteId])->all() as $theme) {

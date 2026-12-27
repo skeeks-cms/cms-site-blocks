@@ -14,6 +14,15 @@ final class Access
         return new self(fn () => true);
     }
 
+    /** Права ключа, с которым пришёл этот запрос к API. Без ключа — админка и консоль: их права проверены раньше. */
+    public static function current(): self
+    {
+        $mcp = \Yii::$app->has('cmsMcp') ? \Yii::$app->get('cmsMcp', false) : null;
+        $token = $mcp instanceof \skeeks\cms\mcp\McpComponent ? $mcp->getCurrentAccessToken() : null;
+
+        return new self(fn (string $right) => !$token || $token->hasScope($right));
+    }
+
     public function has(string $right): bool
     {
         return ($this->has)($right);

@@ -9,10 +9,12 @@ final class DraftTools extends Service implements ChangeSetsInterface
 {
     private const RECORDS = ['cms_tree_update' => 'cms_tree', 'cms_content_element_update' => 'cms_content_element'];
     private const TEXTS = ['description_short', 'description_full'];
+    /** У раздела — ещё и вид страницы: он выходит вместе с секциями. */
+    private const TREE = [...self::TEXTS, 'view_file'];
 
     public function draftTools(): array
     {
-        $id = ['change_set_id' => ['type' => 'integer', 'description' => 'Набор изменений из cms_change_set_save: меняется только его черновик, сайт остаётся прежним. В набор входят тексты, а у темы ещё палитра: main_theme_color1, main_theme_color2, text_color, bg_color, second_bg_color, font_headers, font_texts, base_radius, base_padding, sx_container_width. Другие поля в том же вызове — отказ. Новый или изменённый скрипт требует права cms.view.script.']];
+        $id = ['change_set_id' => ['type' => 'integer', 'description' => 'Набор изменений из cms_change_set_save: меняется только его черновик, сайт остаётся прежним. В набор входят тексты, у раздела ещё view_file, а у темы ещё палитра: main_theme_color1, main_theme_color2, text_color, bg_color, second_bg_color, font_headers, font_texts, base_radius, base_padding, sx_container_width. Другие поля в том же вызове — отказ. Новый или изменённый скрипт требует права cms.view.script.']];
         $state = ['change_set_state' => ['type' => 'integer', 'description' => 'Состояние набора из последнего ответа; нужно, когда черновик этого текста в наборе уже есть.']];
 
         return ['cms_html_patch' => $id, 'cms_tree_update' => $id + $state, 'cms_content_element_update' => $id + $state, 'cms_theme_update' => $id + $state];
@@ -28,6 +30,9 @@ final class DraftTools extends Service implements ChangeSetsInterface
         $this->assertUser();
         $this->site($arguments);
         $setId = $this->number($arguments, 'change_set_id', true);
+        if ($tool === 'cms_html_patch' && ($arguments['object'] ?? null) === 'cms_site_section') {
+            return (new SectionService)->patch($arguments);
+        }
         if ($tool === 'cms_html_patch') {
             $this->only($arguments, ['object', 'id', 'field', 'edits', 'revision', 'change_set_id', 'cms_site_id']);
             $edits = $arguments['edits'] ?? null;
@@ -39,21 +44,21 @@ final class DraftTools extends Service implements ChangeSetsInterface
 
             return ['already_applied' => $result['repeated'], 'changed' => !$result['repeated']] + $this->answer($result['set'], [$result['item']]);
         }
-        $result = $this->sets()->put($setId, self::RECORDS[$tool] ?? 'cms_theme', $this->number($arguments, 'id', true), $tool === 'cms_theme_update' ? $this->theme($arguments) : $this->texts($arguments), $this->number($arguments, 'change_set_state'));
+        $result = $this->sets()->put($setId, self::RECORDS[$tool] ?? 'cms_theme', $this->number($arguments, 'id', true), $tool === 'cms_theme_update' ? $this->theme($arguments) : $this->texts($arguments, $tool === 'cms_tree_update' ? self::TREE : self::TEXTS), $this->number($arguments, 'change_set_state'));
 
         return $this->answer($result['set'], $result['items']);
     }
 
     /** @return array<string, string|null> */
-    private function texts(array $arguments): array
+    private function texts(array $arguments, array $known): array
     {
         $attributes = $arguments['attributes'] ?? [];
         if (!is_array($attributes)) {
             throw new UserException('attributes — объект');
         }
-        $this->only($arguments, ['id', 'change_set_id', 'change_set_state', 'cms_site_id', 'attributes', ...self::TEXTS]);
-        $this->only($attributes, self::TEXTS);
-        $own = array_intersect_key($arguments, array_flip(self::TEXTS));
+        $this->only($arguments, ['id', 'change_set_id', 'change_set_state', 'cms_site_id', 'attributes', ...$known]);
+        $this->only($attributes, $known);
+        $own = array_intersect_key($arguments, array_flip($known));
         if ($twice = array_intersect_key($own, $attributes)) {
             throw new UserException('Передано дважды, прямо и в attributes: '.implode(', ', array_keys($twice)));
         }

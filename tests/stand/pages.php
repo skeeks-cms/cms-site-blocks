@@ -96,10 +96,12 @@ test('pages.same', function () use ($paths, $db, $flush) {
                 [$status, $base] = $got["8096$path"];
                 ok($base !== '' && $status > 0, "$path: $status");
                 foreach ([8095 => 'без пакета', 8094 => 'с пакетом'] as $port => $name) {
-                    same($status, $got["$port$path"][0], "$path $name");
-                    if ($status >= 500) { // вид из темы проекта, которой на стенде нет
+                    if ($status >= 500) { // вид из темы проекта, которой на стенде нет: прежнее ядро отвечало ошибкой, новое берёт вид типа раздела
+                        ok(in_array($got["$port$path"][0], [200, $status], true), "$path $name: {$got["$port$path"][0]}"); // нет и вида типа — как раньше
+                        $port === 8095 and $got["$port$path"][0] === 200 and print("  $path: был $status, теперь открывается в виде своего типа\n");
                         continue;
                     }
+                    same($status, $got["$port$path"][0], "$path $name");
                     $a = normal($base);
                     $b = normal($got["$port$path"][1]);
                     if ($a !== $b) {

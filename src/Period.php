@@ -15,6 +15,32 @@ final class Period
         return ($start === null || $now >= $start) && ($end === null || $now < $end);
     }
 
+    /**
+     * Срок секции хранится строкой «2026-10-01 00:00» и сверяется с now() как строка — одинаково здесь и в запросе к базе: поиск и
+     * страница отвечают одно и то же в одну и ту же секунду.
+     */
+    public static function includes(?string $from, ?string $until, string $now): bool
+    {
+        return ($from === null || $from <= $now) && ($until === null || $until > $now);
+    }
+
+    /** Минута сайта, с которой сверяют сроки секций. */
+    public static function now(?int $at = null): string
+    {
+        return self::format($at ?? time());
+    }
+
+    private static function format(int $time): string
+    {
+        return (new \DateTimeImmutable("@$time"))->setTimezone(new \DateTimeZone(\Yii::$app->timeZone))->format('Y-m-d H:i');
+    }
+
+    /** Срок в том виде, в каком он хранится; пусто — без границы. */
+    public static function stored(string $name, ?string $text): ?string
+    {
+        return trim((string) $text) === '' ? null : self::format(self::moment($name, (string) $text));
+    }
+
     /** Время сайта: 2026-10-01 или 2026-10-01 12:30. */
     public static function moment(string $name, string $text): int
     {

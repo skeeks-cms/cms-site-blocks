@@ -83,7 +83,7 @@ $mutations = [
     'запись другого вида в current' => [$S.'Properties.php', '!$element || ($target && (int) $element->content_id !== $target)', '!$element', 'current', 'current.filter'],
     // сроки, min-items, вопросы
     'until входит' => ['Period.php', '$now < $end', '$now <= $end', 'current', 'period.parse'],
-    'время сервера' => ['Period.php', 'new \DateTimeZone(\Yii::$app->timeZone)', "new \\DateTimeZone('UTC')", 'current', 'period.parse'],
+    'время сервера' => ['Period.php', '$zone = new \DateTimeZone(\Yii::$app->timeZone);', "\$zone = new \\DateTimeZone('UTC');", 'current', 'period.parse'],
     'несуществующая дата' => ['Period.php', "\$date && \$date->format(substr(\$format, 1)) === str_replace('T', ' ', \$text)", '$date', 'current', 'period.parse'],
     'вне срока — запасной текст' => ['SiteBlocks.php', "return new BlockResult('', 'off');", "return new BlockResult(\$tag->fallback, 'off');", 'current', 'period.show'],
     'min-items не действует' => ['SiteBlocks.php', '$empty = $count < $minItems;', '$empty = $count < 1;', 'current', 'min-items'],
@@ -91,7 +91,7 @@ $mutations = [
     'скрипт в разметке вопросов' => ['SiteBlocks.php', ' | JSON_HEX_TAG', '', 'current', 'faq.markup'],
     'вопрос повторяется' => ['SiteBlocks.php', '$questions[md5(serialize($question))]', '$questions[uniqid("", true)]', 'current', 'faq.markup'],
     'разметка автора повторяется' => ['SiteBlocks.php', '!empty($view->params[self::OWN_FAQ])', 'false', 'current', 'faq.markup'],
-    'своя разметка без блоков не замечена' => ['SiteBlocks.php', "        self::noticeFaq(\$html);\n\n        return \$html;\n    }\n\n    /** Новый счёт", "        return \$html;\n    }\n\n    /** Новый счёт", 'current', 'faq.areas'],
+    'своя разметка без блоков не замечена' => ['SiteBlocks.php', "        self::noticeFaq(\$html);\n\n        return \$html;\n    }\n\n    public function sections(", "        return \$html;\n    }\n\n    public function sections(", 'current', 'faq.areas'],
     'своя разметка из шаблона не замечена' => ['SiteBlocks.php', "        // Уже с блоками: разметку мог поставить и шаблон, и текст записи.\n        self::noticeFaq(\$html);", '', 'current', 'faq.areas'],
     'отметка стирается при создании компонента' => ['SiteBlocks.php', "        \$this->reset();\n    }\n\n    /** Фильтр", "        \$this->beginPage();\n    }\n\n    /** Фильтр", 'current', 'faq.areas'],
     'отметка живёт до следующей страницы' => ['SiteBlocks.php', 'unset($view->params[self::OWN_FAQ]);', '', 'current', 'faq.pages'],
@@ -126,11 +126,17 @@ $mutations = [
 
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
-$sets = in_array($part = $argv[1] ?? '', ['sets', 'race'], true);
-$mutations = $sets ? array_filter(require __DIR__.'/mutations-sets.php', fn ($mutation) => ($mutation[3] === 'race' || str_ends_with($mutation[4], '.race')) === ($part === 'race')) : $mutations;
+// php mutate.php sections — страница из секций.
+$part = $argv[1] ?? '';
+$isRace = fn ($mutation) => $mutation[3] === 'race' || str_ends_with($mutation[4], '.race');
+$mutations = match ($part) {
+    'sets', 'sections' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'race' => array_filter(require __DIR__.'/mutations-sets.php', $isRace),
+    default => $mutations,
+};
 $queue = [];
 $bad = 0;
-$tmp = '/tmp/sx-stand-mutate'.($sets ? "-$part" : '');
+$tmp = '/tmp/sx-stand-mutate'.($part !== '' ? "-$part" : '');
 exec('rm -rf '.$tmp);
 foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => [$file, $from, $to, $suite, $test]) {
     // cms: и mcp: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.

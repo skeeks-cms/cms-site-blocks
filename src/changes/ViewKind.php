@@ -126,4 +126,14 @@ final class ViewKind implements ItemKind
     {
         $drafts->views[(int) $item->object_id] = (int) $item->draft_id;
     }
+
+    public function trusted(CmsSiteChangeSetItem $item): array
+    {
+        return [];
+    }
+
+    public function page(CmsSiteChangeSetItem $item): ?array
+    {
+        return null;
+    }
 }

@@ -3,6 +3,8 @@ namespace skeeks\siteblocks\source;
 
 use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\cache\DataTags;
+use skeeks\siteblocks\section\PageState;
+use skeeks\siteblocks\section\PageView;
 use skeeks\siteblocks\template\Type;
 
 /** Разделы: какие видны посетителю и какие поля отдаются. Одно правило и для списка, и для связанного раздела. */
@@ -43,6 +45,9 @@ final class SectionRecords
             if (self::uses($context, $paths, $field)) {
                 $columns[] = $column;
             }
+        }
+        if (self::uses($context, $paths, 'text')) {
+            $columns[] = PageView::FIELD;
         }
 
         return array_map(fn ($column) => CmsTree::tableName().".$column", $columns);
@@ -85,11 +90,14 @@ final class SectionRecords
         $rows = [];
         foreach ($trees as $tree) {
             $id = (int) $tree->id;
+            // Прежний текст страницы из секций посетитель на ней не видит — не должен увидеть и в списке.
+            $sectioned = $uses('text') && PageState::isPage($tree);
+            $sectioned and $context->notice('section.text', "Раздел «{$tree->name}» собран из секций, поле text у него пустое");
             $image = fn ($fileId) => $context->image($files[(int) $fileId] ?? null, (string) $tree->name, (string) $tree->code);
             $rows[$id] = [
                 'id' => $id, 'code' => $tree->code, 'name' => (string) $tree->name, 'url' => $urls[$id] ?? null,
                 'intro' => $uses('intro') ? $context->html($tree->description_short) : null,
-                'text' => $uses('text') ? $context->html($tree->description_full) : null,
+                'text' => $uses('text') ? ($sectioned ? '' : $context->html($tree->description_full)) : null,
                 'image' => $image($tree->image_id), 'image_full' => $image($tree->image_full_id),
                 'images' => array_values(array_filter(array_map($image, $images[$id] ?? []))),
                 'props' => $values[$id] ?? [],

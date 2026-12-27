@@ -61,7 +61,7 @@ final class ChangeSetService extends Service
             [$set, $repeated] = $sets->create($this->text($arguments, 'name', true));
 
             return ['state' => 'draft', 'change_set' => self::brief($set), 'already_exists' => $repeated,
-                'message' => 'Набор готов. Передавайте change_set_id='.$set->id.' в cms_view_draft_save, cms_html_patch, cms_tree_update, cms_content_element_update и cms_theme_update: меняется черновик, а не сайт.'];
+                'message' => 'Набор готов. Передавайте change_set_id='.$set->id.' в cms_view_draft_save, cms_html_patch, cms_section_save, cms_section_order, cms_section_split, cms_tree_update, cms_content_element_update и cms_theme_update: меняется черновик, а не сайт.'];
         }
         if ($actions === ['add_view']) {
             $add = is_array($arguments['add_view']) ? $arguments['add_view'] : throw new UserException('add_view — {"code": "post-card", "version": 3}');
@@ -184,8 +184,9 @@ final class ChangeSetService extends Service
             $pages[] = $this->record($object, $this->number($arguments, 'id', true));
         } else {
             foreach ($set->items as $item) {
-                if ($item->kind === 'text' && $item->object_type !== 'cms_theme' && count($pages) < self::MAX_LINKS) {
-                    $pages["$item->object_type:$item->object_id"] = $this->record($item->object_type, (int) $item->object_id);
+                $page = count($pages) < self::MAX_LINKS ? $sets->kind($item)->page($item) : null;
+                if ($page) {
+                    $pages[implode(':', $page)] = $this->record(...$page);
                 }
             }
             if (!$pages && $site->rootCmsTree) {

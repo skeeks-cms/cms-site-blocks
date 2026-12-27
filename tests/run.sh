@@ -9,9 +9,9 @@ P="$(pwd -W 2>/dev/null || pwd)"
 LOG=tests/var; mkdir -p $LOG; CODE=0
 docker run --rm --name "${SX_STAND:-sxblk}-offline-$$" --network none -m 2g --cpus 8 -v "$P:/w:ro" skeeks-com-local-php sh -c '
     mkdir /tmp/w; cd /w; cp -r src tests /tmp/w; cd /tmp/w; code=0
-    for s in safety checker limits cases html executable; do SX_SUITE=$s timeout 60 php -d memory_limit=128M tests/engine/run.php > /tmp/$s 2>&1 & eval p_$s=$!; done
+    for s in safety checker limits cases html executable sections; do SX_SUITE=$s timeout 60 php -d memory_limit=128M tests/engine/run.php > /tmp/$s 2>&1 & eval p_$s=$!; done
     timeout 110 php tests/engine/mutate.php > /tmp/mutate 2>&1 & p_mutate=$!
-    for s in safety checker limits cases html executable mutate; do eval wait \$p_$s || code=1; echo "=== $s"; cat /tmp/$s; done; exit $code' > $LOG/offline.log 2>&1 &
+    for s in safety checker limits cases html executable sections mutate; do eval wait \$p_$s || code=1; echo "=== $s"; cat /tmp/$s; done; exit $code' > $LOG/offline.log 2>&1 &
 OFF=$!
 if [ "$1" != offline ]; then
     bash tests/stand/up.sh > $LOG/up.log 2>&1 && docker exec "${SX_STAND:-sxblk}-php" sh /app/new/vendor/skeeks/cms-site-blocks/tests/stand/all.sh > $LOG/stand.log 2>&1 || { CODE=1; tail -5 $LOG/up.log; }

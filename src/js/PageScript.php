@@ -2,7 +2,7 @@
 namespace skeeks\siteblocks\js;
 
 /**
- * Скрипт одной страницы: общий, выведенных фрагментов и шаблонов — одним файлом, каждый кусок один раз.
+ * Скрипт одной страницы: общий, выведенных фрагментов, шаблонов и секций — одним файлом, каждый кусок один раз.
  *
  * Кусок живёт в своей функции: имена не сталкиваются, а сбой одного не останавливает остальные. Общее для всех ставится на window.
  */
@@ -11,8 +11,9 @@ final class PageScript
     public const SHARED = -1;
     public const FRAGMENT = 0;
     public const VIEW = 1;
+    public const SECTION = 2;
 
-    /** @var array<int, array<string, array{0: int, 1: int}>> порядок => код => шаблон и редакция */
+    /** @var array<int, array<string, array{0: int, 1: int, 2?: true}>> порядок => код => шаблон и редакция; true — это секция */
     private array $pieces = [];
 
     public function add(int $order, string $code, int $viewId, int $versionId): void
@@ -20,14 +21,20 @@ final class PageScript
         $this->pieces[$order][$code] = [$viewId, $versionId];
     }
 
-    /** @return list<array{0: string, 1: int, 2: int}> */
+    /** Скрипт секции: редакции у секций свои. */
+    public function section(string $code, int $sectionId, int $versionId): void
+    {
+        $this->pieces[self::SECTION]["section:$code"] = [$sectionId, $versionId, true];
+    }
+
+    /** @return list<array{0: string, 1: int, 2: int, 3?: true}> */
     public function pieces(): array
     {
         ksort($this->pieces);
         $list = [];
         foreach ($this->pieces as $pieces) {
-            foreach ($pieces as $code => [$view, $version]) {
-                $list[] = [(string) $code, $view, $version];
+            foreach ($pieces as $code => $piece) {
+                $list[] = [(string) $code, ...$piece];
             }
         }
 

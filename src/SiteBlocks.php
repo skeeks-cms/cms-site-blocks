@@ -2,6 +2,7 @@
 namespace skeeks\siteblocks;
 
 use skeeks\cms\models\CmsSite;
+use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\cache\BlockCache;
 use skeeks\siteblocks\cache\DataTags;
 use skeeks\siteblocks\css\CssCheck;
@@ -9,6 +10,7 @@ use skeeks\siteblocks\css\Stylesheets;
 use skeeks\siteblocks\html\AuthorHtml;
 use skeeks\siteblocks\html\BlockTag;
 use skeeks\siteblocks\html\Markup;
+use skeeks\siteblocks\html\SectionHtml;
 use skeeks\siteblocks\html\TemplateBlocks;
 use skeeks\siteblocks\html\VisibleText;
 use skeeks\siteblocks\js\JsCheck;
@@ -16,6 +18,9 @@ use skeeks\siteblocks\js\PageMark;
 use skeeks\siteblocks\js\PageScript;
 use skeeks\siteblocks\js\RegisterFile;
 use skeeks\siteblocks\js\ScriptOutput;
+use skeeks\siteblocks\models\CmsSiteSectionVersion;
+use skeeks\siteblocks\section\PageState;
+use skeeks\siteblocks\section\SectionStore;
 use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
 use skeeks\siteblocks\source\CurrentPage;
@@ -91,6 +96,17 @@ class SiteBlocks extends Component
     /** Какая страница открыта, если это не та, что в запросе: предпросмотр блока. */
     public ?CurrentPage $opened = null;
 
+    /** Секции страницы: сколько их бывает, сколько HTML в одной и во всех вместе. */
+    public int $maxSections = 80;
+    public int $sectionBytes = 524288;
+    public int $pageBytes = 2097152;
+    /** Секунд на показ секций одной страницы: дальше блоки не загружают данные, а показывают запасной текст. */
+    public float $sectionsSeconds = 5.0;
+    /** @var array<int, int> черновики секций этого показа: секция => редакция, 0 — секции на сайте нет */
+    public array $sectionDrafts = [];
+    /** @var array<int, list<int>> раздел => порядок секций из черновика */
+    public array $orderDrafts = [];
+
     private ?CacheInterface $store = null;
     private Budget $page;
     private LinkLimits $pageLinks;
@@ -133,6 +149,93 @@ class SiteBlocks extends Component
         self::noticeFaq($html);
 
         return $html;
+    }
+
+    public function sections(CmsSite|int|null $site = null, string $client = ''): SectionStore
+    {
+        return new SectionStore($this, (int) ($site instanceof CmsSite ? $site->id : ($site ?? \Yii::$app->skeeks->site->id)), $client);
+    }
+
+    /**
+     * Страница из секций: вид site-sections. Секции выводятся по порядку, ошибка одной не мешает остальным. Скрытых и вне срока на
+     * странице нет вовсе, и секции, в которой после обработки ничего не осталось, — тоже.
+     */
+    public function sectionsPage(CmsTree $tree): string
+    {
+        try {
+            $state = PageState::of((int) $tree->id, $this->sectionDrafts, $this->orderDrafts[(int) $tree->id] ?? null);
+            if (!$state->sections) { // ни одна ещё не публиковалась: пустой страницы посетитель не видит
+                return \Yii::$app->skeeks->trustedHtml($tree->description_full);
+            }
+            $shown = array_keys($state->shown(Period::now($this->at)));
+            $texts = $state->texts($shown);
+        } catch (\Throwable $error) {
+            \Yii::error("Секции раздела #{$tree->id} не прочитаны: $error", self::LOG);
+
+            return \Yii::$app->skeeks->trustedHtml($tree->description_full);
+        }
+        $deadline = microtime(true) + $this->sectionsSeconds;
+        $page = '';
+        foreach ($shown as $id) {
+            try {
+                $page .= $this->section($state, $id, $texts[$id], microtime(true) > $deadline);
+            } catch (\Throwable $error) {
+                \Yii::error("Секция «{$state->sections[$id]['code']}» раздела #{$tree->id} не показана: $error", self::LOG);
+            }
+        }
+
+        return $page;
+    }
+
+    /** @param array{html: string, css: string, js: string} $texts */
+    private function section(PageState $state, int $id, array $texts, bool $late): string
+    {
+        $section = $state->sections[$id];
+        $code = $section['code'];
+        if (md5($texts['html']) !== $section['facts']['hash']) {
+            throw new BlockError('section.html', 'HTML в базе не тот, что проверяли при сохранении');
+        }
+        $marks = ['data-part' => $code] + ($section['question'] === null ? [] : ['data-common' => (string) $section['question']]);
+        if ((string) $section['facts']['root_id'] === '' && $state->anchor($id) === $code) {
+            $marks['id'] = $code;
+        }
+        // Разобрано при сохранении: здесь остаётся вписать признаки, которых автор не поставил.
+        $root = $section['facts']['root'];
+        $own = $root ? substr_replace($texts['html'], SectionHtml::attributeText(array_diff_key($marks, array_flip($root['has']))), $root['at'], 0) : $texts['html'];
+        $html = null;
+        if (!$late) {
+            $html = \Yii::$app->skeeks->trustedHtml($own);
+            // Блоки проверяются уже с данными: шаблон мог открыть тег и не закрыть его.
+            $problem = $html === $own ? null : (new SectionHtml($html, false))->error;
+            if ($problem) {
+                \Yii::error("Секция «{$code}» раздела #{$state->treeId}: после блоков её HTML не закончен ({$problem[1]}). Вместо блоков показан запасной текст", self::LOG);
+                $html = null;
+            }
+        }
+        if ($html === null) {
+            $html = '';
+            foreach (AuthorHtml::split($own) as $part) {
+                $html .= AuthorHtml::seal($part instanceof BlockTag ? $part->fallback : $part);
+            }
+            $html = \Yii::$app->skeeks->trustedHtml($html);
+            if ($problem = (new SectionHtml($html, false))->error) {
+                throw new BlockError($problem[0], 'и с запасным текстом HTML не закончен: '.$problem[1]);
+            }
+        }
+        if ($html === $own ? $section['facts']['blank'] : SectionHtml::isBlank($html)) {
+            return '';
+        }
+        if ($texts['css'] !== '') {
+            $this->stylesheets->add(Stylesheets::SECTION, Stylesheets::fileName("section-$id", (int) $section['version'], $texts['css']), fn () => $texts['css']);
+        }
+        if ($texts['js'] !== '') {
+            $this->script->section($code, $id, $section['version_id']);
+        }
+        if ($texts['css'] !== '' || $texts['js'] !== '') {
+            $this->attach();
+        }
+
+        return $root ? $html : '<section'.SectionHtml::attributeText($marks).'>'.$html.'</section>';
     }
 
     /** Новый счёт расхода. На сайте страница — это запрос; нужно там, где в одном процессе показывают много страниц. */
@@ -898,10 +1001,10 @@ class SiteBlocks extends Component
         });
     }
 
-    /** Показан ли на странице хоть один блок. */
+    /** Показан ли на странице хоть один блок или секция со своими стилями: такой странице нужны палитра и общие файлы. */
     public function isUsed(): bool
     {
-        return $this->count > 0;
+        return $this->count > 0 || $this->attached !== null;
     }
 
     /** @return array<string, array{id: int, version: int, name: string}> общие CSS и JS сайта */
@@ -956,8 +1059,9 @@ class SiteBlocks extends Component
         }
         $text = function () use ($pieces): string {
             $texts = [];
-            foreach ($pieces as [$code, $viewId, $versionId]) {
-                $texts[$code] = $this->views()->parts($viewId, $versionId)['js'];
+            foreach ($pieces as $piece) {
+                [$code, $ownerId, $versionId] = $piece;
+                $texts[$code] = isset($piece[3]) ? (string) CmsSiteSectionVersion::find()->select('js')->andWhere(['id' => $versionId, 'cms_site_section_id' => $ownerId])->scalar() : $this->views()->parts($ownerId, $versionId)['js'];
             }
 
             return PageScript::compose($texts);

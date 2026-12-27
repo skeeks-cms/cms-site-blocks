@@ -66,6 +66,20 @@ switch ($action) {
         }
         echo 'ok';
         break;
+    case 'tool': // инструмент API: имя, параметры, кто, старт
+        require_once __DIR__.'/key.php';
+        Yii::$app->user->setIdentity(CmsUser::findOne((int) $argv[5]));
+        $arguments = json_decode($argv[4], true, 32, JSON_THROW_ON_ERROR);
+        while (!is_file($argv[6])) {
+            usleep(500);
+            clearstatcache();
+        }
+        try {
+            echo 'ok '.json_encode(call($argv[3], $arguments, scripter()), JSON_UNESCAPED_UNICODE);
+        } catch (yii\base\UserException|skeeks\siteblocks\BlockError $error) {
+            echo 'refused '.($error->reason ?? $error->issueCode ?? '').' '.$error->getMessage();
+        }
+        break;
     case 'nomcp': // без cms-mcp: ни один его класс не нужен ни показу, ни набору
         spl_autoload_register(function ($class) { str_starts_with($class, 'skeeks\\cms\\mcp\\') and exit("загружен $class"); }, true, true);
         $html = Fixture::page()->prepare($argv[3]);
