@@ -97,6 +97,16 @@ test('crop.http', function () {
     };
     [$status, $body] = $get($url);
     same([200, 240, 160], [$status, ...array_slice((array) @getimagesizefromstring($body), 0, 2)], $url);
+    // адрес, который выводит шаблон: новое имя, готового файла ещё нет, и фильтр создаёт само ядро
+    view('pic-http', 'content', '{{ item.image | thumb: 60, 40, "crop", "top" }}');
+    $shown = html_entity_decode(strip_tags(show(block(news('view="pic-http" ids="'.Fixture::$ids['first'].'"')))));
+    ok(str_contains($shown, 'siteblocks-imaging-Crop'), $shown);
+    foreach ([false, true] as $webp) {
+        $new = Yii::$app->imaging->thumbnailUrlOnRequest($source, new Crop(['w' => 90, 'h' => 60, 'e' => 'center']), 'photo-'.bin2hex(random_bytes(4)), $webp);
+        [$status, $body] = $get($new);
+        $info = (array) @getimagesizefromstring($body);
+        same([200, 90, 60, $webp ? 'image/webp' : 'image/png'], [$status, $info[0] ?? 0, $info[1] ?? 0, $info['mime'] ?? ''], $new);
+    }
     $other = Yii::$app->imaging->thumbnailUrlOnRequest($source, new Crop(['w' => 241, 'h' => 161, 'e' => 'top']), 'photo', false);
     same(404, $get(str_replace('w=241', 'w=2400', $other))[0], 'параметры без подписи');
 });

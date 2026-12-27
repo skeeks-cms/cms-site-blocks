@@ -20,6 +20,7 @@ export TEST_ADMIN_ID
 code=0
 run() { name=$1; shift; timeout 60 env "$@" > /tmp/n_$name 2>&1; result=$?; echo "--- $name: $(tail -1 /tmp/n_$name | cut -c1-200)"; [ $result = 0 ] || { head -3 /tmp/n_$name | cut -c1-400; code=1; }; }
 run text-patch php cms/tests/text-patch.php
+run image-preview-filter-class php cms/tests/image-preview-filter-class.php /app/new/vendor /app/new/vendor/skeeks/cms/src/controllers/ImagePreviewController.php
 run site-revisions SITE_REVISIONS_TEST=local php cms/tests/site-revisions-stand.php
 run site-revisions-race SITE_REVISIONS_RACE_TEST=disposable php cms/tests/site-revisions-race.php
 run site-revision-migration SITE_REVISION_MIGRATION_TEST=local php cms/tests/site-revision-migration-db.php

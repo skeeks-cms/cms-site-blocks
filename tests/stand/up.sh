@@ -13,7 +13,7 @@ export MSYS_NO_PATHCONV=1
 P="$(pwd -W 2>/dev/null || pwd)"; W="$(dirname "$P")"
 CMS="${SX_CMS:-$W/cms-site-blocks-core}"; THEME="${SX_THEME:-$W/cms-theme-unify-v2-site-blocks}"
 MCP="${SX_MCP:-$W/cms-mcp-change-sets}"
-BASE_CMS="${BASE_CMS:-6.4.9.108}"; BASE_THEME="${BASE_THEME:-2.2.2.10}"; BASE_MCP="${BASE_MCP:-1.0.34}"
+BASE_CMS="${BASE_CMS:-6.4.9.109}"; BASE_THEME="${BASE_THEME:-2.2.2.10}"; BASE_MCP="${BASE_MCP:-1.0.34}"
 S="${SX_STAND:-sxblk}"; PORT="${SX_PORT:-8094}"
 SITE=skeeks-com-local-php-1; SITEDB=skeeks-com-local-db-1
 if [ "$1" = down ]; then docker rm -f $S-php $S-db 2>/dev/null; docker network rm $S-net 2>/dev/null; exit 0; fi
