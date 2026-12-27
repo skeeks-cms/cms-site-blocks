@@ -55,6 +55,8 @@ final class HtmlCleaner
         }
         // Только ASCII: кодировку задаём мы, а не <meta> внутри текста.
         $source = mb_encode_numericentity(str_replace("\0", '', mb_scrub($html, 'UTF-8')), [0x80, 0x10FFFF, 0, 0x1FFFFF], 'UTF-8');
+        // «1 < 2»: знак, за которым нет тега, — текст. libxml 2.9.4 теряет после него всё до следующего тега.
+        $source = Pcre::replace('~<(?![a-zA-Z/!?])~', '&lt;', $source);
         $previous = libxml_use_internal_errors(true);
         $dom = new \DOMDocument;
         // Закрывающих тегов нет: незакрытая кавычка в тексте забрала бы их в своё значение.

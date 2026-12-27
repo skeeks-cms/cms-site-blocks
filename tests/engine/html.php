@@ -145,6 +145,9 @@ test('clean.kept', function () {
         same('', closed("<iframe src=\"$src\"></iframe>"), "рамка без внешнего адреса: $src");
     }
     same('1 &lt; 2 &amp; 3', closed('1 < 2 & 3'));
+    foreach (['<p>от <5 до 7</p><p>1</p>' => '<p>от &lt;5 до 7</p><p>1</p>', '<p>x <= y</p><b>1</b>' => '<p>x &lt;= y</p><b>1</b>', 'а <я' => 'а &lt;я', 'a<' => 'a&lt;', '<<b>1</b>' => '&lt;<b>1</b>', '<p title="1 < 2">1</p>' => '<p title="1 &lt; 2">1</p>'] as $html => $clean) {
+        same(html_entity_decode($clean), html_entity_decode(closed($html)), 'знак «меньше» и текст после него на месте');
+    }
     same('<b>1</b>текст', closed('<b>1</b><custom-tag>текст</custom-tag>'));
 });
 test('clean.block', function () {
@@ -278,7 +281,8 @@ test('pcre.wrapper', function () {
 });
 test('pcre.refusal', function () {
     // у PCRE кончился предел: стиль, скрипт и текст не проходят проверку
-    $code = 'require '.var_export(realpath(__DIR__.'/lib.php'), true).'; use skeeks\siteblocks\{css\CssCheck, js\JsCheck, security\Executable};
+    $first = ini_get('auto_prepend_file'); // php -r его не подключает; там бывает замена расширения
+    $code = ($first ? 'require '.var_export($first, true).'; ' : '').'require '.var_export(realpath(__DIR__.'/lib.php'), true).'; use skeeks\siteblocks\{css\CssCheck, js\JsCheck, security\Executable};
         echo json_encode([CssCheck::error(".a{color:red}")[0] ?? null, JsCheck::error("a </bbbbbbbbbb")[0] ?? null, Executable::added("", "<p open=\"x\">y</p>") !== []]);';
     $process = proc_open([PHP_BINARY, '-d', 'pcre.jit=0', '-d', 'pcre.backtrack_limit=0', '-r', $code], [1 => ['pipe', 'w']], $pipes, null, ['SX_SRC' => (string) getenv('SX_SRC'), 'PATH' => getenv('PATH')]);
     same('["css.syntax","js.encoding",true]', stream_get_contents($pipes[1]));
