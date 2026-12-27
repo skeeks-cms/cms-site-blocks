@@ -44,7 +44,7 @@ final class ChangeSets
     public function __construct(private readonly SiteBlocks $blocks, private readonly int $siteId, private readonly Access $access, private readonly string $client = '')
     {
         $this->revisions = Revisions::instance() ?? throw new ChangeError('no_history', 'История текстов на этом сайте выключена, без неё набор нельзя вернуть');
-        $this->sections = $blocks->sections($siteId, $client);
+        $this->sections = $blocks->sections($siteId, $client, $access);
         $this->kinds = ['view' => new ViewKind($blocks->views($siteId)), 'text' => new TextKind($this->revisions, $siteId), 'section' => new SectionKind($this->sections), 'section_order' => new SectionOrderKind($this->sections)];
         $this->db = CmsSiteChangeSet::getDb();
     }
@@ -358,6 +358,7 @@ final class ChangeSets
     public function split(int $setId, int $treeId, string $by, array $names, string $shown): array
     {
         $this->access->assert('cms.tree.write', 'секции страницы');
+        $this->access->assert('cms.tree.read', 'деление показывает текст страницы');
         SectionStore::assertEnabled();
         $split = null;
         $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($treeId, $by, $names, $shown, &$split) {
@@ -368,7 +369,10 @@ final class ChangeSets
                 }
             }
             $this->sections->assertSplittable($tree);
-            $split = SectionSplit::of((string) $tree->description_full, $by, $names);
+            $split = $this->blocks->split((string) $tree->description_full, $by, $names);
+            if ($split->problem !== null) {
+                throw new ChangeError('split', $split->problem.'. Ничего не изменено');
+            }
             if ($split->state() !== $shown) {
                 throw new ChangeError('stale', 'Текст страницы или параметры деления не те, что были показаны. Ничего не изменено: посмотрите деление заново без confirm');
             }
@@ -726,6 +730,9 @@ final class ChangeSets
             if ($page['sections'] || $page['order'] !== null || $page['view'] && $page[1]->isSectioned()) {
                 foreach ($this->sections->warnings($page[1]->state, $after) as $warning) {
                     $warnings[] = "раздел «{$this->sections->tree($treeId)->name}»: $warning";
+                }
+                if ($page[1]->isSectioned()) {
+                    array_push($warnings, ...$this->sections->leaks($this->sections->tree($treeId)));
                 }
             }
         }

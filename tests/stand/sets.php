@@ -215,6 +215,32 @@ test('sets.locks', function () use ($fill, $blog) {
     same(0, $free, 'замок раздела ещё занят');
     same(1, (int) $other->createCommand('SELECT IS_FREE_LOCK(:n)', [':n' => $name])->queryScalar(), 'после — свободен');
 });
+test('sets.locks.order', function () use ($first, $theme) {
+    // встречные наборы не ждут друг друга: замки берутся в одном порядке, в каком бы порядке предметы ни добавляли
+    $trees = [];
+    for ($i = 0; $i < 4; $i++) {
+        $trees[] = (int) Fixture::tree(Fixture::$site, Fixture::$trees[Fixture::$site->id.'/uslugi'], "lock$i", "Замок $i")->id;
+    }
+    $steps = array_map(fn ($id) => fn ($set) => call('cms_tree_update', ['id' => $id, 'description_full' => "замок $set", 'change_set_id' => $set]), $trees);
+    $steps[] = fn ($set) => call('cms_content_element_update', ['id' => $first, 'description_full' => "замок $set", 'change_set_id' => $set]);
+    $steps[] = fn ($set) => call('cms_theme_update', ['id' => $theme->id, 'config' => ['css_code' => ".z$set{}"], 'change_set_id' => $set]);
+    $taken = [];
+    foreach ([$steps, array_reverse($steps), [$steps[3], $steps[5], $steps[0], $steps[4], $steps[2], $steps[1]]] as $n => $order) {
+        foreach ($order as $step) {
+            $step($set ??= newSet());
+        }
+        foreach (queries(fn () => publishSet($set)) as $sql) {
+            preg_match("~GET_LOCK\\('(sx-rev-\\w+)'~", $sql, $m) and $taken[$n]['names'][] = $m[1];
+            preg_match('~FROM `?\\w*(cms_tree|cms_content_element|cms_theme)`? WHERE `id` = (\\d+) FOR UPDATE~', $sql, $m) and $taken[$n]['rows'][] = "$m[1]:$m[2]";
+        }
+        $set = null;
+    }
+    ok(count(array_unique($taken[0]['names'])) === 6 && count(array_unique($taken[0]['rows'])) === 6, json_encode($taken));
+    // дальше замки берутся повторно, внутри уже взятых: порядок решают первые шесть
+    $order = fn (array $one) => [array_slice($one['names'], 0, 6), array_slice($one['rows'], 0, 6)];
+    same($order($taken[0]), $order($taken[1]), 'обратный порядок предметов');
+    same($order($taken[0]), $order($taken[2]), 'и вперемешку');
+});
 test('sets.prune', function () use ($blog, $revert) {
     // редакции, к которым набор вернёт сайт, пределом не удаляются; наборы прежних испытаний держат свои
     CmsSiteChangeSet::updateAll(['status' => 'closed'], ['cms_site_id' => Fixture::$site->id]);

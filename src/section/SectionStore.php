@@ -30,7 +30,13 @@ use yii\caching\TagDependency;
  */
 final class SectionStore
 {
-    public function __construct(private readonly SiteBlocks $blocks, private readonly int $siteId, private readonly string $client = '') {}
+    public function __construct(private readonly SiteBlocks $blocks, private readonly int $siteId, private readonly string $client = '', private readonly ?Access $access = null) {}
+
+    /** Коды и названия чужих секций — уже содержание страницы: без права читать её их нет ни в отказе, ни в замечаниях. */
+    private function canRead(): bool
+    {
+        return $this->access?->has('cms.tree.read') ?? true;
+    }
 
     /** На быстрых сайтах секции включают отдельным решением: их помощник ещё работает с текстом страницы. */
     public static function isEnabled(): bool
@@ -370,7 +376,7 @@ final class SectionStore
         }
         if (count($codes) !== count(array_unique($codes)) || count($codes) !== count($known)) {
             $lost = array_diff(array_keys($known), $codes);
-            throw new ChangeError('order', $lost ? 'В codes нет секций: '.implode(', ', $lost).'. Передайте весь список' : 'В codes код повторяется. Передайте весь список, каждую секцию один раз');
+            throw new ChangeError('order', $lost ? 'В codes нет секций: '.($this->canRead() ? implode(', ', $lost) : count($lost)).'. Передайте весь список' : 'В codes код повторяется. Передайте весь список, каждую секцию один раз');
         }
         $ids = array_combine($state->codes(), $state->ids());
 
@@ -485,16 +491,20 @@ final class SectionStore
             }
         }
         foreach ($places as $code => $sections) {
-            count($sections) > 1 and $errors[] = 'Код «'.mb_substr((string) $code, 0, 40).'» на странице не один раз: секции '.implode(', ', array_unique($sections));
+            count($sections) > 1 && !$this->canRead() and $errors[] = 'Код секции или data-part внутри неё на странице не один раз (какой — видно с правом cms.tree.read)';
+            count($sections) > 1 && $this->canRead() and $errors[] = 'Код «'.mb_substr((string) $code, 0, 40).'» на странице не один раз: секции '.implode(', ', array_unique($sections));
         }
 
-        return $errors;
+        return array_values(array_unique($errors));
     }
 
     /** @return list<string> что автору стоит поправить: сохранить это не мешает */
     public function warnings(PageState $state, ?SiteBlocks $blocks = null, ?array $only = null): array
     {
         $warnings = [];
+        if (!$this->canRead()) {
+            return $warnings;
+        }
         $sections = $state->sections;
         if ($sections && !$state->shown(Period::now())) {
             $warnings[] = 'Все секции скрыты или вне срока: у страницы с этим видом посетитель увидит пустое место, прежний текст раздела не появится';
@@ -535,6 +545,24 @@ final class SectionStore
         }
 
         return $warnings;
+    }
+
+    /**
+     * Где прежний текст страницы из секций посетитель всё же увидит: эти виды родительской страницы выводят тексты подразделов сами.
+     *
+     * @return list<string>
+     */
+    public function leaks(CmsTree $tree): array
+    {
+        $parent = trim((string) $tree->description_full.$tree->description_short) === '' ? null : $tree->parent;
+        if (!$parent || !$this->canRead()) {
+            return [];
+        }
+        $view = $parent->view_file ?: ($parent->treeType ? ($parent->treeType->view_file ?: $parent->treeType->code) : '');
+        $home = $view === 'home' && (string) (\Yii::$app->view->theme->home_view_file ?? '') === 'default';
+
+        return $view === 'content-landing' || $home
+            ? ["Страница «{$parent->name}» выводит тексты своих подразделов: там останется прежний текст этого раздела, а не секции. Уберите его или смените вид той страницы"] : [];
     }
 
     private function save(\yii\db\ActiveRecord $record): void

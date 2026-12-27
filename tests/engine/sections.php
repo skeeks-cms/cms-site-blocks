@@ -23,8 +23,16 @@ test('sections.bad', function () {
     }
     same(3, (new SectionHtml("<div>\n1\n</p></div>"))->error[2], 'строка');
     same('html.depth', (new SectionHtml(str_repeat('<div>', 150).str_repeat('</div>', 150)))->error[0]);
+    // заголовок в заголовке под третьим: лишний закрывающий тег закрыл бы верхний, а с ним и всё, что между ними
+    foreach (['<h6><div><h6><h6>1</h6></h6></div></h6>', '<h1><span><h2><h3></h3></h2></span></h1>', '<section data-part="q"><span hidden><article class="q"><!---><h6 hidden><style>.a>b{}</style><div title=">"><desc><main><!--><h6><h6 title=">"><!-- x --!></h6></h6></main><!---></desc><h1 class="q"></h1></div></h6></article></span></section>'] as $html) {
+        same('html.nested', (new SectionHtml($html, false))->error[0] ?? null, $html);
+    }
+    // часть таблицы внутри чужого тега посреди неё: браузер закрывает не то, что закрыл автор
+    foreach (['<table><colgroup><b><marquee><tfoot></tfoot></marquee></b></colgroup></table>', '<table><colgroup><main><tbody><tr><th></th></tr></tbody></main></colgroup></table>', '<div><td>1</td></div>'] as $html) {
+        same('html.place', (new SectionHtml($html, false))->error[0] ?? null, $html);
+    }
     // готовому HTML с данными записи прощается то, что соседей не меняет
-    foreach (['<table>текст</table>', '<h1><h2>1</h2></h1>'] as $html) {
+    foreach (['<table>текст</table>', '<table><div>1</div><tr><td>1</td></tr></table>', '<h1><h2>1</h2></h1>'] as $html) {
         ok((new SectionHtml($html))->error !== null && (new SectionHtml($html, false))->error === null, $html);
     }
 });

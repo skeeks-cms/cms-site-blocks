@@ -2,6 +2,7 @@
 namespace skeeks\siteblocks\section;
 
 use skeeks\siteblocks\changes\ChangeError;
+use skeeks\siteblocks\html\HtmlLexer;
 use skeeks\siteblocks\html\SectionHtml;
 use skeeks\siteblocks\html\VisibleText;
 use skeeks\siteblocks\models\CmsSiteSection;
@@ -15,15 +16,24 @@ final class SectionSplit
 {
     /** @var list<array{code: string, name: string, question: string|null, html: string, wrapped: bool}> */
     public array $pieces = [];
+    /** Почему делить незачем: столько на одной странице не поместится. Кусков тогда нет. */
+    public ?string $problem = null;
 
     private function __construct(public readonly string $by, public readonly string $text) {}
 
     /**
      * @param string $by auto, parts или tags
      * @param list<array{code?: string, name?: string, question?: string}> $names свои названия и коды, по порядку секций
+     * @param int $maxSections секций на странице @param int $maxBytes HTML на странице
      */
-    public static function of(string $text, string $by = 'auto', array $names = []): self
+    public static function of(string $text, string $by = 'auto', array $names = [], int $maxSections = 80, int $maxBytes = 2097152): self
     {
+        if (strlen($text) > $maxBytes) {
+            $split = new self($by, '');
+            $split->problem = 'Текст страницы — '.ceil(strlen($text) / 1024).' КБ, а на странице из секций можно не больше '.intdiv($maxBytes, 1024).' КБ HTML';
+
+            return $split;
+        }
         $html = new SectionHtml($text);
         if ($html->error) {
             throw new ChangeError($html->error[0], "Текст страницы нельзя разделить, строка {$html->error[2]}: {$html->error[1]}. Исправьте его через cms_html_patch и повторите");
@@ -33,7 +43,10 @@ final class SectionSplit
             throw new ChangeError('split', 'На верхнем уровне страницы нет элементов с data-part. Разделить по внешним элементам — by=tags');
         }
         $split = new self($by === 'auto' ? ($own ? 'parts' : 'tags') : $by, $text);
-        $split->cut($html);
+        $split->cut($html, $maxSections);
+        if ($split->problem !== null) {
+            return $split;
+        }
         if (implode('', array_column($split->pieces, 'html')) !== $text) {
             throw new ChangeError('split', 'Склеенные обратно секции не дают прежний текст. Ничего не изменено, сообщите разработчику');
         }
@@ -42,7 +55,7 @@ final class SectionSplit
         return $split;
     }
 
-    private function cut(SectionHtml $html): void
+    private function cut(SectionHtml $html, int $max): void
     {
         $starts = [];
         $open = false; // подряд стоящее без своего кода — одна секция
@@ -59,6 +72,11 @@ final class SectionSplit
         }
         if (!$starts) {
             throw new ChangeError('split', 'В тексте страницы нечего делить: в нём нет ни одного элемента');
+        }
+        if (count($starts) > $max) {
+            $this->problem = 'Секций вышло бы '.count($starts).", а на странице можно не больше $max. Объедините соседние элементы в тексте страницы".($this->by === 'tags' ? ' или пометьте нужные признаком data-part и делите по ним' : '');
+
+            return;
         }
         $from = 0;
         foreach ($starts as $n => [$i]) {
@@ -115,10 +133,28 @@ final class SectionSplit
                 }
             }
             $used[$code] = true;
-            $heading = Pcre::match('~<(h[1-6])\b[^>]*>(.*?)</\1\s*>~is', $piece['html'], $m) ? mb_substr(VisibleText::of($m[2]), 0, 80) : '';
+            $heading = self::heading($piece['html']);
             $this->pieces[$i] = ['code' => (string) $code, 'name' => trim((string) ($names[$i]['name'] ?? '')) ?: ($heading !== '' ? $heading : 'Секция '.($i + 1)),
                 'question' => $names[$i]['question'] ?? SectionHtml::attribute($root, 'data-common'), 'wrapped' => $root === null] + $piece;
         }
+    }
+
+    /** Первый заголовок секции — её название в списке. Не нашёлся или слишком велик — название будет по номеру. */
+    private static function heading(string $html): string
+    {
+        $inside = null;
+        foreach (HtmlLexer::tokens($html) as $token) {
+            if (!isset($token['name']) || !Pcre::match('~^h[1-6]$~D', $token['name'])) {
+                continue;
+            }
+            if ($token['type'] === 'open') {
+                $inside ??= $token['end'];
+            } elseif ($inside !== null) {
+                return $token['start'] - $inside > 4096 ? '' : mb_substr(VisibleText::of(substr($html, $inside, $token['start'] - $inside)), 0, 80);
+            }
+        }
+
+        return '';
     }
 
     private function ownCode(string $html): ?string

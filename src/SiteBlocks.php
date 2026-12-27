@@ -5,6 +5,7 @@ use skeeks\cms\models\CmsSite;
 use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\cache\BlockCache;
 use skeeks\siteblocks\cache\DataTags;
+use skeeks\siteblocks\changes\Access;
 use skeeks\siteblocks\css\CssCheck;
 use skeeks\siteblocks\css\Stylesheets;
 use skeeks\siteblocks\html\AuthorHtml;
@@ -20,6 +21,7 @@ use skeeks\siteblocks\js\RegisterFile;
 use skeeks\siteblocks\js\ScriptOutput;
 use skeeks\siteblocks\models\CmsSiteSectionVersion;
 use skeeks\siteblocks\section\PageState;
+use skeeks\siteblocks\section\SectionSplit;
 use skeeks\siteblocks\section\SectionStore;
 use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
@@ -151,9 +153,15 @@ class SiteBlocks extends Component
         return $html;
     }
 
-    public function sections(CmsSite|int|null $site = null, string $client = ''): SectionStore
+    public function sections(CmsSite|int|null $site = null, string $client = '', ?Access $access = null): SectionStore
     {
-        return new SectionStore($this, (int) ($site instanceof CmsSite ? $site->id : ($site ?? \Yii::$app->skeeks->site->id)), $client);
+        return new SectionStore($this, (int) ($site instanceof CmsSite ? $site->id : ($site ?? \Yii::$app->skeeks->site->id)), $client, $access);
+    }
+
+    /** @param list<array{code?: string, name?: string, question?: string}> $names */
+    public function split(string $text, string $by = 'auto', array $names = []): SectionSplit
+    {
+        return SectionSplit::of($text, $by, $names, $this->maxSections, $this->pageBytes);
     }
 
     /**

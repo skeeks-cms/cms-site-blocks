@@ -2,6 +2,7 @@
 namespace skeeks\siteblocks\mcp;
 
 use skeeks\siteblocks\Pcre;
+use skeeks\siteblocks\PcreError;
 use skeeks\cms\models\CmsContentElement;
 use skeeks\cms\models\CmsSite;
 use skeeks\cms\models\CmsTree;
@@ -23,6 +24,9 @@ abstract class Service
     {
         try {
             return $call();
+        } catch (PcreError $error) {
+            \Yii::warning($error, SiteBlocks::LOG);
+            throw new BlockError('text.parse', 'Текст слишком большой или записан так, что разобрать его не удалось. Ничего не изменено: упростите или разделите его');
         } catch (\yii\db\Exception $error) {
             \Yii::error($error, SiteBlocks::LOG);
             throw in_array((int) ($error->errorInfo[1] ?? 0), [1062, 1205, 1213], true)

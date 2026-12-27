@@ -333,8 +333,27 @@ test('sections.foreign', function () use ($make, $save, $get) {
     }
     foreach ($write as $tool => $arguments) {
         barred('cms.tree.write', fn () => call($tool, $arguments, keyOf(['cms.tree.write'])));
-        call($tool, $arguments, new TestKey(['cms.tree.write']));
+        $tool === 'cms_section_split' ? barred('cms.tree.read', fn () => call($tool, $arguments, new TestKey(['cms.tree.write']))) : call($tool, $arguments, new TestKey(['cms.tree.write']));
     }
+});
+test('sections.blind', function () use ($make, $save) {
+    // писать можно, читать нельзя: ни кодов, ни названий чужих секций нет ни в отказе, ни в ответе
+    $id = $make();
+    $save($id, 'secret', '<div><b data-part="hidden-part" id="x">1</b><h1>1</h1></div>', ['question' => 'Секретный вопрос посетителя']);
+    $save($id, 'other', '<p>1</p>');
+    $key = keyOf(['cms.tree.read']);
+    $leak = function (string $text) {
+        ok(!preg_match('~secret|other|hidden-part|Секция [a-z]|Секретный~u', $text), $text);
+    };
+    $leak(str_replace('В codes', '', denied('нет секций: 2', fn () => call('cms_section_order', ['tree_id' => $id, 'codes' => [], 'order_revision' => 'x'], $key))));
+    $leak(denied('не один раз', fn () => call('cms_section_save', ['tree_id' => $id, 'code' => 'hidden-part', 'name' => 'x', 'html' => 'x'], $key)) === '' ? '' : str_replace('Код секции', '', denied('не один раз', fn () => call('cms_section_save', ['tree_id' => $id, 'code' => 'hidden-part', 'name' => 'x', 'html' => 'x'], $key))));
+    $own = call('cms_section_save', ['tree_id' => $id, 'code' => 'mine', 'name' => 'Моя', 'html' => '<h1 id="x">2</h1>'], $key);
+    $leak(json_encode($own, JSON_UNESCAPED_UNICODE));
+    call('cms_section_save', ['tree_id' => $id, 'code' => 'secret', 'revision' => call('cms_section_get', ['tree_id' => $id, 'code' => 'secret'])['revision'], 'html' => '<p>2</p>']);
+    $section = CmsSiteSection::findOne(['cms_tree_id' => $id, 'code' => 'secret']);
+    $back = call('cms_revision_restore', ['object' => 'cms_site_section', 'id' => (int) $section->id, 'number' => 1], $key);
+    same(true, $back['changed']);
+    ok(!str_contains(json_encode($back, JSON_UNESCAPED_UNICODE), 'Секретный') && !isset($back['name']), json_encode($back, JSON_UNESCAPED_UNICODE));
 });
 test('sections.script', function () use ($make, $save, $edit, $on, $get, $page) {
     $id = $make();

@@ -9,7 +9,6 @@ use skeeks\siteblocks\models\CmsSiteSectionVersion;
 use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\Period;
 use skeeks\siteblocks\section\PageState;
-use skeeks\siteblocks\section\SectionSplit;
 use skeeks\siteblocks\section\SectionStore;
 use yii\base\UserException;
 
@@ -21,7 +20,7 @@ final class SectionService extends Service
 
     private function store(): SectionStore
     {
-        return $this->blocks()->sections($this->site(), $this->client());
+        return $this->blocks()->sections($this->site(), $this->client(), $this->access());
     }
 
     private function tree(array $arguments): CmsTree
@@ -65,6 +64,9 @@ final class SectionService extends Service
     private function brief(PageState $state, int $id, CmsSiteSectionVersion $version, ?\skeeks\siteblocks\models\CmsSiteChangeSet $set): array
     {
         $section = $state->sections[$id];
+        if (!$this->access()->has('cms.tree.read')) { // правил или возвращал вслепую: название и вопрос — уже содержание
+            return ['id' => $id, 'code' => $section['code']];
+        }
         $isDraft = $set && $section['version_id'] !== $section['current_id'];
 
         return ['id' => $id, 'code' => $section['code'], 'anchor' => $state->anchor($id), 'name' => (string) $section['name'], 'question' => $section['question'], 'is_shown' => $section['is_shown'], 'from' => $section['show_from'], 'until' => $section['show_until'],
@@ -212,6 +214,7 @@ final class SectionService extends Service
     {
         $this->only($arguments, ['tree_id', 'by', 'sections', 'change_set_id', 'split_state', 'confirm', 'cms_site_id']);
         $tree = $this->tree($arguments);
+        $this->access()->assert('cms.tree.read', 'деление показывает текст страницы');
         SectionStore::assertEnabled();
         $by = $this->text($arguments, 'by') ?? 'auto';
         if (!in_array($by, ['auto', 'parts', 'tags'], true)) {
@@ -235,7 +238,10 @@ final class SectionService extends Service
                 'message' => 'Секции, их порядок и вид страницы — в наборе, сайт прежний, текст раздела не изменён. Посмотреть — cms_change_set_preview, опубликовать — cms_change_set_publish.'];
         }
         $this->store()->assertSplittable($tree);
-        $split = SectionSplit::of((string) $tree->description_full, $by, $names);
+        $split = $this->blocks()->split((string) $tree->description_full, $by, $names);
+        if ($split->problem !== null) {
+            return ['tree_id' => (int) $tree->id, 'by' => $split->by, 'sections' => [], 'problems' => [$split->problem], 'warnings' => [], 'requires_confirmation' => true, 'message' => 'Так разделить нельзя, причины в problems. Ничего не изменено.'];
+        }
         $items = $problems = [];
         foreach ($split->pieces as $i => $piece) {
             try {
@@ -255,6 +261,7 @@ final class SectionService extends Service
         if (array_filter($split->pieces, fn ($piece) => $piece['wrapped'])) {
             $warnings[] = 'Секции с is_wrapped получат обёртку <section>: у соседних элементов появится лишний уровень, правила CSS вида «a + b» и «main > p» перестанут к ним подходить';
         }
+        array_push($warnings, ...$this->store()->leaks($tree));
         $tree->view_file !== 'html-content' and $warnings[] = 'Сейчас у страницы другой вид: обвязка темы (заголовок, хлебные крошки, поля по бокам) у страницы из секций не выводится';
 
         return ['tree_id' => (int) $tree->id, 'by' => $split->by, 'sections' => $items, 'problems' => $problems, 'warnings' => $warnings, 'requires_confirmation' => true] + ($problems ? [] : ['split_state' => $split->state()])

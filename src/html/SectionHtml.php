@@ -280,11 +280,13 @@ final class SectionHtml
                 }
             }
         }
-        if ($this->strict && isset(self::HEADINGS[$name]) && isset(self::HEADINGS[$parent])) {
+        // Браузер закроет внешний заголовок, а его закрывающий тег достанется следующему заголовку выше: прощается это, только когда выше его нет.
+        if (isset(self::HEADINGS[$name]) && isset(self::HEADINGS[$parent]) && ($this->strict || count(array_filter($inside, fn ($open) => isset(self::HEADINGS[$open]))) > 1)) {
             $this->fail('html.nested', "<{$name}> внутри <{$parent}>: браузер закроет внешний заголовок", $at);
         }
+        // Готовому HTML прощается лишнее прямо в таблице: браузер вынесет его целиком. Части таблицы не на своём месте — нет.
         $table = !$this->strict && $parent !== 'select' && $parent !== 'optgroup';
-        if (!($table && $name !== 'option' && $name !== 'optgroup') && isset(self::PARENTS[$name]) && $parent !== 'template' && !in_array($parent, self::PARENTS[$name], true)) {
+        if (isset(self::PARENTS[$name]) && $parent !== 'template' && !in_array($parent, self::PARENTS[$name], true)) {
             $this->fail('html.place', "<{$name}> бывает только внутри <".implode('>, <', self::PARENTS[$name]).'>', $at);
         } elseif (!$table && isset(self::CHILDREN[$parent]) && !isset(self::ANYWHERE[$name]) && !in_array($name, self::CHILDREN[$parent], true)) {
             $this->fail('html.place', "<{$name}> прямо внутри <{$parent}>: браузер вынесет его наружу", $at);

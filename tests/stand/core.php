@@ -153,6 +153,60 @@ test('core.views', function () {
         $skeeks->treeViews = $was;
     }
 });
+test('core.themes', function () {
+    // «есть ли вид» отвечает то же, что показ страницы, в каждой теме стенда: и в той, что наследует другую и добавляет свои пути
+    $module = Yii::$app->getModule('cms');
+    $was = Yii::$app->view;
+    $checked = [];
+    foreach ($was->themes as $code => $config) {
+        try {
+            $theme = Yii::createObject($config);
+        } catch (Throwable) {
+            continue;
+        }
+        $names = ['net-takogo', 'folder/net', '@app/views/net', '@app/views/modules/cms/tree/net', 'default', 'text', 'site-sections'];
+        $folders = [...array_map(fn ($folder) => "$folder/modules/cms/tree", (array) ($theme->pathMap['@app/views'] ?? [])), '@skeeks/cms/views/tree'];
+        foreach ($folders as $folder) {
+            foreach (glob(Yii::getAlias($folder, false).'/*.php') ?: [] as $file) {
+                array_push($names, basename($file, '.php'), '@app/views/modules/cms/tree/'.basename($file, '.php'));
+            }
+        }
+        $found = 0;
+        foreach (array_unique($names) as $name) {
+            $view = new class extends yii\web\View {
+                public ?string $file = null;
+                public function renderPhpFile($_file_, $_params_ = []) { $this->file = $_file_; return ''; }
+            };
+            $view->theme = clone $theme;
+            Yii::$app->set('view', $view);
+            $controller = $module->createControllerByID('tree');
+            $controller->setView($view);
+            $controller->layout = false;
+            $file = skeeks\cms\validators\ViewNameValidator::forRender($name);
+            $says = (fn () => $this->hasView($file))->call($controller);
+            $view->theme = clone $theme; // показ начинает с нетронутой темы, как на странице без этой проверки
+            try {
+                $controller->render($file);
+                $shows = $view->file;
+            } catch (yii\base\ViewNotFoundException) {
+                $shows = null;
+            }
+            same($shows !== null, $says, "$code: $name");
+            // и проверка не меняет того, что показ потом возьмёт
+            (fn () => $this->hasView($file))->call($controller);
+            if ($shows !== null) {
+                $view->file = null;
+                $controller->render($file);
+                same($shows, $view->file, "$code: $name после проверки");
+                $found++;
+            }
+        }
+        $checked[$code] = $found;
+    }
+    Yii::$app->set('view', $was);
+    echo '  | видов найдено по темам: '.json_encode($checked)."\n";
+    ok(count($checked) >= 2 && isset($checked['unify_shop']) && min($checked) >= 5, json_encode($checked));
+});
 test('core.isolated', function () {
     // показ черновика ничего не оставляет ни в общем кеше, ни в файлах
     $view = view('iso', 'content', ['item' => 'x{{ item.name }}', 'css' => '.iso{color:red}'], false);

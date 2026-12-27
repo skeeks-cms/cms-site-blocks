@@ -13,7 +13,7 @@ return [
     'набор идёт дальше без замка' => [$RV, "if (\$name === null && \$db->driverName === 'mysql') {", 'if (false) {', 'core', 'core.together'],
     'вложенная правка отпускает замок' => [$RV, 'if (isset($this->_held[$name]) && --$this->_held[$name] > 0) {', 'if (false) {', 'core', 'core.together'],
     'замки в порядке добавления' => [$RV, 'ksort($order, SORT_STRING);', '', 'core', 'core.together'],
-    'встречные наборы ждут друг друга' => [$RV, 'ksort($order, SORT_STRING);', '', 'race', 'race.sections'],
+    'встречные наборы ждут друг друга' => [$RV, 'ksort($order, SORT_STRING);', '', 'sets', 'sets.locks.order'],
     'кеш записей до завершения' => [$RV, "            // Saving has dropped the caches before the commit.\n            \$model->invalidateTableCache();", '', 'core', 'core.together'],
     'удалённое мешает вернуть остальное' => [$CS, '$this->together($set, $returning($set), null,', '$this->together($set, $set->items, null,', 'sets', 'sets.gone'],
     'удалённое без подсказки' => [$CS, "\$this->assertAlive(\$returning(\$set), ", "(fn (...\$x) => null)(\$returning(\$set), ", 'sets', 'sets.gone'],

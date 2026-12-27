@@ -90,6 +90,36 @@ test('ssets.split.refusals', function () use ($make, $split, $save, $publish) {
     denied('не опубликован', fn () => $publish($set));
     same('html-content', stored('cms_tree', $id, 'view_file'));
 });
+test('ssets.split.limits', function () use ($make, $split) {
+    // столько на страницу не поместится: ответ короткий, быстрый и без split_state
+    foreach (['many' => str_repeat('<div>x</div>', 30000), 'parts' => implode('', array_map(fn ($i) => "<div data-part=\"p-$i\">x</div>", range(1, 81))), 'big' => '<div>'.str_repeat('я', 1048577).'</div>'] as $name => $text) {
+        $id = $make($text);
+        $time = microtime(true);
+        $shown = call('cms_section_split', ['tree_id' => $id]);
+        ok(!isset($shown['split_state']) && count($shown['problems']) === 1 && str_contains($shown['problems'][0], 'не больше') && strlen(json_encode($shown)) < 4000, "$name: ".json_encode($shown, JSON_UNESCAPED_UNICODE));
+        ok(microtime(true) - $time < 3, "$name: ".(microtime(true) - $time).' с');
+        denied('не больше', fn () => call('cms_section_split', ['tree_id' => $id, 'confirm' => true, 'split_state' => 'x', 'change_set_id' => newSet()]));
+    }
+    same(80, count(call('cms_section_split', ['tree_id' => $make(str_repeat('<div>x</div>', 80))])['sections']), 'ровно предел');
+    // заголовок в полтора мегабайта и заголовок без конца: название по номеру, а не ошибка сервера
+    $shown = call('cms_section_split', ['tree_id' => $make('<div><h1>'.str_repeat('Слово ', 130000).'</h1></div><div><h2>Обычный <b>заголовок</b></h2></div>')]);
+    same(['Секция 1', 'Обычный заголовок'], array_column($shown['sections'], 'name'));
+});
+test('ssets.leaks', function () use ($make, $split) {
+    // родитель сам выводит тексты подразделов: там останется прежний
+    $id = $make();
+    $db = Yii::$app->db;
+    $parent = Fixture::$trees[Fixture::$site->id.'/uslugi']->id;
+    $seen = fn () => implode(call('cms_change_set_validate', ['change_set_id' => $GLOBALS['leakSet']])['warnings']);
+    $split($id, $GLOBALS['leakSet'] = newSet());
+    ok(!str_contains($seen(), 'выводит тексты своих подразделов'), 'обычный родитель');
+    $db->createCommand()->update('{{%cms_tree}}', ['view_file' => 'content-landing'], ['id' => $parent])->execute();
+    ok(str_contains($seen(), 'Страница «Услуги» выводит тексты своих подразделов'), $seen());
+    ok(str_contains(implode(call('cms_section_split', ['tree_id' => $make()])['warnings']), 'прежний текст'), 'и при показе деления');
+    $db->createCommand()->update('{{%cms_tree}}', ['view_file' => 'home'], ['id' => $parent])->execute();
+    ok(str_contains($seen(), 'прежний текст'), 'главная нынешней темы');
+    $db->createCommand()->update('{{%cms_tree}}', ['view_file' => null], ['id' => $parent])->execute();
+});
 test('ssets.scenario', function () use ($make, $page, $split, $save, $codes, $get, $list, $publish, $revert, $state, $anna, $borya) {
     // страница, порядок, шаблон и CSS одним набором; чужая правка; возврат с предупреждением
     $id = $make();
@@ -324,6 +354,10 @@ test('ssets.rights', function () use ($make, $save, $publish, $revert) {
     barred('cms.tree.write', fn () => $publish($set, $weak));
     $item = CmsSiteChangeSetItem::findOne(['cms_site_change_set_id' => $set]);
     barred('cms.tree.write', fn () => call('cms_change_set_save', ['change_set_id' => $set, 'change_set_state' => setState($set), 'remove_item' => (int) $item->id], $weak));
+    // повтор кода в наборе: какой он, без права читать не узнать
+    $save($id, 'aa', '<div><b data-part="secret">1</b></div>', ['change_set_id' => $twice = newSet()]);
+    $save($id, 'secret', '<p>СЕКРЕТНЫЙ ТЕКСТ</p>', ['change_set_id' => $twice]);
+    ok(!str_contains(denied('не один раз', fn () => $publish($twice, $blind)), 'secret'), 'коды из набора');
     $publish($set);
     barred('cms.tree.write', fn () => $revert($set, [], $weak));
     denied('', fn () => $save($id, 'zz', 'x', ['change_set_id' => $set]));
