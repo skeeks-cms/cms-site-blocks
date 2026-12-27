@@ -12,13 +12,13 @@ $card = fn (array $more = []) => $more + ['code' => 'post', 'source' => 'content
 
 test('api.tools', function () {
     $tools = Yii::$app->cmsMcp->getTools();
-    foreach (['cms_view_source_list', 'cms_view_source_get', 'cms_view_list', 'cms_view_get', 'cms_view_version_list', 'cms_view_draft_save', 'cms_view_validate', 'cms_view_preview', 'cms_view_publish', 'cms_view_usage_list',
+    foreach (['cms_view_source_list', 'cms_view_source_get', 'cms_view_list', 'cms_view_get', 'cms_view_version_list', 'cms_view_draft_save', 'cms_view_validate', 'cms_view_preview', 'cms_view_publish', 'cms_view_usage_list', 'cms_site_asset_get', 'cms_site_asset_save',
         'cms_change_set_list', 'cms_change_set_save', 'cms_change_set_diff', 'cms_change_set_validate', 'cms_change_set_preview', 'cms_change_set_publish'] as $name) {
         ok(isset($tools[$name]), "есть $name");
     }
     same([], preg_grep('~(view|change_set).*(delete|remove)|(delete|remove).*(view|change_set)~', array_keys($tools)), 'удаления нет');
     foreach (['cms-mcp', 'cms-rest-api'] as $resource) {
-        same([], array_diff(['cms.view.read', 'cms.view.write'], Yii::$app->oauth2Server->resources[$resource]['scopes']), "права объявлены в $resource");
+        same([], array_diff(['cms.view.read', 'cms.view.write', 'cms.view.script'], Yii::$app->oauth2Server->resources[$resource]['scopes']), "права объявлены в $resource");
     }
 });
 test('api.sources', function () {
@@ -46,7 +46,7 @@ test('api.draft', function () use ($card) {
     same([3, 2, 1], array_column(call('cms_view_version_list', ['code' => 'post'])['items'], 'version'));
 });
 test('api.draft.refusals', function () use ($card) {
-    denied('Скрипт шаблона пока не принимается', fn () => call('cms_view_draft_save', $card(['code' => 'js', 'parts' => ['item' => 'x', 'js' => 'alert(1)']])));
+    barred('cms.view.script', fn () => call('cms_view_draft_save', $card(['code' => 'js', 'parts' => ['item' => 'x', 'js' => 'alert(1)']])));
     foreach (['page', 'header', 'footer'] as $purpose) {
         denied('пока не задаются', fn () => call('cms_view_draft_save', $card(['code' => 'p', 'purpose' => $purpose])));
     }
@@ -139,7 +139,7 @@ test('api.draftset.fields', function () use ($blog, $first, $theme) {
         ['cms_tree_update', ['id' => $blog, 'attributes' => ['description_full' => 'a', 'view_file' => 'x']], 'view_file'],
         ['cms_content_element_update', ['id' => $first, 'description_full' => 'a', 'properties' => ['city' => 'x']], 'properties'],
         ['cms_theme_update', ['id' => $theme->id, 'config' => ['css_code' => 'a', 'header' => 'v1']], 'header'],
-        ['cms_theme_update', ['id' => $theme->id, 'config' => ['css_code' => 'a'], 'unset' => ['main_theme_color1']], 'main_theme_color1'],
+        ['cms_theme_update', ['id' => $theme->id, 'config' => ['css_code' => 'a'], 'unset' => ['footer_bg_color']], 'footer_bg_color'],
         ['cms_html_patch', ['object' => 'cms_tree', 'id' => $blog, 'field' => 'description_full', 'edits' => [['old' => 'а', 'new' => 'б']], 'publish' => true], 'publish'],
     ] as [$tool, $arguments, $field]) {
         denied($field, fn () => call($tool, $arguments + ['change_set_id' => $set]));
@@ -152,7 +152,7 @@ test('api.unknown', function () {
     $before = siteState();
     $set = newSet();
     $every = new class { public $client_id = 7; public $client; public function hasScope($scope) { return true; } };
-    $known = ['cms_html_patch', 'cms_tree_update', 'cms_content_element_update', 'cms_theme_update', 'cms_view_draft_save', 'cms_view_validate', 'cms_view_preview', 'cms_change_set_save', 'cms_change_set_diff', 'cms_change_set_validate', 'cms_change_set_preview', 'cms_change_set_publish'];
+    $known = ['cms_html_patch', 'cms_tree_update', 'cms_content_element_update', 'cms_theme_update', 'cms_view_draft_save', 'cms_view_validate', 'cms_view_preview', 'cms_site_asset_save', 'cms_change_set_save', 'cms_change_set_diff', 'cms_change_set_validate', 'cms_change_set_preview', 'cms_change_set_publish'];
     $refused = 0;
     foreach (Yii::$app->cmsMcp->getTools() as $name => $tool) {
         $knows = isset(((array) $tool->getInputSchema()['properties'])['change_set_id']);

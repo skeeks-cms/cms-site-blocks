@@ -8,7 +8,11 @@ use skeeks\siteblocks\models\CmsSiteChangeSet;
 use skeeks\siteblocks\models\CmsSiteChangeSetItem;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
+use skeeks\siteblocks\js\PageScript;
+use skeeks\siteblocks\security\Executable;
 use skeeks\siteblocks\SiteBlocks;
+use skeeks\siteblocks\theme\Palette;
+use skeeks\siteblocks\theme\SharedAssets;
 use skeeks\siteblocks\template\Issue;
 use yii\caching\TagDependency;
 use yii\db\Connection;
@@ -23,6 +27,7 @@ use yii\db\Query;
 final class ChangeSets
 {
     public const MAX_ITEMS = 100;
+    public const SCRIPT = 'cms.view.script';
 
     /** @var array<string, ItemKind> */
     private array $kinds;
@@ -177,7 +182,10 @@ final class ChangeSets
                     : 'В наборе уже есть черновик этого текста, и он не такой, какой вы читали. Ничего не изменено: возьмите текст и revision из cms_change_set_diff с item='.$item->id);
             }
             $text = $item->isNewRecord ? $this->revisions->shown($record, $field) : (string) $item->content;
-            $this->putText($item, TextPatch::apply($text, $edits), $live, $request);
+            $value = TextPatch::apply($text, $edits);
+            TextKind::assertValue($type, $field, $value);
+            $this->assertNoNewScript($text, $value, $field);
+            $this->putText($item, $value, $live, $request);
 
             return true;
         });
@@ -204,6 +212,7 @@ final class ChangeSets
             if ($value !== null && !is_string($value)) {
                 throw new ChangeError('no_field', "$field — строка");
             }
+            TextKind::assertValue($type, (string) $field, $value);
         }
         $items = [];
         $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($type, $id, $values, $state, $records, &$items) {
@@ -217,6 +226,7 @@ final class ChangeSets
                 if (!$item->isNewRecord && $state !== (int) $set->draft_state) {
                     throw new ChangeError('stale', "В наборе уже есть черновик $field, а change_set_state ".($state === null ? 'не передан' : 'старый').'. Ничего не изменено: посмотрите черновик через cms_change_set_diff с item='.$item->id.' и передайте change_set_state='.$set->draft_state);
                 }
+                $this->assertNoNewScript($item->isNewRecord ? $this->revisions->shown($records[$field], $field) : $item->content, $value, (string) $field);
                 $this->putText($item, $value, $this->revisions->state($records[$field])[$field]['revision'], '');
                 $changed = true;
             }
@@ -225,6 +235,78 @@ final class ChangeSets
         });
 
         return ['set' => $set, 'items' => $items];
+    }
+
+    /** Черновик сравнивается с тем, что правят: скрипт, который уже стоял, правке рядом не мешает. */
+    private function assertNoNewScript(?string $before, ?string $after, string $field): void
+    {
+        if ($added = Executable::added($before, $after, $field)) {
+            $this->access->assert(self::SCRIPT, 'в тексте появляется или меняется то, что выполняет код: '.mb_substr(mb_scrub($added[0]), 0, 120));
+        }
+    }
+
+    /** @param CmsSiteChangeSetItem[] $items */
+    private function assertScripts(array $items, bool $return): void
+    {
+        if ($this->access->has(self::SCRIPT)) {
+            return;
+        }
+        foreach ($items as $item) {
+            if ($this->kind($item)->addedScripts($item, $return)) {
+                $this->access->assert(self::SCRIPT, ($return ? 'возврат снова поставит на сайт' : 'набор добавляет или меняет').' скрипт: '.$this->label($item));
+            }
+        }
+    }
+
+    /** Есть ли в наборе скрипт, которого на сайте нет: такой просмотр идёт в песочнице. */
+    public function hasNewScripts(CmsSiteChangeSet $set): bool
+    {
+        foreach ($set->items as $item) {
+            if ($this->kind($item)->addedScripts($item)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Скрипты, которые на странице не появятся, и шрифты, которых тема не подключает. Без этого автор не узнает, почему их нет.
+     *
+     * @return list<string>
+     */
+    public function assetWarnings(CmsSiteChangeSet $set): array
+    {
+        $after = $this->blocks->withDrafts($this->drafts($set));
+        $views = $after->views($this->siteId);
+        $result = [];
+        $shared = isset($after->shared()['js']) ? $views->scripts([SharedAssets::CODES['js']]) : [];
+        $pages = [];
+        foreach ($set->items as $item) {
+            if ($item->kind === 'text' && in_array($item->object_type, [Revisions::TREE, Revisions::ELEMENT], true)) {
+                $pages[$this->label($item)] = [array_filter(array_map(fn ($tag) => $tag->attributes['view'] ?? null, SiteBlocks::tagsOf((string) $item->content))), (string) $item->content];
+            } elseif ($item->kind === 'view') {
+                $code = CmsSiteView::find()->select('code')->andWhere(['id' => $item->object_id])->scalar();
+                $pages[$this->label($item)] = [[$code], ''];
+            }
+        }
+        $output = $after->scriptOutput();
+        foreach ($pages as $name => [$codes, $html]) {
+            $text = PageScript::compose($shared + $views->scripts(array_values($codes)));
+            if ($text === '') {
+                continue;
+            }
+            $problem = $output ? SiteBlocks::overLimit($output, strlen($text), $html) : 'в настройке scriptOutput сайта указан неверный класс';
+            $problem and $result[] = "$name: скрипты на странице не появятся — $problem";
+        }
+        foreach ($set->items as $item) {
+            if ($item->object_type === Revisions::THEME && in_array($item->field, ['font_headers', 'font_texts'], true) && (string) $item->content !== '') {
+                $theme = \skeeks\cms\models\CmsTheme::findOne($item->object_id)?->objectTheme;
+                $theme && !Palette::isFontLoaded((string) $item->content, $theme) and $result[] = $this->label($item).": шрифт «{$item->content}» тема не подключает (font_css), у посетителя будет запасной";
+            }
+        }
+
+        return $result;
     }
 
     private function putText(CmsSiteChangeSetItem $item, ?string $text, string $live, string $request): void
@@ -323,7 +405,7 @@ final class ChangeSets
         $after = $this->blocks->withDrafts($drafts);
         $warnings = [];
         foreach ($set->items as $item) {
-            if ($item->kind === 'text' && $item->field !== 'css_code') {
+            if ($item->kind === 'text' && in_array($item->field, ['description_short', 'description_full', 'header_custom_html', 'footer_custom_html'], true)) {
                 foreach ($after->checkText((string) $item->content, $item->field) as $issue) {
                     $warnings[] = $this->kind($item)->title($item).' — '.$issue;
                 }
@@ -331,6 +413,7 @@ final class ChangeSets
         }
 
         $overflow = $this->texts()->overflow($set->items);
+        array_push($warnings, ...$this->assetWarnings($set));
 
         return ['conflicts' => $this->conflicts($set), 'errors' => [...($overflow ? [$overflow] : []), ...$this->viewErrors($drafts)], 'warnings' => $warnings];
     }
@@ -371,6 +454,8 @@ final class ChangeSets
             if ($errors = $this->viewErrors($this->drafts($set))) {
                 throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним. Ошибки в шаблонах", $this->lines($errors));
             }
+            // Под теми же замками, что и состояние: сравнивается то, что на сайте в эту минуту.
+            $this->assertScripts($set->items, false);
             foreach ($this->ordered($set->items) as $item) {
                 $this->kind($item)->publish($item);
                 $this->save($item);
@@ -435,6 +520,7 @@ final class ChangeSets
             if ($errors = $this->viewErrors($drafts)) {
                 throw new ChangeError('invalid', "Набор «{$set->name}» не возвращён, сайт остался прежним. С прежними редакциями сломались бы шаблоны", $this->lines($errors));
             }
+            $this->assertScripts($items, true);
             foreach ($this->ordered($items) as $item) {
                 if (!$this->kind($item)->isReturned($item)) {
                     $this->kind($item)->revert($item);

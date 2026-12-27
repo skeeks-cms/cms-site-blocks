@@ -16,7 +16,7 @@ Fixture::enter($site);
 $user = person('Анна');
 $db->createCommand()->insert('{{%cms_oauth_client}}', ['client_id' => 'stand-'.bin2hex(random_bytes(4)), 'secret_hash' => 'x', 'name' => 'Помощник', 'is_active' => 1])->execute();
 $token = bin2hex(random_bytes(24));
-$db->createCommand()->insert('{{%cms_oauth_access_token}}', ['client_id' => $db->lastInsertID, 'cms_user_id' => $user->id, 'token_hash' => skeeks\cms\oauth2\models\CmsOauthAccessToken::hashToken($token), 'scopes' => json_encode(SCOPES), 'expires_at' => time() + 3600])->execute();
+$db->createCommand()->insert('{{%cms_oauth_access_token}}', ['client_id' => $db->lastInsertID, 'cms_user_id' => $user->id, 'token_hash' => skeeks\cms\oauth2\models\CmsOauthAccessToken::hashToken($token), 'scopes' => json_encode([...SCOPES, 'cms.view.script']), 'expires_at' => time() + 3600])->execute();
 
 /** @return array{0: int, 1: string, 2: string} код, тело, заголовки */
 function http(string $path, array $options = []): array
@@ -296,6 +296,80 @@ test('rest.readonly', function () use ($draft, $hook) {
         same([503, false, false], [$status, str_contains($html, 'НЕ ПОКАЗАТЬ'), str_contains($html, '<main')], "$case: $html");
         ok(stripos($headers, 'no-store') !== false, "$case: $headers");
     }
+});
+test('rest.sandbox', function () use ($draft, $main, $hook) {
+    // скрипт из черновика по ссылке не работает от имени сайта: её может открыть вошедший сотрудник, и браузер приложил бы его куки
+    $sandbox = fn (string $headers) => preg_match('~^content-security-policy: (sandbox [^\r\n]*)~mi', $headers, $m) ? $m[1] : '';
+    [, $url] = $draft('ТЕКСТ<script>window.черновик = 1</script>');
+    [$status, $html, $headers] = http($url);
+    same([200, true], [$status, str_contains($html, 'window.черновик')]);
+    same("sandbox allow-scripts; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'", $sandbox($headers), $headers);
+    same('', $sandbox(http($draft('ТЕКСТ без скрипта')[1])[2]), 'набор без скриптов смотрят как обычную страницу');
+    // быстрый сайт: вошедшему скрипты не выдаются, а в просмотре его не узнать — песочница всегда
+    $hook('$app->params["siteBlocks"]["scriptOutput"] = \\skeeks\\siteblocks\\js\\PageMark::class;');
+    try {
+        ok($sandbox(http($draft('без скрипта')[1])[2]) !== '', 'быстрый сайт');
+    } finally {
+        $hook(null);
+    }
+    // политику, которую поставил сервер или другой обработчик, песочница не заменяет, и поздний обработчик её не снимает
+    $hook("header(\"Content-Security-Policy: img-src 'self'\"); \$app->response->on('afterPrepare', function (\$e) { \$e->sender->headers->add('Content-Security-Policy', \"font-src 'none'\"); \$e->sender->headers->set('X-Late', '1'); });");
+    try {
+        $headers = http($url)[2];
+    } finally {
+        $hook(null);
+    }
+    same(3, preg_match_all('~^content-security-policy:~mi', $headers), $headers);
+    ok(str_contains($headers, "img-src 'self'") && str_contains($headers, "font-src 'none'") && $sandbox($headers) !== '', $headers);
+});
+test('rest.theme.files', function () use ($rest, $theme, $local) {
+    // тема кладёт свои стили в общую папку файлом с именем от настроек: черновик шапки, стилей и палитры там не появляется
+    $files = fn () => glob('/app/new/frontend/web/assets/unify/*');
+    http('/sxr-page');
+    foreach ([['css_code' => '.sxr-file{color:red}'], ['header_custom_html' => '<b>x</b>'], ['main_theme_color1' => '#abcdef']] as $config) {
+        $before = $files();
+        $set = $rest('cms_change_set_save', ['name' => 'Файлы '.bin2hex(random_bytes(3))])['change_set']['id'];
+        $rest('cms_theme_update', ['id' => $theme, 'config' => $config, 'change_set_id' => $set]);
+        [$status, $html] = http($local($rest('cms_change_set_preview', ['change_set_id' => $set, 'object' => 'cms_tree', 'id' => $GLOBALS['pages']['page']])['links'][0]['url']));
+        same([200, true], [$status, str_contains($html, '--primary-color:') && !str_contains($html, 'unify-default-template-')], 'стили темы — в самой странице');
+        isset($config['main_theme_color1']) and ok(str_contains($html, '--primary-color: #abcdef'), 'с цветом из черновика');
+        same($before, $files(), json_encode($config));
+    }
+});
+test('rest.assets', function () use ($rest, $main, $pages, $local, $theme, $db) {
+    // шаблон со скриптом, общие CSS и JS, цвета и текст: просмотрены, опубликованы и возвращены одной операцией, только через API
+    $set = $rest('cms_change_set_save', ['name' => 'Всё '.bin2hex(random_bytes(3))])['change_set']['id'];
+    foreach (['css' => '.sxr-shared{color:var(--site-color-primary)}', 'js' => 'window.sxrShared = 1'] as $kind => $text) {
+        $read = $rest('cms_site_asset_get', ['kind' => $kind]);
+        $rest('cms_site_asset_save', ['kind' => $kind, 'text' => $text, 'change_set_id' => $set] + ($read['latest_version'] ? ['version' => $read['latest_version']] : []));
+    }
+    $rest('cms_view_draft_save', ['code' => 'sxr-js-'.substr(md5((string) $set), 0, 6), 'source' => 'contacts', 'parts' => ['item' => '<b class="sxr-js">1</b>', 'css' => '.sxr-js{color:red}', 'js' => 'window.sxrView = 1'], 'change_set_id' => $set]);
+    $rest('cms_tree_update', ['id' => $pages['other'], 'description_full' => '<main id="t">НОВОЕ<sx-block type="contacts" view="sxr-js-'.substr(md5((string) $set), 0, 6).'"></sx-block></main>', 'change_set_id' => $set]);
+    $rest('cms_theme_update', ['id' => $theme, 'config' => ['main_theme_color1' => '#123456'], 'change_set_id' => $set]);
+    $files = fn () => [glob('/app/new/frontend/web/uploads/site-blocks/*'), glob('/app/new/frontend/web/assets/unify/*')];
+    $before = [http('/sxr-other')[1], $files()];
+    $preview = $rest('cms_change_set_preview', ['change_set_id' => $set]);
+    same(true, $preview['sandbox']);
+    [$status, $html, $headers] = http($local($preview['links'][0]['url']));
+    same(200, $status);
+    foreach (['window.sxrShared = 1', 'window.sxrView = 1', '.sxr-shared{', '.sxr-js{', '--site-color-primary:#123456', '--primary-color: #123456', 'НОВОЕ'] as $piece) {
+        ok(str_contains($html, $piece), "в просмотре нет $piece");
+    }
+    ok(!str_contains($html, 'uploads/site-blocks') && str_contains($headers, 'sandbox allow-scripts'), $headers);
+    same($before[1], $files(), 'файлов черновика нет');
+    same($main($before[0]), $main(http('/sxr-other')[1]));
+    $rest('cms_change_set_publish', ['change_set_id' => $set, 'change_set_state' => $rest('cms_change_set_diff', ['change_set_id' => $set])['change_set']['change_set_state']]);
+    $html = http('/sxr-other')[1];
+    preg_match_all('~<link[^>]+href="([^"]+)"~', $html, $m);
+    $order = array_values(array_filter(array_map(fn ($link) => str_contains($link, 'unify-default-template') ? 'тема' : (str_contains($link, '/shared-css-') ? 'общие' : (str_contains($link, '/sxr-js-') ? 'шаблон' : '')), $m[1])));
+    same(['тема', 'общие', 'шаблон'], $order, 'порядок стилей');
+    ok(preg_match('~<script src="(/uploads/site-blocks/page-[0-9a-f]+\.js)"[^>]*integrity="(sha384-[^"]+)"~', $html, $m) === 1, 'скрипт');
+    $js = http($m[1])[1];
+    ok($m[2] === 'sha384-'.base64_encode(hash('sha384', $js, true)) && str_contains($js, 'sxrShared') && str_contains($js, 'sxrView'), $js);
+    ok(str_contains($html, '--site-color-primary:#123456'), 'палитра');
+    $rest('cms_change_set_publish', ['change_set_id' => $set, 'revert' => true]);
+    $html = http('/sxr-other')[1];
+    same([$main($before[0]), false, false], [$main($html), str_contains($html, 'site-blocks/'), str_contains($html, '--site-')], 'возвращено всё');
 });
 test('rest.views', function () use ($db, $rest, $local) {
     // просмотр записи не считается просмотром

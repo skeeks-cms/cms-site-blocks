@@ -37,6 +37,23 @@ function denied(string $says, callable $do): string
     }
     throw new Exception("не отказано: $says");
 }
+/** Не хватает права. */
+function barred(string $right, callable $do): string
+{
+    try {
+        $do();
+    } catch (yii\web\ForbiddenHttpException $error) {
+        ok(str_contains($error->getMessage(), $right), $error->getMessage());
+
+        return $error->getMessage();
+    }
+    throw new Exception("пропустило без $right");
+}
+/** Ключ со всеми правами и правом на скрипты. */
+function scripter(string $name = 'Помощник'): TestKey
+{
+    return new TestKey([...SCOPES, 'cms.view.script'], $name);
+}
 /** Сотрудник с полными правами: без него история не знает автора, а инструменты закрыты. */
 function person(string $name = 'Анна'): CmsUser
 {

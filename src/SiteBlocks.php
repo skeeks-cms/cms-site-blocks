@@ -11,6 +11,11 @@ use skeeks\siteblocks\html\BlockTag;
 use skeeks\siteblocks\html\Markup;
 use skeeks\siteblocks\html\TemplateBlocks;
 use skeeks\siteblocks\html\VisibleText;
+use skeeks\siteblocks\js\JsCheck;
+use skeeks\siteblocks\js\PageMark;
+use skeeks\siteblocks\js\PageScript;
+use skeeks\siteblocks\js\RegisterFile;
+use skeeks\siteblocks\js\ScriptOutput;
 use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
 use skeeks\siteblocks\source\CurrentPage;
@@ -26,6 +31,8 @@ use skeeks\siteblocks\template\Template;
 use skeeks\siteblocks\template\TemplateEngine;
 use skeeks\siteblocks\template\TemplateError;
 use skeeks\siteblocks\template\Type;
+use skeeks\siteblocks\theme\Palette;
+use skeeks\siteblocks\theme\SharedAssets;
 use yii\base\Component;
 use yii\caching\ArrayCache;
 use yii\caching\CacheInterface;
@@ -76,6 +83,8 @@ class SiteBlocks extends Component
     public array $drafts = [];
     /** Показ без общего кеша и без файлов стилей: предпросмотр. */
     public bool $isolated = false;
+    /** Предпросмотр в песочнице: скрипты кладутся текстом в страницу, а не файлом. */
+    public bool $sandbox = false;
     /** @var int|null на какой момент смотреть сроки from — until; null — сейчас */
     public ?int $at = null;
 
@@ -86,6 +95,7 @@ class SiteBlocks extends Component
     private Budget $page;
     private LinkLimits $pageLinks;
     private Stylesheets $stylesheets;
+    private PageScript $script;
     /** @var array<string, array{question: string, answer: string}> */
     private array $questions = [];
     /** Вид, к концу страницы которого уже подключены стили и разметка: у следующей страницы он может быть другим. */
@@ -141,6 +151,7 @@ class SiteBlocks extends Component
         $this->page = new Budget($this->pageLimits);
         $this->pageLinks = new LinkLimits($this->maxLinksInField, $this->maxPageLinks);
         $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl, $this->isolated || $this->drafts);
+        $this->script = new PageScript;
         $this->count = 0;
         $this->results = $this->questions = $this->texts = [];
     }
@@ -339,8 +350,11 @@ class SiteBlocks extends Component
             foreach ($entry['css'] as [$order, $name, $viewId, $versionId]) {
                 $this->stylesheets->add($order, $name, fn () => $views->parts($viewId, $versionId)['css']);
             }
+            foreach ($entry['js'] as [$order, $name, $viewId, $versionId]) {
+                $this->script->add($order, $name, $viewId, $versionId);
+            }
             $this->questions += $entry['questions'];
-            if ($entry['css'] || $entry['questions']) {
+            if ($entry['css'] || $entry['js'] || $entry['questions']) {
                 $this->attach();
             }
         }
@@ -395,7 +409,7 @@ class SiteBlocks extends Component
             + ($facts['site'] ? ['site' => ['name' => (string) $site->name, 'url' => (string) $site->url]] : []);
     }
 
-    /** @return array{0: array{parts: list<string|BlockTag>, empty: bool, notices: list<array{0: string, 1: string}>, css: list<array>, questions: array<string, array>}, 1: int|null} */
+    /** @return array{0: array{parts: list<string|BlockTag>, empty: bool, notices: list<array{0: string, 1: string}>, css: list<array>, js: list<array>, questions: array<string, array>}, 1: int|null} */
     private function build(array $view, SourceInterface $source, array $params, int $minItems, array $variables, SourceContext $context): array
     {
         $site = $context->site;
@@ -462,7 +476,17 @@ class SiteBlocks extends Component
             $css[] = [Stylesheets::VIEW, Stylesheets::fileName($view['code'], $view['version'], $parts['css']), $view['id'], $view['version']];
         }
 
-        return [['parts' => $result, 'empty' => $empty, 'notices' => array_values($notices), 'css' => $css, 'questions' => $questions], $list->until];
+        $js = [];
+        foreach (array_keys($fragments) as $code) {
+            if (isset($pointers[$code]) && trim($this->fragments->js($code)) !== '') {
+                $js[] = [PageScript::FRAGMENT, $code, $pointers[$code]['id'], $pointers[$code]['version']];
+            }
+        }
+        if (trim($parts['js']) !== '') {
+            $js[] = [PageScript::VIEW, $view['code'], $view['id'], $view['version']];
+        }
+
+        return [['parts' => $result, 'empty' => $empty, 'notices' => array_values($notices), 'css' => $css, 'js' => $js, 'questions' => $questions], $list->until];
     }
 
     /**
@@ -543,7 +567,7 @@ class SiteBlocks extends Component
         $source = $this->source($sourceCode);
         $context = $this->plainContext();
         $params = $attributes ? $this->params($source, $attributes + ['type' => $sourceCode]) : null;
-        $issues = $this->checkCss($parts);
+        $issues = $this->checkFiles($parts);
         if (trim($parts['item'] ?? '') === '') {
             $issues[] = new Issue('view.item', 'Нет вида элемента', 'item');
         }
@@ -647,7 +671,7 @@ class SiteBlocks extends Component
      */
     public function checkFragment(string $code, array $parts, array $params, array $drafts = []): array
     {
-        $issues = $this->checkCss($parts);
+        $issues = $this->checkFiles($parts);
         $text = (string) ($parts['item'] ?? '');
         if (trim($text) === '') {
             $issues[] = new Issue('view.item', 'Фрагмент пустой', $code);
@@ -698,9 +722,13 @@ class SiteBlocks extends Component
     }
 
     /** @return list<Issue> */
-    private function checkCss(array $parts): array
+    public function checkFiles(array $parts): array
     {
-        return array_map(fn ($error) => new Issue($error[0], $error[1], 'css', $error[2]), CssCheck::errors((string) ($parts['css'] ?? '')));
+        $issues = array_map(fn ($error) => new Issue($error[0], $error[1], 'css', $error[2]), CssCheck::errors((string) ($parts['css'] ?? '')));
+        $error = JsCheck::error((string) ($parts['js'] ?? ''));
+        $error and $issues[] = new Issue($error[0], $error[1], 'js', $error[2]);
+
+        return $issues;
     }
 
     /** Отдельный движок: проверка черновика не должна запомнить его как опубликованный фрагмент. */
@@ -853,10 +881,127 @@ class SiteBlocks extends Component
             try {
                 $this->stylesheets->register($view);
                 echo $this->faq($view);
+                echo $this->pageScript($view, (string) ob_get_contents());
             } catch (\Throwable $e) {
-                \Yii::error('Стили блоков не подключены: '.$e, self::LOG);
+                \Yii::error('Стили и скрипты блоков не подключены: '.$e, self::LOG);
             }
         });
+    }
+
+    /** Показан ли на странице хоть один блок. */
+    public function isUsed(): bool
+    {
+        return $this->count > 0;
+    }
+
+    /** @return array<string, array{id: int, version: int, name: string}> общие CSS и JS сайта */
+    public function shared(): array
+    {
+        return SharedAssets::of((int) \Yii::$app->skeeks->site->id, $this->cache(), $this->drafts);
+    }
+
+    /**
+     * Общие CSS и JS и палитра. Страница с блоками подключит их вместе со своими, в общем порядке; остальным это делается здесь.
+     *
+     * @param array<string, array{id: int, version: int, name: string}> $shared
+     */
+    public function finishPage(View $view, array $shared, string $html): void
+    {
+        $view->registerCss(Palette::css($view->theme ?: null), [], 'site-palette');
+        $views = $this->views();
+        if (isset($shared['css'])) {
+            $this->stylesheets->add(Stylesheets::SHARED, $shared['css']['name'], fn () => $views->parts($shared['css']['id'], $shared['css']['version'])['css']);
+        }
+        if (isset($shared['js'])) {
+            $this->script->add(PageScript::SHARED, SharedAssets::CODES['js'], $shared['js']['id'], $shared['js']['version']);
+        }
+        if ($this->attached !== $view) {
+            $this->stylesheets->register($view);
+            echo $this->pageScript($view, $html);
+        }
+    }
+
+    /** Чем выводить скрипты: настройка сайта. null — настройка неверна, и скриптов нет: вывести их обычным способом было бы хуже. */
+    public function scriptOutput(): ?ScriptOutput
+    {
+        // Быстрый сайт, который ещё не назвал свой способ: мимо его защиты скрипт достался бы и вошедшему.
+        $class = \Yii::$app->params['siteBlocks']['scriptOutput'] ?? (defined('QUICK_SITE') ? PageMark::class : RegisterFile::class);
+        try {
+            $output = is_string($class) || is_array($class) ? \Yii::createObject($class) : null;
+        } catch (\Throwable $error) {
+            \Yii::error('scriptOutput: '.$error->getMessage(), self::LOG);
+            $output = null;
+        }
+
+        return $output instanceof ScriptOutput ? $output : null;
+    }
+
+    /** Один файл на страницу. Имя зависит от редакций, а они не меняются. */
+    private function pageScript(View $view, string $html): string
+    {
+        $pieces = $this->script->pieces();
+        $this->script = new PageScript;
+        if (!$pieces) {
+            return '';
+        }
+        $text = function () use ($pieces): string {
+            $texts = [];
+            foreach ($pieces as [$code, $viewId, $versionId]) {
+                $texts[$code] = $this->views()->parts($viewId, $versionId)['js'];
+            }
+
+            return PageScript::compose($texts);
+        };
+        if ($this->sandbox) {
+            $text = $text();
+
+            return JsCheck::error($text) ? '' : "<script>$text</script>\n";
+        }
+        $output = $this->scriptOutput();
+        if (!$output) {
+            \Yii::error('Скрипты не выведены: params[siteBlocks][scriptOutput] — не класс ScriptOutput', self::LOG);
+
+            return '';
+        }
+        $name = 'page-'.substr(hash('sha256', serialize([(int) \Yii::$app->skeeks->site->id, $pieces, PageScript::compose(['x' => 'x'])])), 0, 32).'.js';
+        $file = \Yii::getAlias($this->cssPath).'/'.$name;
+        $about = (new BlockCache($this->cache(), 86400))->remember(['script', $name], [DataTags::site()], function () use ($text) {
+            $text = $text();
+
+            return ['integrity' => PageScript::fingerprint($text), 'size' => strlen($text)];
+        });
+        if ($problem = self::overLimit($output, $about['size'], $html)) {
+            \Yii::warning('Скрипты блоков не выведены: '.$problem.'. Страница /'.\Yii::$app->request->pathInfo, self::LOG);
+
+            return '';
+        }
+        if (!is_file($file) || filesize($file) !== $about['size']) {
+            Stylesheets::put($file, $text());
+        }
+
+        return is_file($file) ? $output->output($view, \Yii::getAlias($this->cssUrl).'/'.$name, $about['integrity']) : '';
+    }
+
+    /** Почему скрипт не поместится рядом с тем, что уже стоит на странице; null — поместится. */
+    public static function overLimit(ScriptOutput $output, int $size, string $html): ?string
+    {
+        $limits = $output->limits();
+        if (!$limits) {
+            return null;
+        }
+        $placed = $output->placed($html);
+        $total = $size;
+        foreach ($placed as $src) {
+            $total += (int) @filesize(\Yii::getAlias('@webroot').$src);
+        }
+        $kb = fn (int $bytes) => round($bytes / 1024, 1).' КБ';
+
+        return match (true) {
+            $size > $limits['file'] => 'скрипт '.$kb($size).', а на этом сайте можно '.$kb($limits['file']),
+            count($placed) + 1 > $limits['files'] => 'на странице уже '.count($placed)." скрипта, а можно {$limits['files']}",
+            $total > $limits['total'] => 'все скрипты страницы — '.$kb($total).', а можно '.$kb($limits['total']),
+            default => null,
+        };
     }
 
     /** Одна разметка FAQPage на страницу, сколько бы блоков её ни просили. */

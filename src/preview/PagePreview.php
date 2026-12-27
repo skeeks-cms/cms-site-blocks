@@ -22,6 +22,9 @@ use yii\web\Response;
  */
 final class PagePreview
 {
+    /** allow-same-origin, allow-popups и allow-top-navigation не даются: любое из них возвращает скрипту сайт. */
+    private const SANDBOX = "sandbox allow-scripts; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
+
     /** Обычному запросу это стоит одной проверки параметра. */
     public static function watch(Application $app): void
     {
@@ -131,7 +134,10 @@ final class PagePreview
     {
         $sets = new ChangeSets($app->get('siteBlocks'), (int) $app->skeeks->site->id, Access::full());
         $drafts = new Drafts;
-        foreach ($sets->find($link->setId)->items as $item) {
+        $set = $sets->find($link->setId);
+        // Сравнивается с тем, что на сайте, поэтому раньше подстановки. На быстром сайте вошедшему скрипты не выдаются, а здесь его не узнать.
+        $sandbox = $sets->hasNewScripts($set) || $app->get('siteBlocks')->scriptOutput()?->isGuarded() !== false;
+        foreach ($set->items as $item) {
             $sets->kind($item)->show($item, $drafts);
         }
         $drafts->attach();
@@ -144,8 +150,27 @@ final class PagePreview
 
         $definition = $app->getComponents()['siteBlocks'] ?? SiteBlocks::class;
         $definition = is_array($definition) ? $definition : ['class' => is_string($definition) ? $definition : SiteBlocks::class];
-        $app->set('siteBlocks', ['isolated' => true, 'at' => $link->at, 'drafts' => $drafts->views] + $definition);
+        $app->set('siteBlocks', ['isolated' => true, 'sandbox' => $sandbox, 'at' => $link->at, 'drafts' => $drafts->views] + $definition);
         $drafts->themes() and self::theme($app, $drafts->themes());
+        $sandbox and self::sandbox($app->response);
+    }
+
+    /**
+     * Черновой скрипт не должен работать от имени сайта: ссылку может открыть вошедший сотрудник, и браузер приложит его куки. В песочнице у
+     * страницы чужой источник: ни кук, ни запросов к сайту, ни отправки форм.
+     */
+    private static function sandbox(Response $response): void
+    {
+        $response->on(Response::EVENT_BEFORE_SEND, static function () use ($response) {
+            // Политики складываются. Поставленную мимо Yii он при отправке заменил бы своей.
+            foreach (headers_list() as $header) {
+                if (preg_match('~^content-security-policy:\s*(.+)$~i', $header, $m)) {
+                    $response->headers->add('Content-Security-Policy', $m[1]);
+                }
+            }
+        });
+        // Самым последним, когда PHP уже отправляет заголовки: ни один обработчик её не снимет и не заменит.
+        header_register_callback(static function () { header('Content-Security-Policy: '.self::SANDBOX, false); });
     }
 
     /**
@@ -158,6 +183,10 @@ final class PagePreview
         $theme = $app->view->theme;
         if (!$theme instanceof Theme) {
             return;
+        }
+        // Иначе тема положила бы стили с черновиком в общую папку файлом.
+        if (method_exists($theme, 'inlineTemplateCss')) {
+            $theme->inlineTemplateCss();
         }
         $theme->on(\yii\base\View::EVENT_BEFORE_RENDER, function () use ($app, $theme, $fields) {
             foreach (CmsTheme::find()->andWhere(['id' => array_keys($fields), 'cms_site_id' => (int) $app->skeeks->site->id])->all() as $record) {

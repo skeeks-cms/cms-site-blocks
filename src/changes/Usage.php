@@ -22,7 +22,7 @@ final class Usage
         $cards = $view->purpose === 'fragment' ? array_values(array_filter($templates, fn ($user) => $user->purpose !== 'fragment')) : [$view];
         // Блок в шаблоне другого блока.
         foreach ($store->all() as $other) {
-            if ($other->is_active && $other->currentVersion && $other->purpose !== 'fragment') {
+            if ($other->is_active && $other->currentVersion && $other->purpose === 'card') {
                 foreach ($this->blocks->templateTags($other->currentVersion->parts()) as $tag) {
                     if ($this->match($tag->attributes, $cards)) {
                         $templates[$other->code] = $other;

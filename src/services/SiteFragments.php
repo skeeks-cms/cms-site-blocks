@@ -20,6 +20,8 @@ final class SiteFragments implements FragmentSource
     private array $templates = [];
     /** @var array<string, string> код => стили */
     private array $css = [];
+    /** @var array<string, string> код => скрипт */
+    private array $js = [];
 
     /**
      * @param array<string, array{id: int, version: int}> $pointers опубликованные фрагменты сайта
@@ -43,7 +45,7 @@ final class SiteFragments implements FragmentSource
             $sources = [];
             foreach ($wanted ? CmsSiteViewVersion::find()->andWhere(['id' => array_keys($wanted)])->all() : [] as $version) {
                 $code = $wanted[(int) $version->id];
-                $sources[] = $this->put($code, (string) $version->item_html, $version->fragmentParams(), (string) $version->css);
+                $sources[] = $this->put($code, (string) $version->item_html, $version->fragmentParams(), (string) $version->css, (string) $version->js);
             }
         }
     }
@@ -63,6 +65,11 @@ final class SiteFragments implements FragmentSource
         }
 
         return $template;
+    }
+
+    public function js(string $code): string
+    {
+        return $this->js[$code] ?? '';
     }
 
     public function css(string $code): string
@@ -116,10 +123,11 @@ final class SiteFragments implements FragmentSource
         return $types;
     }
 
-    private function put(string $code, string $text, array $params, string $css): string
+    private function put(string $code, string $text, array $params, string $css, string $js = ''): string
     {
         $this->templates[$code] = new Template($code, $text, self::types($params, $this->blocks, $this->context));
         $this->css[$code] = $css;
+        $this->js[$code] = $js;
 
         return $text;
     }

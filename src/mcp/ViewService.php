@@ -9,7 +9,7 @@ use skeeks\siteblocks\html\BlockTag;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\services\SiteFragments;
-use skeeks\siteblocks\services\ViewStore;
+use skeeks\siteblocks\js\PageScript;
 use skeeks\siteblocks\SiteBlocks;
 use skeeks\siteblocks\source\CurrentPage;
 use skeeks\siteblocks\source\SourceContext;
@@ -56,7 +56,7 @@ final class ViewService extends Service
     public function list(array $arguments): array
     {
         $this->only($arguments, ['purpose', 'source', 'q', 'limit', 'offset', 'cms_site_id']);
-        $query = CmsSiteView::find()->andWhere(['cms_site_id' => (int) $this->site($arguments)->id])
+        $query = CmsSiteView::find()->andWhere(['cms_site_id' => (int) $this->site($arguments)->id])->andWhere(['!=', 'purpose', 'shared'])
             ->andFilterWhere(['purpose' => $this->text($arguments, 'purpose'), 'source' => $this->text($arguments, 'source')]);
         if ($q = $this->text($arguments, 'q')) {
             $query->andWhere(['or', ['like', 'code', $q], ['like', 'name', $q]]);
@@ -116,10 +116,6 @@ final class ViewService extends Service
         $code = $this->text($arguments, 'code', true);
         $parts = $this->map($arguments, 'parts') ?? [];
         $params = $this->map($arguments, 'params');
-        if (trim($parts['js'] ?? '') !== '') {
-            throw new UserException('Скрипт шаблона пока не принимается: он появится следующим шагом, с отдельным правом. Уберите js, ничего не сохранено');
-        }
-        unset($parts['js']);
         $setId = $this->number($arguments, 'change_set_id');
         $repeated = $created = false;
         $save = function () use ($store, $code, $parts, $params, $arguments, &$repeated, &$created): array {
@@ -137,7 +133,7 @@ final class ViewService extends Service
             if (!$parts && $params === null) {
                 throw new UserException('Нужны parts: {"item": "…", "wrapper": "…", "empty": "…", "css": "…"}');
             }
-            [$version, $repeated] = $store->draft($view, $parts, mb_substr((string) $this->text($arguments, 'note'), 0, 500), $params, $this->number($arguments, 'version') ?: null, $this->number($arguments, 'latest_version'));
+            [$version, $repeated] = $store->draft($view, $parts, mb_substr((string) $this->text($arguments, 'note'), 0, 500), $params, $this->number($arguments, 'version') ?: null, $this->number($arguments, 'latest_version'), $this->scriptGuard());
 
             return [$view, $version];
         };
@@ -214,7 +210,8 @@ final class ViewService extends Service
         $about = ['ok' => 'Блок показан', 'empty' => 'Показывать нечего: по этим параметрам нет записей. На странице блок пустой', 'off' => 'Сейчас вне срока from — until: на странице блока нет', 'error' => 'Блок не показан: посетитель увидел бы запасной текст'];
 
         return $data + ['status' => $result->status, 'reason' => $result->code, 'message' => $about[$result->status].($result->message === '' ? '' : '. '.$result->message),
-            'issues' => self::issues($blocks->views()->check($view, $version, array_diff_key($with, ['from' => 1, 'until' => 1]))), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices), 'html' => self::slice($result->html, 0), 'css' => self::slice($blocks->takeCss(), 0)];
+            'issues' => self::issues($blocks->views()->check($view, $version, array_diff_key($with, ['from' => 1, 'until' => 1]))), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices), 'html' => self::slice($result->html, 0), 'css' => self::slice($blocks->takeCss(), 0),
+            'js' => self::slice(PageScript::compose($blocks->views()->scripts([$view->code])), 0)];
     }
 
     /** Фрагмент сам по себе: значения передают прямо, записи и картинки ему даёт шаблон. */
@@ -248,7 +245,7 @@ final class ViewService extends Service
         $view = $this->view($arguments);
         $was = (int) $view->currentVersion?->version;
         $version = $this->blocks()->views()->version($view, $this->number($arguments, 'version', true));
-        $changed = $this->blocks()->views()->publish($view, $version, $this->map($arguments, 'with') ?? [], $this->number($arguments, 'current_version', true));
+        $changed = $this->blocks()->views()->publish($view, $version, $this->map($arguments, 'with') ?? [], $this->number($arguments, 'current_version', true), $this->scriptGuard());
 
         return ['state' => 'published', 'changed' => $changed, 'code' => $view->code, 'version' => (int) $version->version, 'previous_version' => $changed ? $was : null,
             'message' => $changed ? 'На сайте редакция '.$version->version.'.'.($was ? " Вернуть прежнюю — cms_view_publish с version=$was и current_version={$version->version}." : '') : 'Эта редакция уже на сайте, ничего не изменилось.'];
@@ -290,7 +287,10 @@ final class ViewService extends Service
         $this->site($arguments);
         $code = $this->text($arguments, 'code', true);
 
-        return $this->blocks()->views()->find($code) ?? throw self::viewUnknown($code);
+        $view = $this->blocks()->views()->find($code);
+
+        // У общих CSS и JS свои инструменты: cms_site_asset_get и cms_site_asset_save.
+        return $view && $view->purpose !== 'shared' ? $view : throw self::viewUnknown($code);
     }
 
     private function versionOf(CmsSiteView $view, ?int $number): CmsSiteViewVersion

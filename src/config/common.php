@@ -14,7 +14,8 @@ return [
             'trustedHtmlFilters' => ['site-blocks' => [\skeeks\siteblocks\SiteBlocks::class, 'filter']],
         ],
         // Прежние тексты, к которым может вернуть опубликованный набор, пределы истории не удаляют.
-        'siteRevisions' => ['keepers' => ['site-blocks' => [\skeeks\siteblocks\changes\ChangeSets::class, 'keep']]],
+        // Палитра входит в набор изменений, поэтому у её настроек есть история, как у шапки и стилей.
+        'siteRevisions' => ['themeFields' => ['header_custom_html', 'footer_custom_html', 'css_code', ...array_keys(\skeeks\siteblocks\theme\Palette::settings())], 'keepers' => ['site-blocks' => [\skeeks\siteblocks\changes\ChangeSets::class, 'keep']]],
     ],
     // Так же подключают свои источники другие пакеты. Значение null выключает источник.
     'params' => [

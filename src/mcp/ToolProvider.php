@@ -15,13 +15,15 @@ final class ToolProvider implements McpToolProviderInterface
     {
         $views = new ViewService;
         $sets = new ChangeSetService;
+        $assets = new AssetService;
+        $kind = ['type' => 'string', 'enum' => ['css', 'js'], 'description' => 'css или js.'];
         $string = fn (string $about) => ['type' => 'string', 'description' => $about];
         $int = fn (string $about) => ['type' => 'integer', 'description' => $about];
         $map = fn (string $about) => ['type' => 'object', 'description' => $about, 'additionalProperties' => ['type' => 'string']];
         $code = $string('Код шаблона: латиница, цифры, «-», «_». Он стоит в блоке: view="post-card".');
         $with = $map('Параметры блока, как в теге, например {"content": "news", "limit": "3"}. Для записей без content неизвестны их дополнительные поля.');
         $purpose = ['type' => 'string', 'enum' => ['card', 'fragment'], 'description' => 'card — вид одного элемента списка (по умолчанию); fragment — повторяемый кусок: кнопка, метка.'];
-        $parts = ['type' => 'object', 'description' => 'Части. item — один элемент (у фрагмента — весь текст), wrapper — обёртка с {{ items }}, empty — если записей нет, css — стили.', 'properties' => array_fill_keys(['item', 'wrapper', 'empty', 'css'], ['type' => 'string'])];
+        $parts = ['type' => 'object', 'description' => 'Части. item — один элемент (у фрагмента — весь текст), wrapper — обёртка с {{ items }}, empty — если записей нет, css — стили, js — скрипт: один раз на страницу, в своей функции, свои блоки ищет по [data-sx-block]. Для js нужно право cms.view.script.', 'properties' => array_fill_keys(['item', 'wrapper', 'empty', 'css', 'js'], ['type' => 'string'])];
         $params = $map('Только у фрагмента: имя параметра => вид. Виды: string, int, float, bool, date, url, html, image или источник (content=news). «?» на конце — можно не передавать, «[]» — список. Пример: {"text": "string", "url": "url?"}.');
         $setId = $int('Набор изменений из cms_change_set_save.');
         $setState = $int('change_set_state из последнего ответа о наборе. Если набор с тех пор меняли, будет отказ.');
@@ -50,14 +52,20 @@ final class ToolProvider implements McpToolProviderInterface
                 ['code' => $code, 'version' => $int('Какую редакцию поставить.'), 'current_version' => $int('published_version, которую вы видели; 0 — шаблон ещё не публиковали. Если на сайте уже другая, будет отказ.'), 'with' => $with], ['code', 'version', 'current_version']),
             $this->tool('cms_view_usage_list', 'Где стоит шаблон или фрагмент: другие шаблоны, места и страницы.', 'cms.view.read', [$views, 'usage'], ['code' => $code] + $page, ['code']),
 
+            $this->tool('cms_site_asset_get', 'Общие CSS и JS сайта: текст, редакции и имена переменных палитры. Подключаются на каждой странице: тема, общие, фрагменты, шаблоны.', 'cms.view.read', [$assets, 'get'],
+                ['kind' => $kind, 'version' => $int('Номер редакции; без него — та, что на сайте, или последняя.'), 'text_offset' => $int('Продолжение длинного текста: next_offset из ответа.')], ['kind']),
+            $this->tool('cms_site_asset_save', 'Сохранить общий CSS или JS сайта целиком. Без change_set_id виден на сайте сразу, с ним — черновик набора. Правка — с version, которую читали. Вернуть прежнюю редакцию: publish_version и version, которая на сайте. Для js нужно право cms.view.script.', 'cms.view.write', [$assets, 'save'],
+                ['kind' => $kind, 'text' => $string('Весь текст; пустая строка убирает его со страниц.'), 'version' => $int('Редакция, которую вы читали; первый раз не нужна.'), 'latest_version' => $int('Последняя редакция, если правите не её: только после отказа с этим номером.'),
+                    'publish_version' => $int('Поставить на сайт готовую редакцию вместо text.'), 'note' => $string('Что изменено, одной строкой.'), 'change_set_id' => $setId], ['kind']),
+
             $this->tool('cms_change_set_list', 'Наборы изменений сайта, новые первыми.', self::READ, [$sets, 'list'], ['status' => ['type' => 'string', 'enum' => ['open', 'published', 'returned', 'closed']]] + $page),
-            $this->tool('cms_change_set_save', 'Набор изменений: шаблоны, тексты страниц, шапка, подвал и CSS темы готовятся черновиками и выходят на сайт одной операцией. Создать: {"name": "Новая главная"}, дальше передавать change_set_id в cms_view_draft_save, cms_html_patch, cms_tree_update, cms_content_element_update, cms_theme_update. С change_set_id — одно действие за вызов: name (переименовать), add_view, remove_item, accept, close.', self::WRITE, [$sets, 'save'],
+            $this->tool('cms_change_set_save', 'Набор изменений: шаблоны, тексты страниц, шапка, подвал, CSS и палитра темы, общие CSS и JS готовятся черновиками и выходят на сайт одной операцией. Создать: {"name": "Новая главная"}, дальше передавать change_set_id в cms_view_draft_save, cms_site_asset_save, cms_html_patch, cms_tree_update, cms_content_element_update, cms_theme_update. С change_set_id — одно действие за вызов: name (переименовать), add_view, remove_item, accept, close.', self::WRITE, [$sets, 'save'],
                 ['change_set_id' => $setId, 'change_set_state' => $setState, 'name' => $string('Название.'), 'remove_item' => $int('Убрать предмет из набора: item из cms_change_set_diff.'),
                     'accept' => ['type' => 'object', 'description' => 'На сайте с тех пор изменили то же самое, а черновик всё равно верен: {"item": 5, "published_revision": "…"} из cms_change_set_diff.', 'properties' => ['item' => ['type' => 'integer'], 'published_revision' => ['type' => 'string']]],
                     'add_view' => ['type' => 'object', 'description' => 'Добавить готовую редакцию шаблона: {"code": "post-card", "version": 3}.', 'properties' => ['code' => ['type' => 'string'], 'version' => ['type' => 'integer']]],
                     'close' => ['type' => 'boolean', 'description' => 'Закрыть без публикации.']]),
             $this->tool('cms_change_set_diff', 'Что в наборе и чем это отличается от сайта. С item — черновик и нынешний текст целиком.', self::READ, [$sets, 'diff'],
-                ['change_set_id' => $setId, 'item' => $int('Номер предмета.'), 'part' => $string('Часть шаблона: item, wrapper, empty, css, params.'), 'text_offset' => $int('Продолжение длинного текста: next_offset из ответа.')], ['change_set_id']),
+                ['change_set_id' => $setId, 'item' => $int('Номер предмета.'), 'part' => $string('Часть шаблона: item, wrapper, empty, css, js, params.'), 'text_offset' => $int('Продолжение длинного текста: next_offset из ответа.')], ['change_set_id']),
             $this->tool('cms_change_set_validate', 'Проверить набор целиком: ошибки шаблонов вместе с их фрагментами, чужие правки на сайте с начала черновика, блоки в текстах.', self::READ, [$sets, 'validate'], ['change_set_id' => $setId], ['change_set_id']),
             $this->tool('cms_change_set_preview', 'Ссылки на страницы сайта с черновиками набора: открываются без входа 30 минут. Без object — страницы из набора или главная.', self::READ, [$sets, 'preview'],
                 ['change_set_id' => $setId, 'object' => ['type' => 'string', 'enum' => ['cms_tree', 'cms_content_element']], 'id' => $int('Номер раздела или записи.'), 'at' => $at], ['change_set_id']),

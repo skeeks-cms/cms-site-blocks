@@ -2,20 +2,20 @@
 # Внутри контейнера стенда: наборы рядом, поломки и замеры — после них, чтобы не мешать друг другу.
 cd /app/new/vendor/skeeks/cms-site-blocks || exit 1
 code=0
-for s in show attack links current fragments cache load processes api sets crop core; do timeout 60 php tests/stand/run.php $s > /tmp/r_$s 2>&1 & eval p_$s=$!; done
+for s in show attack links current fragments cache load processes api sets assets crop core; do timeout 60 php tests/stand/run.php $s > /tmp/r_$s 2>&1 & eval p_$s=$!; done
 timeout 60 php tests/stand/migration.php > /tmp/r_migration 2>&1 & p_migration=$!
-for s in show attack links current fragments cache load processes api sets crop core migration; do eval wait \$p_$s || code=1; done
+for s in show attack links current fragments cache load processes api sets assets crop core migration; do eval wait \$p_$s || code=1; done
 # Гонки — отдельно: им нужны свободные процессоры, иначе одновременности не выйдет.
 timeout 60 php tests/stand/run.php race > /tmp/r_race 2>&1 || code=1
 timeout 200 sh tests/stand/neighbors.sh > /tmp/r_neighbors 2>&1 & p_neighbors=$!
 timeout 240 sh tests/stand/composer.sh > /tmp/r_composer 2>&1 || code=1
 wait $p_neighbors || code=1
 timeout 60 php tests/stand/pages.php > /tmp/r_pages 2>&1 || code=1
-timeout 100 php tests/stand/rest.php > /tmp/r_rest 2>&1 || code=1
+timeout 150 php tests/stand/rest.php > /tmp/r_rest 2>&1 || code=1
 timeout 60 php tests/stand/bench.php > /tmp/r_bench 2>&1 || code=1
 timeout 200 env SX_JOBS=6 php tests/stand/mutate.php > /tmp/r_mutate 2>&1 & p_mutate=$!
 timeout 200 env SX_JOBS=6 php tests/stand/mutate.php sets > /tmp/r_mutate_sets 2>&1 & p_mutate_sets=$!
 wait $p_mutate || code=1; wait $p_mutate_sets || code=1
-timeout 300 php tests/stand/mutate-preview.php > /tmp/r_mutate_preview 2>&1 || code=1
-for s in show attack links current fragments cache load processes api sets race crop core migration neighbors composer pages rest bench mutate mutate_sets mutate_preview; do echo "=== $s"; cat /tmp/r_$s; done
+timeout 400 php tests/stand/mutate-preview.php > /tmp/r_mutate_preview 2>&1 || code=1
+for s in show attack links current fragments cache load processes api sets race assets crop core migration neighbors composer pages rest bench mutate mutate_sets mutate_preview; do echo "=== $s"; cat /tmp/r_$s; done
 exit $code

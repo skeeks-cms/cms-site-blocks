@@ -75,6 +75,10 @@ switch ($action) {
         $transaction->rollBack();
         echo 'ok';
         break;
+    case 'output': // быстрый сайт без настройки scriptOutput
+        define('QUICK_SITE', ['id' => 1]);
+        echo get_class(Yii::$app->get('siteBlocks')->scriptOutput());
+        break;
     case 'raw': // мимо моделей
         CmsContentElement::updateAll(['name' => $argv[4]], ['id' => (int) $argv[3]]);
         break;

@@ -6,6 +6,8 @@ use skeeks\cms\models\CmsTheme;
 use skeeks\cms\revision\Revisions;
 use skeeks\siteblocks\models\CmsSiteChangeSetItem;
 use skeeks\siteblocks\preview\Drafts;
+use skeeks\siteblocks\security\Executable;
+use skeeks\siteblocks\theme\Palette;
 use yii\db\ActiveRecord;
 
 /** Текст с историей: раздел, запись, настройка темы. Правила истории — Revisions ядра. */
@@ -39,6 +41,14 @@ final class TextKind implements ItemKind
         }
 
         return $record;
+    }
+
+    /** Настройки палитры тема вставляет в CSS без экранирования, поэтому в черновик попадает только проверенное. */
+    public static function assertValue(string $type, string $field, ?string $value): void
+    {
+        if ($type === Revisions::THEME && ($error = Palette::error($field, $value))) {
+            throw new ChangeError('bad_value', $error.'. Ничего не изменено');
+        }
     }
 
     private function live(CmsSiteChangeSetItem $item): ActiveRecord
@@ -168,6 +178,16 @@ final class TextKind implements ItemKind
         }
 
         return null;
+    }
+
+    public function addedScripts(CmsSiteChangeSetItem $item, bool $return = false): array
+    {
+        if ($return && !$item->after_id) {
+            return [];
+        }
+        $now = $this->revisions->value($this->live($item), $item->field);
+
+        return Executable::added($now, $return ? $this->before($item)->getText() : $item->content, $item->field);
     }
 
     public function show(CmsSiteChangeSetItem $item, Drafts $drafts): void

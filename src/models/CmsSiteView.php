@@ -17,7 +17,7 @@ use skeeks\cms\base\ActiveRecord;
  */
 class CmsSiteView extends ActiveRecord
 {
-    public const PURPOSES = ['card', 'page', 'fragment', 'header', 'footer'];
+    public const PURPOSES = ['card', 'page', 'fragment', 'header', 'footer', 'shared'];
 
     public static function tableName()
     {
@@ -30,7 +30,7 @@ class CmsSiteView extends ActiveRecord
             [['cms_site_id', 'code', 'name'], 'required'],
             ['purpose', 'default', 'value' => 'card'],
             ['source', 'default', 'value' => ''],
-            ['source', 'required', 'when' => fn (self $view) => $view->purpose !== 'fragment', 'message' => 'Укажите источник данных шаблона.'],
+            ['source', 'required', 'when' => fn (self $view) => !in_array($view->purpose, ['fragment', 'shared'], true), 'message' => 'Укажите источник данных шаблона.'],
             [['cms_site_id', 'current_version_id'], 'integer'],
             ['is_active', 'boolean'],
             ['code', 'match', 'pattern' => '~^[a-z0-9][a-z0-9_-]{0,63}$~D', 'message' => 'Код шаблона: строчные латинские буквы, цифры, «-» и «_», до 64 знаков.'],

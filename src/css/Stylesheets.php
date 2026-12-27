@@ -13,23 +13,26 @@ use yii\web\View;
  */
 final class Stylesheets
 {
-    /** Порядок в странице: фрагменты раньше шаблонов, шаблон может их уточнить. */
+    /** Порядок в странице: общие, фрагменты, шаблоны — каждый следующий может уточнить прежнее. */
+    public const SHARED = -1;
     public const FRAGMENT = 0;
     public const VIEW = 1;
 
+    private const NOTHING = [self::SHARED => [], self::FRAGMENT => [], self::VIEW => []];
+
     /** @var array<int, array<string, true>> */
-    private array $files = [self::FRAGMENT => [], self::VIEW => []];
+    private array $files = self::NOTHING;
 
     /** @var array<int, array<string, string>> */
-    private array $texts = [self::FRAGMENT => [], self::VIEW => []];
+    private array $texts = self::NOTHING;
 
     /** @param bool $inline предпросмотр: стили черновика не пишутся в файл, который может открыть любой, а кладутся в саму страницу */
     public function __construct(private readonly string $path, private readonly string $url, private readonly bool $inline = false) {}
 
     public function takeText(): string
     {
-        $text = implode("\n", $this->texts[self::FRAGMENT] + $this->texts[self::VIEW]);
-        $this->texts = [self::FRAGMENT => [], self::VIEW => []];
+        $text = implode("\n", $this->texts[self::SHARED] + $this->texts[self::FRAGMENT] + $this->texts[self::VIEW]);
+        $this->texts = self::NOTHING;
 
         return $text;
     }
@@ -71,8 +74,8 @@ final class Stylesheets
 
             return;
         }
-        $files = array_keys($this->files[self::FRAGMENT] + $this->files[self::VIEW]);
-        $this->files = [self::FRAGMENT => [], self::VIEW => []];
+        $files = array_keys($this->files[self::SHARED] + $this->files[self::FRAGMENT] + $this->files[self::VIEW]);
+        $this->files = self::NOTHING;
         $after = array_keys(array_filter($view->assetBundles));
         foreach ($files as $name) {
             $key = 'site-blocks/'.$name;
@@ -91,19 +94,27 @@ final class Stylesheets
 
             return false;
         }
+        if (self::put($file, $css)) {
+            return true;
+        }
+        \Yii::error("Стили $name не записаны в ".dirname($file), SiteBlocks::LOG);
+
+        return false;
+    }
+
+    /** Файл появляется целиком или не появляется: рядом его может читать другой процесс. */
+    public static function put(string $file, string $text): bool
+    {
         try {
             FileHelper::createDirectory(dirname($file));
             $temporary = $file.'.'.bin2hex(random_bytes(6));
-            if (file_put_contents($temporary, $css) === strlen($css) && rename($temporary, $file)) {
+            if (file_put_contents($temporary, $text) === strlen($text) && rename($temporary, $file)) {
                 return true;
             }
             @unlink($temporary);
         } catch (\Throwable $e) {
-            \Yii::error("Стили $name не записаны: ".$e->getMessage(), SiteBlocks::LOG);
-
-            return false;
+            \Yii::error("Файл $file не записан: ".$e->getMessage(), SiteBlocks::LOG);
         }
-        \Yii::error("Стили $name не записаны в ".dirname($file), SiteBlocks::LOG);
 
         return false;
     }

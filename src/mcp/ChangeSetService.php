@@ -197,8 +197,11 @@ final class ChangeSetService extends Service
             $links[] = ['title' => (string) $page->name, 'url' => PreviewLink::sign($set, (string) $page->getUrl(true), $moment)] + ($page->active === 'Y' ? [] : ['warning' => 'Страница выключена: посетителю она не открывается, запись не откроется и здесь']);
         }
 
-        return ['state' => 'draft', 'change_set' => self::brief($set), 'links' => $links, 'expires_at' => time() + PreviewLink::SECONDS,
-            'message' => 'Ссылки открываются без входа 30 минут, показывают сайт с черновиками набора и ничего не меняют. Ссылки внутри страницы ведут на обычный сайт.'];
+        $scripts = $sets->hasNewScripts($set);
+        $warnings = $sets->assetWarnings($set);
+
+        return ['state' => 'draft', 'change_set' => self::brief($set), 'links' => $links, 'expires_at' => time() + PreviewLink::SECONDS] + ($warnings ? ['warnings' => $warnings] : []) + ['sandbox' => $scripts,
+            'message' => ($scripts ? 'В наборе есть новый скрипт, поэтому страница открывается в песочнице: скрипт работает, но шрифты и значки с самого сайта не загрузятся, а формы не отправятся. ' : '').'Ссылки открываются без входа 30 минут, показывают сайт с черновиками набора и ничего не меняют. Ссылки внутри страницы ведут на обычный сайт.'];
     }
 
     public function publish(array $arguments): array

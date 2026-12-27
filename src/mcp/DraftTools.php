@@ -9,11 +9,10 @@ final class DraftTools extends Service implements ChangeSetsInterface
 {
     private const RECORDS = ['cms_tree_update' => 'cms_tree', 'cms_content_element_update' => 'cms_content_element'];
     private const TEXTS = ['description_short', 'description_full'];
-    private const THEME = ['header_custom_html', 'footer_custom_html', 'css_code'];
 
     public function draftTools(): array
     {
-        $id = ['change_set_id' => ['type' => 'integer', 'description' => 'Набор изменений из cms_change_set_save: меняется только его черновик, сайт остаётся прежним. В набор входят лишь тексты, другие поля в том же вызове — отказ.']];
+        $id = ['change_set_id' => ['type' => 'integer', 'description' => 'Набор изменений из cms_change_set_save: меняется только его черновик, сайт остаётся прежним. В набор входят тексты, а у темы ещё палитра: main_theme_color1, main_theme_color2, text_color, bg_color, second_bg_color, font_headers, font_texts, base_radius, base_padding, sx_container_width. Другие поля в том же вызове — отказ. Новый или изменённый скрипт требует права cms.view.script.']];
         $state = ['change_set_state' => ['type' => 'integer', 'description' => 'Состояние набора из последнего ответа; нужно, когда черновик этого текста в наборе уже есть.']];
 
         return ['cms_html_patch' => $id, 'cms_tree_update' => $id + $state, 'cms_content_element_update' => $id + $state, 'cms_theme_update' => $id + $state];
@@ -65,12 +64,13 @@ final class DraftTools extends Service implements ChangeSetsInterface
         if (!is_array($config) || !is_array($unset) || array_filter($unset, fn ($name) => !is_string($name))) {
             throw new UserException('config — объект, unset — список ключей');
         }
-        $this->only($config + array_flip($unset), self::THEME);
+        $this->only($config + array_flip($unset), \Yii::$app->siteRevisions->themeFields);
         if ($twice = array_intersect(array_keys($config), $unset)) {
             throw new UserException('И в config, и в unset: '.implode(', ', $twice));
         }
         foreach ($config as $name => $value) {
-            is_string($value) or throw new UserException("config.$name — строка; убрать значение — через unset");
+            is_string($value) || is_int($value) or throw new UserException("config.$name — строка; убрать значение — через unset");
+            $config[$name] = (string) $value;
         }
 
         return $config + array_fill_keys($unset, null);

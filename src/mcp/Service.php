@@ -40,6 +40,16 @@ abstract class Service
         return new Access(fn (string $right) => !$token || $token->hasScope($right));
     }
 
+    /** Скрипт шаблона и общий скрипт сохраняет и ставит на сайт только тот, у кого есть право на скрипты. */
+    protected function scriptGuard(): \Closure
+    {
+        return function (string $was, string $new): void {
+            if (trim($new) !== '' && $new !== $was) {
+                $this->access()->assert(ChangeSets::SCRIPT, 'скрипт добавляется или меняется');
+            }
+        };
+    }
+
     private function mcp(): ?\skeeks\cms\mcp\McpComponent
     {
         $mcp = \Yii::$app->get('cmsMcp', false);

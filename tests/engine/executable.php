@@ -1,0 +1,53 @@
+<?php
+// Что в HTML автора выполняет код. Рядом с каждым обходом — запись, которая кода не выполняет: её отказывать незачем.
+use skeeks\siteblocks\security\Executable;
+
+$runs = [
+    'script' => '<script>a()</script>', 'script.src' => '<SCRIPT/x src=/a.js></SCRIPT >', 'script.module' => '<script type="module">a</script>', 'script.map' => '<script type="importmap">{}</script>', 'script.rules' => '<script type=speculationrules>{}</script>',
+    'script.unknown' => '<script type="text/template">x</script>', 'script.mark' => '<script type="text/sx-page" src="/uploads/a.js" integrity="x"></script>', 'script.type.twice' => '<script type="text/javascript" type="application/json">a()</script>',
+    'script.type.params' => '<script type="application/json;x">a()</script>', 'script.open' => 'x<script>a()', 'script.double' => '<script type="application/json"><!--<script></script>-->a()</script>', 'script.json.markup' => '<svg><script type="application/json"><img src=x onerror=a()></script></svg>',
+    'on' => '<img src=x onerror=a()>', 'on.upper' => '<IMG SRC=x OnError="a()">', 'on.slash' => '<img/src="x"/onerror=a()>', 'on.newline' => "<img src=x\nonerror\n=\na()>", 'on.unknown' => '<p ontoggle=a()>',
+    'href' => '<a href="javascript:a()">x</a>', 'href.entity' => '<a href="&#106;avascript&colon;a()">x</a>', 'href.entity.bare' => '<a href="&#0000106avascript:a()">x</a>', 'href.hex' => '<a href="&#x6A&#x61vascript:a()">x</a>', 'href.tab' => "<a href=\"java\tscr\nipt:a()\">x</a>", 'href.tab.entity' => '<a href="java&Tab;script&NewLine;:a()">x</a>',
+    'href.space' => '<a href=" &#1; javascript:a()">x</a>', 'vbscript' => '<a href=vbscript:a>x</a>', 'formaction' => '<button formaction="javascript:a()">x</button>', 'action' => '<form action=javascript:a()>', 'xlink' => '<svg><a xlink:href="javascript:a()">x</a></svg>',
+    'animate' => '<svg><a><animate attributeName="href" values="x;javascript:a()"/>x</a></svg>', 'set' => '<svg><set attributeName=href to="&#106;avascript:a()"/></svg>', 'data' => '<iframe src="data:text/html,<script>a()</script>"></iframe>', 'data.iframe.image' => '<iframe src="data:image/svg+xml,x"></iframe>', 'data.use' => '<svg><use href="data:image/svg+xml,x#a"/></svg>',
+    'srcdoc' => '<iframe srcdoc="x"></iframe>', 'base' => '<base href=//x>', 'object' => '<object data=/a></object>', 'embed' => '<embed src=/a>', 'refresh' => '<meta http-equiv=refresh content="0;url=javascript:a()">', 'meta.csp' => '<meta http-equiv="Content-Security-Policy" content="x">',
+    'style.svg' => '<svg><style><img src=x onerror=a()></style></svg>', 'noscript' => '<noscript><p title="</noscript><img src=x onerror=a()>">', 'textarea' => '<textarea></textarea><img src=x onerror=a()>', 'title.svg' => '<svg><title><img src=x onerror=a()></title></svg>',
+    'open.tag' => '<p title="x', 'open.quote' => '<p title="x>y</p>', 'open.comment' => '<!-- x', 'open.style' => '<style>a{}', 'comment.bang' => '<!-- --!><img src=x onerror=a()>-->', 'comment.short' => '<!--><img src=x onerror=a()>-->', 'comment.dash' => '<!---><img src=x onerror=a()>-->',
+    'cdata' => '<![CDATA[><img src=x onerror=a()>]]>', 'bogus' => '<?x ><img src=x onerror=a()>?>', 'quote.name' => '<p title="a"onerror=a()>', 'plaintext' => '<plaintext>x', 'template' => '<template><img src=x onerror=a()></template>', 'svg.script.short' => '<svg><script href="data:,a()"/></svg>',
+];
+$quiet = ['text' => 'onclick="a()" javascript:a()', 'link' => '<a href="/x?u=javascript:a()" title="про onclick">x</a>', 'json' => '<script type="application/ld+json">{"a":"b"}</script>', 'json.case' => '<script type=" Application/JSON ">{}</script>', 'comment' => '<!-- <script>a()</script> -->', 'image' => '<img src="data:image/png;base64,AA==" alt="a > b">',
+    'style' => '<style>a{color:red}</style><p style="color:red">x</p>', 'form' => '<form action="/x"><input name=on></form>', 'block' => '<sx-block type="content" view="a"></sx-block>', 'iframe' => '<iframe src="https://maps.example/x"></iframe>', 'less' => 'a < b и <3', 'textarea' => '<textarea>1 < 2</textarea>'];
+foreach ($runs as $name => $html) {
+    test("runs.$name", fn () => ok(Executable::added('', "<p>до</p>$html") !== [], $html));
+}
+test('runs.not', function () use ($quiet) {
+    foreach ($quiet as $name => $html) {
+        same([], Executable::added('', "<p>до</p>$html<p>после</p>"), "$name: $html");
+    }
+});
+test('runs.beside', function () {
+    // уже стоящий скрипт правке рядом не мешает; тронули его — добавили
+    $page = '<h1>A</h1><script>go(1)</script><a onclick="x()">b</a><script>go(1)</script>';
+    foreach ([str_replace('<h1>A', '<h1>Б', $page), '<script>go(1)</script><script>go(1)</script><a onclick="x()">b</a><h1>A</h1>', '<h1>A</h1><script>go(1)</script>', '', '<h1>A</h1><!-- <script>go(1)</script> -->'] as $new) {
+        same([], Executable::added($page, $new), $new);
+    }
+    foreach ([str_replace('go(1)</script><a', 'go(2)</script><a', $page), $page.'<script>go(1)</script>', str_replace('x()', 'y()', $page), str_replace('<script>', '<script async>', $page)] as $new) {
+        ok(Executable::added($page, $new) !== [], $new);
+    }
+    ok(Executable::added('<!-- <script>a()</script> -->', '<script>a()</script>') !== [], 'раскомментирован');
+    ok(Executable::added('<p title="<script>a()</script>">x</p>', '<p title=""><script>a()</script>">x</p>') !== [], 'вышел из атрибута');
+    // двойное «<!--<script>»: текст, который браузер считает продолжением скрипта, правкой рядом не считается
+    ok(Executable::added('<script><!--<script>x</script>ТЕКСТ</script>', '<script><!--<script>x</script>evil()</script>') !== [], 'продолжение скрипта');
+});
+test('runs.around', function () {
+    // обёртка, которая оживляет код, стоявший текстом, — тоже добавление; картинка SVG рядом со скриптом — нет
+    foreach (['<template><img src=x onerror=a()></template>' => '<img src=x onerror=a()>', '<svg><script>a()</script></svg>' => '<script>a()</script>', '<select><script>a()</script></select>' => '<script>a()</script>', '<script>a(1 < b)</script>' => '<svg><script>a(1 < b)</script></svg>', '<script>a()' => '<script>a()</script>', '<svg><script>a()</script></svg>' => '<svg><p><script>a()</script></svg>'] as $was => $new) {
+        ok(Executable::added($was, $new) !== [], "$was → $new");
+    }
+    same([], Executable::added('<h1>A</h1><script>a()</script>', '<svg viewBox="0 0 1 1"><path d="M0"/></svg><table><tr><td>1</td></tr></table><select><option>1</select><textarea>x</textarea><script>a()</script>'));
+});
+test('runs.css', function () {
+    same([], Executable::added('', 'a{content:"<script>"}', 'css_code'));
+    ok(Executable::added('a{}', 'a{}</style><script>a()</script>', 'css_code') !== [] && Executable::added('a{}', "a{}</STYLE\n><img src=x onerror=a()>", 'css_code') !== [], 'выход из стилей темы');
+    same([], Executable::added('a{}</style><script>a()</script>', 'b{}</style><script>a()</script>', 'css_code'), 'который уже стоял');
+});

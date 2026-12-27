@@ -3,6 +3,7 @@ namespace skeeks\siteblocks;
 
 use skeeks\siteblocks\cache\DataTags;
 use skeeks\siteblocks\preview\PagePreview;
+use skeeks\siteblocks\theme\PageEnd;
 use yii\base\BootstrapInterface;
 use yii\web\Application;
 
@@ -12,6 +13,9 @@ final class Bootstrap implements BootstrapInterface
     public function bootstrap($app): void
     {
         DataTags::subscribe();
-        $app instanceof Application and PagePreview::watch($app);
+        if ($app instanceof Application) {
+            PagePreview::watch($app);
+            PageEnd::watch($app);
+        }
     }
 }

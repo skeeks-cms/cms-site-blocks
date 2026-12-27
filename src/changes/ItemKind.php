@@ -50,6 +50,13 @@ interface ItemKind
     /** @return array{published: array<string, string|null>, draft: array<string, string|null>} часть => текст */
     public function texts(CmsSiteChangeSetItem $item): array;
 
+    /**
+     * Скрипты, которых на сайте сейчас нет: их добавит или изменит публикация, а с $return — возврат.
+     *
+     * @return list<string>
+     */
+    public function addedScripts(CmsSiteChangeSetItem $item, bool $return = false): array;
+
     /** Добавляет черновик к показу страницы. */
     public function show(CmsSiteChangeSetItem $item, Drafts $drafts): void;
 }

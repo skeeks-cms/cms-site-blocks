@@ -6,6 +6,7 @@ use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewPlace;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\SiteBlocks;
+use skeeks\siteblocks\theme\SharedAssets;
 use yii\db\Query;
 
 /**
@@ -41,7 +42,10 @@ final class ViewStore
     /** @param string $source у фрагмента пусто: данные ему передаёт шаблон */
     public function create(string $code, string $name, string $source, string $purpose = 'card'): CmsSiteView
     {
-        if ($purpose !== 'fragment') {
+        if (($purpose === 'shared') !== in_array($code, SharedAssets::CODES, true)) {
+            throw new BlockError('view.code', 'Коды '.implode(' и ', SharedAssets::CODES).' заняты общими CSS и JS сайта');
+        }
+        if (!in_array($purpose, ['fragment', 'shared'], true)) {
             $this->blocks->source($source);
         } elseif ($source !== '') {
             throw new BlockError('view.source', 'У фрагмента нет источника данных');
@@ -77,18 +81,20 @@ final class ViewStore
      * @param array<string, string>|null $params
      * @param int|null $base номер прочитанной редакции; null — шаблона ещё не было
      * @param int|null $latest последняя редакция, если она не $base: знаю о ней и иду мимо
+     * @param callable(string, string): void|null $guard скрипт редакции $base и новый: отказывает тому, кому писать его нельзя
      * @return array{0: CmsSiteViewVersion, 1: bool} редакция и «такая уже есть»
      */
-    public function draft(CmsSiteView $view, array $parts, string $note, ?array $params, ?int $base, ?int $latest = null): array
+    public function draft(CmsSiteView $view, array $parts, string $note, ?array $params, ?int $base, ?int $latest = null, ?callable $guard = null): array
     {
         $this->own($view);
         $this->assertParts($view, $parts, $params);
 
-        return CmsSiteView::getDb()->transaction(function () use ($view, $parts, $note, $params, $base, $latest) {
+        return CmsSiteView::getDb()->transaction(function () use ($view, $parts, $note, $params, $base, $latest, $guard) {
             $this->locked($view);
             $newest = CmsSiteViewVersion::find()->andWhere(['cms_site_view_id' => $view->id])->orderBy(['version' => SORT_DESC])->limit(1)->one();
             $from = $base === null ? null : $this->version($view, $base);
             $content = $this->merged($view, $from, $parts, $params);
+            $guard and $guard((string) $from?->js, $content[0]['js']);
             if ($newest && [$newest->parts(), $view->purpose === 'fragment' ? $newest->fragmentParams() : []] === $content) {
                 return [$newest, true];
             }
@@ -116,6 +122,9 @@ final class ViewStore
     {
         if ($unknown = array_diff_key($parts, CmsSiteViewVersion::PARTS)) {
             throw new BlockError('view.part', 'Нет такой части шаблона: '.implode(', ', array_keys($unknown)).'. Есть: '.implode(', ', array_keys(CmsSiteViewVersion::PARTS)));
+        }
+        if ($view->purpose === 'shared' && (array_filter(array_diff_key($parts, [array_search($view->code, SharedAssets::CODES, true) => 1])) || $params)) {
+            throw new BlockError('view.part', 'У общих CSS и JS один текст');
         }
         $fragment = $view->purpose === 'fragment';
         if ($fragment ? array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null]) : $params) {
@@ -171,6 +180,9 @@ final class ViewStore
     {
         $this->own($view, $version);
 
+        if ($view->purpose === 'shared') {
+            return $this->blocks->checkFiles($version->parts());
+        }
         if ($view->purpose === 'fragment') {
             return $this->blocks->checkFragment($view->code, $version->parts(), $version->fragmentParams());
         }
@@ -182,13 +194,14 @@ final class ViewStore
      * Редакция становится текущей. Так же делается возврат: прежние редакции никуда не деваются.
      *
      * @param int|null $current редакция, которую видел на сайте тот, кто публикует, 0 — не было никакой; null — не сверять (консоль)
+     * @param callable(string, string): void|null $guard скрипт, который на сайте, и скрипт, который станет: отказывает тому, кому менять его нельзя
      * @return bool false — эта редакция уже на сайте
      */
-    public function publish(CmsSiteView $view, CmsSiteViewVersion $version, array $params = [], ?int $current = null): bool
+    public function publish(CmsSiteView $view, CmsSiteViewVersion $version, array $params = [], ?int $current = null, ?callable $guard = null): bool
     {
         $this->own($view, $version);
 
-        return $this->inTurn(function () use ($view, $version, $params, $current) {
+        return $this->inTurn(function () use ($view, $version, $params, $current, $guard) {
             $row = CmsSiteView::findBySql('SELECT * FROM '.CmsSiteView::tableName().' WHERE [[id]] = :id FOR UPDATE', [':id' => $view->id])->one()
                 ?? throw new BlockError('view.unknown', 'Шаблона уже нет');
             $was = $row->currentVersion;
@@ -200,6 +213,8 @@ final class ViewStore
             if ($current !== null && $current !== (int) $was?->version) {
                 throw new BlockError('view.stale', "На сайте уже другая редакция шаблона «{$view->code}»: ".($was ? "{$was->version}".self::author($row->updated_at, $row->updated_by) : 'его сняли с публикации').', а вы видели '.($current ?: 'неопубликованный').'. Ничего не изменено: посмотрите её через cms_view_get и повторите с её номером');
             }
+            // Под тем же замком, что и состояние: иначе между проверкой и публикацией скрипт на сайте мог бы стать другим.
+            $guard and $guard((string) $was?->js, (string) $version->js);
             $issues = $this->check($view, $version, $params);
             if ($issues) {
                 throw new BlockError('view.invalid', "Редакция {$version->version} шаблона «{$view->code}» не опубликована: ".implode('; ', $issues));
@@ -423,6 +438,29 @@ final class ViewStore
         }
 
         return array_map(fn ($pair) => $pair[0], array_intersect_key($shown, $found));
+    }
+
+    /**
+     * Скрипты шаблона и всех фрагментов, до которых он доходит, как они есть на сайте (с черновиками — какими станут).
+     *
+     * @param list<string> $codes
+     * @return array<string, string>
+     */
+    public function scripts(array $codes): array
+    {
+        $shown = $this->shown();
+        $result = [];
+        while ($codes) {
+            $code = array_shift($codes);
+            if (isset($result[$code]) || !isset($shown[$code])) {
+                continue;
+            }
+            [$view, $version] = $shown[$code];
+            $result[$code] = (string) $version->js;
+            array_push($codes, ...$this->blocks->fragmentsOf($view->purpose === 'card' ? $view->source : null, $version->parts(), $version->fragmentParams()));
+        }
+
+        return $result;
     }
 
     /**

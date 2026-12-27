@@ -6,7 +6,7 @@ use yii\caching\CacheInterface;
 final class BlockCache
 {
     /** Меняется вместе с тем, что лежит в кеше. */
-    private const FORMAT = 2;
+    private const FORMAT = 3;
 
     /** @var array<string, mixed> прочитанное этим блоком: одно и то же описание полей нужно ему много раз */
     private array $memo = [];

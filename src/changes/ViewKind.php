@@ -5,6 +5,7 @@ use skeeks\siteblocks\models\CmsSiteChangeSetItem;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\services\ViewStore;
+use skeeks\siteblocks\theme\SharedAssets;
 use skeeks\siteblocks\preview\Drafts;
 
 /** Шаблон или фрагмент: на сайте меняется только указатель на редакцию. Проверку всех редакций вместе делает ChangeSets. */
@@ -33,6 +34,10 @@ final class ViewKind implements ItemKind
     {
         try {
             $view = $this->view($item);
+
+            if ($view->purpose === 'shared') {
+                return ($view->code === SharedAssets::CODES['js'] ? 'общий JS сайта' : 'общий CSS сайта').", редакция {$this->draft($item)->version}";
+            }
 
             return ($view->purpose === 'fragment' ? 'фрагмент' : 'шаблон')." «{$view->code}», редакция {$this->draft($item)->version}";
         } catch (ChangeError) {
@@ -103,6 +108,18 @@ final class ViewKind implements ItemKind
         $texts = fn (?CmsSiteViewVersion $version) => $version ? $version->parts() + ($version->params ? ['params' => (string) $version->params] : []) : [];
 
         return ['published' => $texts($this->view($item)->currentVersion), 'draft' => $texts($this->draft($item))];
+    }
+
+    public function addedScripts(CmsSiteChangeSetItem $item, bool $return = false): array
+    {
+        if ($return && !$item->after_id) {
+            return [];
+        }
+        $version = $return ? ($item->before_id ? CmsSiteViewVersion::findOne($item->before_id) : null) : $this->draft($item);
+        $js = (string) $version?->js;
+
+        // Первая публикация и возврат, который снова ставит скрипт, — тоже добавление. Параметры и данные блока — нет.
+        return trim($js) === '' || $js === (string) $this->view($item)->currentVersion?->js ? [] : [$js];
     }
 
     public function show(CmsSiteChangeSetItem $item, Drafts $drafts): void
