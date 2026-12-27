@@ -156,49 +156,77 @@ test('rest.link', function () use ($draft, $local, $main, $rest, $pages) {
     ok(!str_contains(http($url)[1], 'СЕКРЕТ'), 'закрытый набор');
 });
 test('rest.isolation', function () use ($draft, $hook, $main, $db, $pages, $content) {
-    // чужие обработчики сохраняют запись при показе, пишут мимо моделей, меняют схему, сохраняют после ответа — черновик остаётся черновиком
+    // чужие обработчики пишут при показе всеми способами: страница открывается, база прежняя
     $hook(<<<'PHP'
         $app->seo->countersContent = '<script>СЧЁТЧИК</script>';
         $app->seo->header_content = '<link rel="x-test" href="/x"><script>СЧЁТЧИК2</script>';
         if (!str_contains($_SERVER['REQUEST_URI'], 'sx-preview')) { return; }
         $app->view->on(yii\web\View::EVENT_END_BODY, function () use ($app) {
             $log = [];
+            $try = function (string $name, callable $do) use (&$log) { try { $log[$name] = $do(); } catch (Throwable $e) { $log[$name] = 'отказ: '.$e->getMessage(); } };
             $page = $app->controller->model;
+            $id = (int) $page->id;
+            $log['dirty'] = array_keys($page->getDirtyAttributes());
             $page->name = 'СОХРАНЕНО ОБРАБОТЧИКОМ';
             $log['save'] = $page->save(false);
-            foreach (['CREATE TABLE sxr_leak (id int)', 'TRUNCATE {{%cms_saved_filter}}', 'COMMIT', 'START TRANSACTION', 'ALTER TABLE {{%cms_tree}} ADD sxr int'] as $sql) {
-                try { $app->db->createCommand($sql)->execute(); $log[$sql] = 'выполнено'; } catch (Throwable $e) { $log[$sql] = 'отказ'; }
-            }
-            $log['nested'] = $app->db->transaction(function () use ($page) { return $page->save(false); });
-            try { $app->db->getTransaction()->commit(); $log['commit'] = 'выполнено'; } catch (Throwable $e) { $log['commit'] = 'отказ'; }
+            $page->description_short = 'СОХРАНЕНО ОБРАБОТЧИКОМ';
+            $log['updateAll'] = skeeks\cms\models\CmsTree::updateAll(['name' => 'СОХРАНЕНО', 'description_full' => $page->description_full], ['id' => $id]);
+            $log['sql'] = $app->db->createCommand('/* x */ UPDATE {{%cms_tree}} SET name=:n WHERE id=:i', [':n' => 'СОХРАНЕНО', ':i' => $id])->execute();
+            $log['ddl'] = $app->db->createCommand('CREATE TABLE sxr_leak (id int)')->execute();
+            $log['nested'] = $app->db->transaction(function () use ($page, $app, $id) {
+                $page->name = 'СОХРАНЕНО В ТРАНЗАКЦИИ';
+                $app->db->createCommand('SELECT id FROM {{%cms_tree}} WHERE id=:i FOR UPDATE', [':i' => $id])->queryScalar();
+                return $page->save(false) && (new skeeks\cms\models\CmsContentElement(['name' => 'СОХРАНЕНО новое', 'content_id' => 1, 'cms_site_id' => 6]))->insert(false);
+            });
+            $app->db->createCommand('START TRANSACTION READ WRITE')->execute();
+            $app->db->createCommand('SET SESSION TRANSACTION READ WRITE')->execute();
+            $write = "UPDATE cms_tree SET name='СОХРАНЕНО МИМО' WHERE id=$id";
+            $try('pdo', fn () => $app->db->pdo->exec($write));
+            $try('query', fn () => $app->db->createCommand($write)->queryAll());
+            $try('pdo.ddl', fn () => $app->db->pdo->exec('CREATE TABLE sxr_leak (id int)'));
+            $second = new yii\db\Connection(['dsn' => $app->db->dsn, 'username' => $app->db->username, 'password' => $app->db->password]);
+            $second->open();
+            $try('second', fn () => $second->pdo->exec($write));
+            $try('cloned', function () use ($app, $write) { $copy = clone $app->db; $copy->open(); return $copy->pdo->exec($write); });
+            $app->db->close();
+            $app->db->open();
+            $try('reopened', fn () => $app->db->pdo->exec($write));
+            $try('job', fn () => Yii::createObject(['class' => yii\queue\file\Queue::class, 'path' => '/tmp/sxr-queue'])->push(new yii\queue\closure\Job()));
+            $try('mail', fn () => $app->mailer->compose()->setTo('a@b.test')->setSubject('СОХРАНЕНО')->setTextBody('x')->send());
             $app->session->set('sxr', 1);
             $app->cache->set('sxr-leak', $page->description_full, 600);
             $app->response->cookies->add(new yii\web\Cookie(['name' => 'sxr', 'value' => '1']));
             $log['guest'] = $app->user->isGuest;
             $log['clean'] = !str_contains($app->request->url.serialize($app->request->queryParams).serialize($_GET).$_SERVER['QUERY_STRING'], 'sx-preview');
-            register_shutdown_function(function () use ($page, $log, $app) {
-                try { $log['shutdown'] = $page->save(false); } catch (Throwable $e) { $log['shutdown'] = $e->getMessage(); }
-                try { $app->db->close(); $app->db->open(); $log['reopen'] = 'открыто'; } catch (Throwable $e) { $log['reopen'] = 'отказ'; }
+            register_shutdown_function(function () use ($page, $log, $app, $write) {
+                try { $page->save(false); $app->db->pdo->exec($write); $log['shutdown'] = 'выполнено'; } catch (Throwable $e) { $log['shutdown'] = 'отказ'; }
                 file_put_contents('/tmp/hook.json', json_encode($log, JSON_UNESCAPED_UNICODE));
             });
         });
         PHP);
     try {
         @unlink('/tmp/hook.json');
+        $db->createCommand('DROP TABLE IF EXISTS sxr_leak')->execute(); // след намеренной поломки
+        exec('rm -rf /tmp/sxr-queue');
         $before = $db->createCommand('SELECT * FROM {{%cms_tree}} WHERE id=:id', [':id' => $pages['page']])->queryOne();
         $counter = http('/sxr-page');
         ok(str_contains($counter[1], 'СЧЁТЧИК'), 'на обычной странице счётчик есть');
         [, $url] = $draft('УТЕЧКА');
         [$status, $html, $headers] = http($url, [CURLOPT_COOKIE => 'PHPSESSID=abcdef1234567890abcdef1234; sxr=5']);
-        same([200, 'УТЕЧКА'], [$status, $main($html)]);
+        same([200, 'УТЕЧКА'], [$status, $main($html)], mb_substr(trim(strip_tags($html)), 0, 600));
         ok(!str_contains($html, 'СЧЁТЧИК') && str_contains($html, 'x-test'), 'счётчиков нет, остальное в head осталось');
         ok(stripos($headers, 'set-cookie') === false, $headers);
         for ($i = 0; $i < 100 && !is_file('/tmp/hook.json'); $i++) {
             usleep(20000);
         }
         $log = json_decode(file_get_contents('/tmp/hook.json'), true);
-        same(['save' => true, 'nested' => true, 'commit' => 'отказ', 'guest' => true, 'clean' => true, 'shutdown' => true, 'reopen' => 'отказ'], array_intersect_key($log, ['save' => 1, 'nested' => 1, 'commit' => 1, 'guest' => 1, 'clean' => 1, 'shutdown' => 1, 'reopen' => 1]), json_encode($log, JSON_UNESCAPED_UNICODE));
-        same(['отказ'], array_values(array_unique(array_intersect_key($log, array_flip(preg_grep('~ |COMMIT~', array_keys($log)))))), json_encode($log, JSON_UNESCAPED_UNICODE));
+        $refused = array_filter($log, fn ($value) => is_string($value) && str_starts_with($value, 'отказ'));
+        same(['pdo', 'query', 'pdo.ddl', 'second', 'cloned', 'reopened', 'shutdown'], array_keys($refused), json_encode($log, JSON_UNESCAPED_UNICODE));
+        same(6, count(array_filter($refused, fn ($value) => str_contains($value, 'READ ONLY'))), 'отказывает сама база');
+        same([true, true, true, [], null, false], [$log['save'], $log['guest'], $log['clean'], $log['dirty'], $log['job'], $log['mail']], json_encode($log, JSON_UNESCAPED_UNICODE));
+        ok(!is_dir('/tmp/sxr-queue') || count(glob('/tmp/sxr-queue/*.data')) === 0, 'задание в очередь не ушло');
+        same(0, (int) $db->createCommand("SELECT COUNT(*) FROM {{%cms_content_element}} WHERE name LIKE 'СОХРАНЕНО%'")->queryScalar());
+        same(false, $db->createCommand("SHOW TABLES LIKE 'sxr_leak'")->queryScalar());
         same($before, $db->createCommand('SELECT * FROM {{%cms_tree}} WHERE id=:id', [':id' => $pages['page']])->queryOne(), 'строка раздела не изменилась ни в одном поле');
         same('', trim((string) shell_exec('grep -rlE "УТЕЧКА|СОХРАНЕНО" /app/new/frontend/runtime/cache /app/new/frontend/web/uploads /app/new/frontend/web/assets 2>/dev/null')), 'черновика нет ни в кеше, ни в файлах');
     } finally {
@@ -246,17 +274,58 @@ test('rest.date', function () use ($draft, $main) {
     $text = 'x<sx-block type="contacts" view="нет" from="2040-01-01" until="2040-02-01">СРОК</sx-block>';
     same(['x', 'xСРОК', 'x'], [$main(http($draft($text)[1])[1]), $main(http($draft($text, ['at' => '2040-01-15 10:00'])[1])[1]), $main(http($draft($text, ['at' => '2040-02-01'])[1])[1])]);
 });
-test('rest.busy', function () use ($draft, $db, $pages, $main) {
-    // раздел сейчас сохраняют: предпросмотр не ждёт вечно и не показывает половину
+test('rest.busy', function () use ($draft, $db, $pages, $main, $hook) {
+    // раздел сейчас меняют: просмотр не ждёт
     [, $url] = $draft('ЗАНЯТО');
     $transaction = $db->beginTransaction();
     $db->createCommand('SELECT id FROM {{%cms_tree}} WHERE id=:id FOR UPDATE', [':id' => $pages['page']])->queryScalar();
     $time = microtime(true);
-    [$status, $html, $headers] = http($url);
+    [$status, $html] = http($url);
     $transaction->rollBack();
-    same([503, false], [$status, str_contains($html, 'ЗАНЯТО')]);
-    ok(microtime(true) - $time < 6 && stripos($headers, 'retry-after') !== false && stripos($headers, 'no-store') !== false, $headers);
-    same('ЗАНЯТО', $main(http($url)[1]), 'потом открывается');
+    same([200, 'ЗАНЯТО'], [$status, $main($html)]);
+    ok(microtime(true) - $time < 2.5, 'ждал '.(microtime(true) - $time));
+
+    // и наоборот: пока медленный просмотр рисует страницу, её обычное сохранение не ждёт
+    $hook(<<<'PHP'
+        if (!str_contains($_SERVER['REQUEST_URI'], 'sx-preview')) { return; }
+        $app->view->on(yii\web\View::EVENT_END_BODY, function () use ($app) {
+            $app->db->beginTransaction();
+            $app->db->createCommand('SELECT * FROM {{%cms_tree}} WHERE id=:i FOR UPDATE', [':i' => $app->controller->model->id])->queryOne();
+            // худший случай: правка того же текста, и обработчик после сохранения работает долго
+            $page = $app->controller->model;
+            $page->description_short = 'правка обработчика';
+            $page->on(yii\db\ActiveRecord::EVENT_AFTER_UPDATE, function () { touch('/tmp/sxr-slow'); sleep(3); });
+            $page->save(false);
+        });
+        PHP);
+    @unlink('/tmp/sxr-slow');
+    try {
+        $curl = curl_init('http://127.0.0.1:8094'.$url);
+        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['Host: stand.test'], CURLOPT_TIMEOUT => 30]);
+        $multi = curl_multi_init();
+        curl_multi_add_handle($multi, $curl);
+        for ($i = 0; $i < 600 && !is_file('/tmp/sxr-slow'); $i++) {
+            curl_multi_exec($multi, $active);
+            usleep(10000);
+            clearstatcache();
+        }
+        ok(is_file('/tmp/sxr-slow'), 'медленный просмотр начался');
+        $time = microtime(true);
+        $page = CmsTree::findOne($pages['page']);
+        $page->description_short = 'Сохранено во время просмотра';
+        ok($page->save(true, ['description_short']), 'сохранение');
+        $time = microtime(true) - $time;
+        curl_multi_exec($multi, $active);
+        ok($active && $time < 1, "сохранение заняло $time с, просмотр ещё идёт: $active");
+        do {
+            curl_multi_exec($multi, $active);
+            curl_multi_select($multi, 0.2);
+        } while ($active);
+        same([200, 'ЗАНЯТО'], [curl_getinfo($curl, CURLINFO_RESPONSE_CODE), $main((string) curl_multi_getcontent($curl))]);
+        echo '  | сохранение во время просмотра, который длится 3 с: '.round($time * 1000)." мс\n";
+    } finally {
+        $hook(null);
+    }
 });
 test('rest.queries', function () {
     // обычной странице пакет и новое ядро запросов не добавили

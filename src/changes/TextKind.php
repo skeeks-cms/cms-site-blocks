@@ -5,8 +5,8 @@ use skeeks\cms\models\CmsSiteRevision;
 use skeeks\cms\models\CmsTheme;
 use skeeks\cms\revision\Revisions;
 use skeeks\siteblocks\models\CmsSiteChangeSetItem;
+use skeeks\siteblocks\preview\Drafts;
 use yii\db\ActiveRecord;
-use yii\db\Connection;
 
 /** Текст с историей: раздел, запись, настройка темы. Правила истории — Revisions ядра. */
 final class TextKind implements ItemKind
@@ -144,8 +144,8 @@ final class TextKind implements ItemKind
     }
 
     /**
-     * Настройки темы лежат в одном поле базы: шапка, подвал и CSS вместе могут в него не поместиться. Публикация об этом скажет, а
-     * база без строгого режима молча обрежет, и в предпросмотре пропали бы все настройки темы.
+     * Настройки темы лежат в одном поле базы: шапка, подвал и CSS вместе могут в него не поместиться. Публикация отказала
+     * бы, поэтому и проверка, и предпросмотр говорят об этом раньше.
      *
      * @param CmsSiteChangeSetItem[] $items
      */
@@ -170,19 +170,8 @@ final class TextKind implements ItemKind
         return null;
     }
 
-    public function show(CmsSiteChangeSetItem $item, Connection $db): void
+    public function show(CmsSiteChangeSetItem $item, Drafts $drafts): void
     {
-        $class = $this->revisions->classes()[$item->object_type];
-        $where = ['id' => (int) $item->object_id, 'cms_site_id' => $this->siteId];
-        if ($item->object_type !== Revisions::THEME) {
-            $db->createCommand()->update($class::tableName(), [$item->field => (string) $item->content], $where)->execute();
-
-            return;
-        }
-        $config = (new \yii\db\Query)->select('config')->from($class::tableName())->where($where)->scalar($db);
-        $config = $config ? @unserialize((string) $config, ['allowed_classes' => false]) : [];
-        $config = is_array($config) ? $config : [];
-        unset($config[$item->field]);
-        $db->createCommand()->update($class::tableName(), ['config' => serialize($item->content === null ? $config : $config + [$item->field => $item->content])], $where)->execute();
+        $drafts->text($item->object_type, (int) $item->object_id, $item->field, $item->content);
     }
 }

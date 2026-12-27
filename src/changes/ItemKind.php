@@ -2,8 +2,8 @@
 namespace skeeks\siteblocks\changes;
 
 use skeeks\siteblocks\models\CmsSiteChangeSetItem;
+use skeeks\siteblocks\preview\Drafts;
 use yii\db\ActiveRecord;
-use yii\db\Connection;
 
 /**
  * Вид предмета набора. Новый вид — новый класс в ChangeSets::kinds(), таблицы не меняются.
@@ -50,6 +50,6 @@ interface ItemKind
     /** @return array{published: array<string, string|null>, draft: array<string, string|null>} часть => текст */
     public function texts(CmsSiteChangeSetItem $item): array;
 
-    /** Ставит черновик в базу мимо моделей: только в транзакции предпросмотра, которая не завершается. */
-    public function show(CmsSiteChangeSetItem $item, Connection $db): void;
+    /** Добавляет черновик к показу страницы. */
+    public function show(CmsSiteChangeSetItem $item, Drafts $drafts): void;
 }

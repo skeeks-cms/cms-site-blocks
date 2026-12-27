@@ -60,6 +60,21 @@ switch ($action) {
         $sets->publish((int) $set->id, 2);
         echo 'ok '.strip_tags($html);
         break;
+    case 'deadlock': // держит раздел «Советы», потом хочет «Блог»; тяжёлая транзакция: жертвой база выберет не её
+        $db = Yii::$app->db;
+        $transaction = $db->beginTransaction();
+        $db->createCommand('UPDATE {{%cms_content_element}} SET priority = priority + 1 WHERE cms_site_id = :s', [':s' => $site])->execute();
+        $db->createCommand('UPDATE {{%cms_tree}} SET priority = priority + 1 WHERE id = :id', [':id' => $argv[4]])->execute();
+        touch($argv[5].'.ready');
+        while (!is_file($argv[5])) {
+            usleep(500);
+            clearstatcache();
+        }
+        usleep(150000);
+        $db->createCommand('UPDATE {{%cms_tree}} SET priority = priority + 1 WHERE id = :id', [':id' => $argv[3]])->execute();
+        $transaction->rollBack();
+        echo 'ok';
+        break;
     case 'raw': // мимо моделей
         CmsContentElement::updateAll(['name' => $argv[4]], ['id' => (int) $argv[3]]);
         break;

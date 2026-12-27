@@ -188,8 +188,7 @@ final class ViewStore
     {
         $this->own($view, $version);
 
-        return CmsSiteView::getDb()->transaction(function () use ($view, $version, $params, $current) {
-            $this->lock();
+        return $this->inTurn(function () use ($view, $version, $params, $current) {
             $row = CmsSiteView::findBySql('SELECT * FROM '.CmsSiteView::tableName().' WHERE [[id]] = :id FOR UPDATE', [':id' => $view->id])->one()
                 ?? throw new BlockError('view.unknown', 'Шаблона уже нет');
             $was = $row->currentVersion;
@@ -214,6 +213,20 @@ final class ViewStore
 
             return true;
         });
+    }
+
+    /** Под замком шаблонов сайта, тем же, что у набора изменений. Занят — отказ, на сайте всё по-прежнему. */
+    private function inTurn(callable $change): mixed
+    {
+        try {
+            return CmsSiteView::getDb()->transaction(function () use ($change) {
+                $this->lock();
+
+                return $change();
+            });
+        } catch (\yii\db\Exception $error) {
+            throw in_array((int) ($error->errorInfo[1] ?? 0), [1205, 1213], true) ? new BlockError('busy', 'Шаблоны сайта сейчас публикуют. Ничего не изменено, повторите через несколько секунд', $error) : $error;
+        }
     }
 
     /** Публикации шаблонов одного сайта идут по очереди: проверка одного шаблона читает опубликованные фрагменты. Только внутри транзакции. */
@@ -243,12 +256,14 @@ final class ViewStore
     public function setActive(CmsSiteView $view, bool $active): void
     {
         $this->own($view);
-        if (!$active && $view->purpose === 'fragment' && ($used = $this->usage($view->code))) {
-            throw new BlockError('view.used', "Фрагмент «{$view->code}» стоит в шаблонах: ".implode(', ', array_keys($used)));
-        }
-        $view->is_active = (int) $active;
-        $this->save($view);
-        $this->forget();
+        $this->inTurn(function () use ($view, $active) {
+            if (!$active && $view->purpose === 'fragment' && ($used = $this->usage($view->code))) {
+                throw new BlockError('view.used', "Фрагмент «{$view->code}» стоит в шаблонах: ".implode(', ', array_keys($used)));
+            }
+            $view->is_active = (int) $active;
+            $this->save($view);
+            $this->forget();
+        });
     }
 
     /**

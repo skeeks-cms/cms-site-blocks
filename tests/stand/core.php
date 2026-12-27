@@ -8,6 +8,11 @@ person();
 $theme = theme();
 $blog = Fixture::$trees[Fixture::$site->id.'/blog']->id;
 $revisions = Yii::$app->siteRevisions;
+/** Старая база: второй GET_LOCK отпускает первый. */
+final class OneLockCommand extends yii\db\Command
+{
+    public function queryScalar() { return str_contains((string) $this->getSql(), 'IS_USED_LOCK') ? 0 : parent::queryScalar(); }
+}
 $stop = function (string $reason, callable $do) {
     try {
         $do();
@@ -53,6 +58,36 @@ test('core.together', function () use ($revisions, $blog, $theme, $stop) {
     same([false, null], [$called, Yii::$app->db->getTransaction()]);
     same(1, (int) $other->createCommand('SELECT IS_FREE_LOCK(:n)', [':n' => 'sx-rev-'.md5(Yii::$app->db->dsn.'|'.Yii::$app->db->tablePrefix.'|cms_theme|'.$theme->id)])->queryScalar(), 'взятое до отказа отпущено');
     $other->close();
+    // обычное сохранение без замка идёт дальше, набор — отказывает; сбой внутри возвращает все взятые замки
+    $names = array_map(fn ($key) => 'sx-rev-'.md5(Yii::$app->db->dsn.'|'.Yii::$app->db->tablePrefix.'|'.$key), ["cms_tree|$blog", "cms_theme|{$theme->id}"]);
+    $free = function () use ($names) {
+        $look = new yii\db\Connection(['dsn' => Yii::$app->db->dsn, 'username' => Yii::$app->db->username, 'password' => Yii::$app->db->password]);
+        $result = array_map(fn ($name) => (int) $look->createCommand('SELECT IS_FREE_LOCK(:n)', [':n' => $name])->queryScalar(), $names);
+        $look->close();
+
+        return $result;
+    };
+    try {
+        $revisions->together([$theme, $tree], function () use ($revisions, $tree, $blog, $free) {
+            $revisions->set($tree, 'description_full', 'Внутри', $revisions->state(CmsTree::findOne($blog))['description_full']['revision']);
+            same([0, 0], $free(), 'после вложенной правки замки ещё наши');
+            $broken = CmsTree::findOne($blog);
+            $broken->on(CmsTree::EVENT_AFTER_UPDATE, function () { throw new LogicException('обработчик'); });
+            $broken->description_full = 'Сбой';
+            $broken->save();
+        });
+        throw new Exception('сбой не дошёл');
+    } catch (LogicException) {
+    }
+    same([[1, 1], 0, 'Один'], [$free(), count((fn () => $this->_held)->call($revisions)), stored('cms_tree', $blog, 'description_full')], 'отпущено столько же, сколько взято, сайт прежний');
+    // база, которая держит один именованный замок
+    Yii::$app->db->commandClass = OneLockCommand::class;
+    try {
+        $stop('not_supported', fn () => $revisions->together([$theme, $tree], fn () => 1));
+    } finally {
+        Yii::$app->db->commandClass = yii\db\Command::class;
+    }
+    same([1, 1], $free());
 });
 test('core.isolated', function () {
     // показ черновика ничего не оставляет ни в общем кеше, ни в файлах

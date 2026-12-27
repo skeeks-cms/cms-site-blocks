@@ -10,6 +10,11 @@ return [
     'общая транзакция без замков' => [$RV, '$name = $this->lock($type, $id);
                 if ($name === null && $db->driverName', '$name = "";
                 if ($name === null && $db->driverName', 'sets', 'sets.locks'],
+    'набор идёт дальше без замка' => [$RV, "if (\$name === null && \$db->driverName === 'mysql') {", 'if (false) {', 'core', 'core.together'],
+    'вложенная правка отпускает замок' => [$RV, 'if (isset($this->_held[$name]) && --$this->_held[$name] > 0) {', 'if (false) {', 'core', 'core.together'],
+    'старая база не замечена' => [$RV, "if (count(\$held) > 1 && !\$db->createCommand('SELECT IS_USED_LOCK", "if (false && !\$db->createCommand('SELECT IS_USED_LOCK", 'core', 'core.together'],
+    'взаимная блокировка без объяснения' => [$RV, 'if (in_array($code, [1205, 1213], true)) {', 'if (false) {', 'race', 'race.deadlock'],
+    'публикация шаблона мимо замка' => [$VS, "                \$this->lock();\n\n                return \$change();", "                \$this->forget();\n\n                return \$change();", 'race', 'race.views'],
     'общая транзакция внутри чужой' => [$RV, "        if (\$db->getTransaction()) {\n            throw new \\yii\\base\\InvalidCallException('Revisions::together()", "        if (false) {\n            throw new \\yii\\base\\InvalidCallException('Revisions::together()", 'core', 'core.together'],
     'текст меняется без сверки' => [$RV, "            if (!\$this->matches(\$revision, \$model, \$field, \$last)) {\n                throw new RevisionException('stale', 'Текст изменился после того, как вы его прочитали'.\$this->lastChange(\$model, \$field, \$last).'. Ничего не изменено.');", "            if (false) {\n                throw new RevisionException('stale', '');", 'core', 'core.set'],
     'предел удаляет нужное набору' => [$RV, 'if ($keeper && $old) {', 'if (false) {', 'sets', 'sets.prune'],
@@ -21,7 +26,7 @@ return [
     'чужая публикация шаблона' => ['changes/ViewKind.php', "return \$this->state(\$item) === \$item->base_state;", 'return true;', 'sets', 'sets.conflict'],
     'подтверждение другого состояния' => [$CS, 'if ($now !== $live) {', 'if (false) {', 'sets', 'sets.conflict'],
     'публикация без состояния набора' => [$CS, 'if ($state !== null && (int) $set->draft_state !== $state || (int) $set->draft_state !== $seen) {', 'if (false) {', 'sets', 'sets.two'],
-    'правка набора без состояния' => [$CS, "            if (\$state !== null && (int) \$set->draft_state !== \$state) {\n                throw \$this->stale(\$set);\n            }\n            if (\$change(", "            if (\$change(", 'sets', 'sets.two'],
+    'правка набора без состояния' => [$CS, "                if (\$state !== null && (int) \$set->draft_state !== \$state) {\n                    throw \$this->stale(\$set);\n                }\n                if (\$change(", "                if (\$change(", 'sets', 'sets.two'],
     'текст поверх чужого черновика' => [$CS, '!$item->isNewRecord && $state !== (int) $set->draft_state', 'false', 'sets', 'sets.two'],
     'состояние набора не растёт' => [$CS, '$set->draft_state = (int) $set->draft_state + 1;', '', 'sets', 'sets.two'],
     'правка опубликованного набора' => [$CS, 'if ($set->status !== CmsSiteChangeSet::OPEN) {', 'if (false) {', 'sets', 'sets.publish'],

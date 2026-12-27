@@ -512,19 +512,23 @@ final class ChangeSets
     /** Правка набора под замком его строки. @param callable(CmsSiteChangeSet): bool $change меняется ли что-нибудь */
     private function change(int $setId, ?int $state, callable $change): CmsSiteChangeSet
     {
-        return $this->db->transaction(function () use ($setId, $state, $change) {
-            $set = $this->locked($setId);
-            $this->open($set);
-            if ($state !== null && (int) $set->draft_state !== $state) {
-                throw $this->stale($set);
-            }
-            if ($change($set)) {
-                $set->draft_state = (int) $set->draft_state + 1;
-                $this->save($set);
-            }
+        try {
+            return $this->db->transaction(function () use ($setId, $state, $change) {
+                $set = $this->locked($setId);
+                $this->open($set);
+                if ($state !== null && (int) $set->draft_state !== $state) {
+                    throw $this->stale($set);
+                }
+                if ($change($set)) {
+                    $set->draft_state = (int) $set->draft_state + 1;
+                    $this->save($set);
+                }
 
-            return $set;
-        });
+                return $set;
+            });
+        } catch (\yii\db\Exception $error) {
+            throw in_array((int) ($error->errorInfo[1] ?? 0), [1205, 1213], true) ? new ChangeError('busy', 'Набор сейчас меняют. Ничего не изменено, повторите через несколько секунд') : $error;
+        }
     }
 
     private function locked(int $setId): CmsSiteChangeSet

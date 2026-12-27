@@ -4,20 +4,21 @@ namespace skeeks\siteblocks\preview;
 use skeeks\cms\models\CmsTheme;
 use skeeks\siteblocks\changes\Access;
 use skeeks\siteblocks\changes\ChangeSets;
-use skeeks\siteblocks\models\CmsSiteChangeSet;
-use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\SiteBlocks;
+use yii\base\Event;
 use yii\base\Theme;
 use yii\caching\ArrayCache;
+use yii\db\Connection;
+use yii\mail\BaseMailer;
+use yii\mail\MailEvent;
 use yii\web\Application;
 use yii\web\Response;
 
 /**
  * Страница сайта с черновиками набора по подписанной ссылке.
  *
- * Черновики пишутся в саму базу внутри транзакции, которую нельзя завершить (DraftDatabase): страница, списки, описания и блоки
- * собираются тем же кодом, что после публикации, а запись, которую по пути сохранит чужой обработчик, пропадает вместе с ними.
- * Запрос отрезан от посетителя: свой кеш и сессия в памяти, входа и кук нет.
+ * База на время запроса только для чтения (ReadOnlyDatabase), поэтому черновик можно ставить прямо в прочитанную запись (Drafts):
+ * сохранить её не сможет никто. Замков просмотр не берёт. Запрос отрезан от посетителя: свой кеш и сессия в памяти, входа и кук нет.
  */
 final class PagePreview
 {
@@ -51,12 +52,10 @@ final class PagePreview
             self::drafts($app, $link);
         } catch (\Throwable $error) {
             \Yii::error('Предпросмотр не открыт: '.$error, SiteBlocks::LOG);
-            DraftDatabase::end();
             $app->response->format = Response::FORMAT_RAW;
             $app->response->statusCode = 503;
-            $app->response->headers->set('Retry-After', '5');
             $app->response->headers->set('Content-Type', 'text/plain; charset=UTF-8');
-            $app->response->data = 'Предпросмотр сейчас не открывается: эти же страницы меняют или сайт обновляется. Повторите через несколько секунд.';
+            $app->response->data = 'Предпросмотр не открывается: база сайта не перешла в режим «только чтение», а без него черновики показывать нельзя.';
             $app->end();
         }
     }
@@ -85,6 +84,16 @@ final class PagePreview
             $app->user->setIdentity(null);
         }
         $app->set('cache', new ArrayCache);
+        $app->response->on(Response::EVENT_AFTER_PREPARE, fn ($event) => self::close($event->sender));
+
+        foreach ($app->getComponents() as $id => $definition) { // ещё не созданное соединение тоже получит свой класс команд
+            $class = is_array($definition) ? $definition['class'] ?? $definition['__class'] ?? '' : (is_string($definition) ? $definition : '');
+            is_string($class) && $class !== '' && is_a($class, Connection::class, true) and $app->get($id);
+        }
+        ReadOnlyDatabase::enforce($app->getComponents(false));
+        // Письма и задания очереди уходят не только через базу.
+        Event::on(BaseMailer::class, BaseMailer::EVENT_BEFORE_SEND, static function (MailEvent $event) { $event->isValid = false; });
+        Event::on('yii\queue\Queue', 'beforePush', static function (Event $event) { $event->handled = true; });
 
         // Счётчики из настроек сайта. Код в HTML-блоке head остаётся без скриптов: в нём же бывают шрифты и стили.
         if ($app->has('seo')) {
@@ -93,7 +102,6 @@ final class PagePreview
                 $seo->hasProperty($name) and $seo->$name = $value($seo->hasProperty($name) ? $seo->$name : null);
             }
         }
-        $app->response->on(Response::EVENT_AFTER_PREPARE, fn ($event) => self::close($event->sender));
     }
 
     /** Ответ не хранится нигде и ничего не оставляет у того, кто смотрит. */
@@ -114,28 +122,29 @@ final class PagePreview
 
     private static function drafts(Application $app, PreviewLink $link): void
     {
-        $db = CmsSiteChangeSet::getDb();
-        DraftDatabase::begin($db, ['{{%cms_tree}}', '{{%cms_content_element}}', '{{%cms_theme}}', CmsSiteView::tableName()]);
-        // Самым последним: до этого любой обработчик ещё может сохранить запись, которую прочитал с черновиком.
-        register_shutdown_function(static function () { register_shutdown_function([DraftDatabase::class, 'end']); });
+        $sets = new ChangeSets($app->get('siteBlocks'), (int) $app->skeeks->site->id, Access::full());
+        $drafts = new Drafts;
+        foreach ($sets->find($link->setId)->items as $item) {
+            $sets->kind($item)->show($item, $drafts);
+        }
+        $drafts->attach();
+        // Истории при показе писать нечего, а её именованный замок задержал бы настоящее сохранение.
+        $app->siteRevisions->enabled = false;
+        // Прочитанное сайтом до начала запроса черновиков ещё не видело.
+        foreach (array_keys($app->skeeks->site->getRelatedRecords()) as $relation) {
+            unset($app->skeeks->site->$relation);
+        }
 
         $definition = $app->getComponents()['siteBlocks'] ?? SiteBlocks::class;
         $definition = is_array($definition) ? $definition : ['class' => is_string($definition) ? $definition : SiteBlocks::class];
-        $app->set('siteBlocks', ['isolated' => true, 'at' => $link->at] + $definition);
-
-        $sets = new ChangeSets($app->get('siteBlocks'), (int) $app->skeeks->site->id, Access::full());
-        $themes = [];
-        foreach ($sets->find($link->setId)->items as $item) {
-            $sets->kind($item)->show($item, $db);
-            $item->object_type === 'cms_theme' and $themes[(int) $item->object_id][] = $item->field;
-        }
-        $themes and self::theme($app, $themes);
+        $app->set('siteBlocks', ['isolated' => true, 'at' => $link->at, 'drafts' => $drafts->views] + $definition);
+        $drafts->themes() and self::theme($app, $drafts->themes());
     }
 
     /**
      * Тема прочитана ещё до начала запроса, и ядро передаст ей настройки из той записи. Новые ставятся сразу после этого.
      *
-     * @param array<int, list<string>> $fields тема => настройки
+     * @param array<int, array<string, string|null>> $fields тема => настройки
      */
     private static function theme(Application $app, array $fields): void
     {
@@ -147,7 +156,7 @@ final class PagePreview
             foreach (CmsTheme::find()->andWhere(['id' => array_keys($fields), 'cms_site_id' => (int) $app->skeeks->site->id])->all() as $record) {
                 $shown = $app->view->forceThemeId ? $record->code === $app->view->forceThemeId : (bool) $record->is_active;
                 $draft = $shown ? $record->objectTheme : null;
-                foreach ($draft ? $fields[(int) $record->id] : [] as $field) {
+                foreach ($draft ? array_keys($fields[(int) $record->id]) : [] as $field) {
                     $theme->canSetProperty($field) and $theme->$field = $draft->$field;
                 }
             }

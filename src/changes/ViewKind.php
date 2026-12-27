@@ -5,7 +5,7 @@ use skeeks\siteblocks\models\CmsSiteChangeSetItem;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\services\ViewStore;
-use yii\db\Connection;
+use skeeks\siteblocks\preview\Drafts;
 
 /** Шаблон или фрагмент: на сайте меняется только указатель на редакцию. Проверку всех редакций вместе делает ChangeSets. */
 final class ViewKind implements ItemKind
@@ -105,8 +105,8 @@ final class ViewKind implements ItemKind
         return ['published' => $texts($this->view($item)->currentVersion), 'draft' => $texts($this->draft($item))];
     }
 
-    public function show(CmsSiteChangeSetItem $item, Connection $db): void
+    public function show(CmsSiteChangeSetItem $item, Drafts $drafts): void
     {
-        $db->createCommand()->update(CmsSiteView::tableName(), ['current_version_id' => (int) $item->draft_id], ['id' => (int) $item->object_id, 'cms_site_id' => $this->views->siteId()])->execute();
+        $drafts->views[(int) $item->object_id] = (int) $item->draft_id;
     }
 }

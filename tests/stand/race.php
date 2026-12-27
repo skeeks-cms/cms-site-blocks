@@ -92,6 +92,48 @@ test('race.revert', function () use ($go, $publish, $fill, $start, $anna, $now) 
     $state = $now();
     same($out[0] === 'ok' ? ['Новый', 'Новый', 'Новый'] : [], $out[0] === 'ok' ? $state : array_values(array_intersect($state, ['Новый', 'Прежний'])), implode(' | ', $out).' — '.implode(', ', $state));
 });
+test('race.deadlock', function () use ($start, $folder, $blog, $tips) {
+    // настоящая взаимная блокировка внутри общей транзакции: отказ с советом повторить, сайт прежний
+    $before = siteState();
+    $file = "$folder/deadlock";
+    $wait = $start('deadlock', (string) $blog, (string) $tips, $file);
+    for ($i = 0; $i < 4000 && !is_file("$file.ready"); $i++) {
+        usleep(2500);
+        clearstatcache();
+    }
+    $told = null;
+    try {
+        Yii::$app->siteRevisions->together([skeeks\cms\models\CmsTree::findOne($blog)], function (array $models) use ($file, $tips) {
+            touch($file);
+            Yii::$app->db->createCommand('UPDATE {{%cms_tree}} SET priority = priority + 1 WHERE id = :id', [':id' => $tips])->execute();
+        });
+    } catch (skeeks\cms\revision\RevisionException $error) {
+        $told = $error;
+    }
+    same('ok', $wait());
+    ok($told !== null && $told->reason === 'busy' && str_contains($told->getMessage(), 'повторите') && (int) ($told->getPrevious()->errorInfo[1] ?? 0) === 1213, 'отказ: '.$told?->getMessage());
+    same([$before, null, 0], [siteState(), Yii::$app->db->getTransaction(), count((fn () => $this->_held)->call(Yii::$app->siteRevisions))]);
+});
+test('race.views', function () use ($blog) {
+    // публикация шаблона вне набора ждёт тот же замок, что и набор: здесь его держит другое соединение на ДРУГОМ шаблоне сайта
+    call('cms_view_draft_save', ['code' => 'alone', 'source' => 'content', 'parts' => ['item' => '{{ item.name }}']]);
+    $id = (int) skeeks\siteblocks\models\CmsSiteView::findOne(['code' => 'race', 'cms_site_id' => Fixture::$site->id])->id;
+    $other = new yii\db\Connection(['dsn' => Yii::$app->db->dsn, 'username' => Yii::$app->db->username, 'password' => Yii::$app->db->password]);
+    $transaction = $other->beginTransaction();
+    $other->createCommand('SELECT id FROM {{%cms_site_view}} WHERE id = :id FOR UPDATE', [':id' => $id])->queryScalar();
+    Yii::$app->db->createCommand('SET SESSION innodb_lock_wait_timeout = 1')->execute();
+    try {
+        denied('сейчас публикуют', fn () => call('cms_view_publish', ['code' => 'alone', 'version' => 1, 'current_version' => 0]));
+        $store = Fixture::page()->views();
+        denied('сейчас публикуют', fn () => $store->publish($store->find('alone'), $store->version($store->find('alone'), 1)));
+        denied('сейчас публикуют', fn () => $store->setActive($store->find('alone'), false));
+    } finally {
+        $transaction->rollBack();
+        $other->close();
+        Yii::$app->db->createCommand('SET SESSION innodb_lock_wait_timeout = 50')->execute();
+    }
+    same(true, call('cms_view_publish', ['code' => 'alone', 'version' => 1, 'current_version' => 0])['changed']);
+});
 same('', trim((string) @file_get_contents("$folder/errors")), 'ошибки процессов');
 exec('rm -rf '.escapeshellarg($folder));
 putenv('SX_CACHE');
