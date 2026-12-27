@@ -288,13 +288,19 @@ final class SectionStore
         return new ChangeError('no_section', 'Секции «'.mb_substr(mb_scrub($code), 0, 40).'» на этой странице нет. Какие есть — cms_section_list');
     }
 
-    /** Секция сразу на сайте. @return array{0: CmsSiteSection, 1: CmsSiteSectionVersion, 2: bool, 3: string} последнее — состояние до правки */
-    public function publish(int $treeId, ?string $code, array|callable $fields, ?string $revision, ?string $copyFrom, string $note, Access $access): array
+    /**
+     * Секция сразу на сайте.
+     *
+     * @param callable|null $check получает редакцию до правки и новую; исключение отменяет правку целиком
+     * @return array{0: CmsSiteSection, 1: CmsSiteSectionVersion, 2: bool, 3: string} последнее — состояние до правки
+     */
+    public function publish(int $treeId, ?string $code, array|callable $fields, ?string $revision, ?string $copyFrom, string $note, Access $access, ?callable $check = null): array
     {
-        return $this->change($treeId, $access, function (PageState $state) use ($treeId, $code, $fields, $revision, $copyFrom, $note) {
+        return $this->change($treeId, $access, function (PageState $state) use ($treeId, $code, $fields, $revision, $copyFrom, $note, $check) {
             [$section, $version, $same] = $this->compose($treeId, $code, $fields, $revision, $copyFrom, $note, fn ($section) => $section->currentVersion, fn ($section, $version) => self::revision($version));
             $was = self::revision($section->currentVersion);
             if (!$same) {
+                $check and $check($section->currentVersion, $version);
                 $this->point($section, (int) $version->id);
                 // Копия встаёт рядом с тем, с чего снята.
                 if ($copyFrom !== null && ($at = array_search($copyFrom, $state->codes(), true)) !== false && $at < count($state->sections) - 1) {
@@ -309,12 +315,12 @@ final class SectionStore
         });
     }
 
-    /** Прежняя редакция снова на сайте. @return array{0: CmsSiteSection, 1: bool} */
-    public function restore(int $sectionId, int $version, ?string $revision, bool $confirm, Access $access, ?array &$later = null): array
+    /** Прежняя редакция снова на сайте; $check — как в publish(). @return array{0: CmsSiteSection, 1: bool} */
+    public function restore(int $sectionId, int $version, ?string $revision, bool $confirm, Access $access, ?array &$later = null, ?callable $check = null): array
     {
         $section = $this->find($sectionId);
 
-        return $this->change((int) $section->cms_tree_id, $access, function () use ($section, $version, $revision, $confirm, &$later) {
+        return $this->change((int) $section->cms_tree_id, $access, function () use ($section, $version, $revision, $confirm, &$later, $check) {
             $section = $this->locked($section);
             $target = $section->getVersions()->andWhere(['version' => $version])->one() ?? throw new ChangeError('no_revision', "У секции «{$section->code}» нет редакции $version");
             $now = $section->currentVersion;
@@ -329,6 +335,7 @@ final class SectionStore
                 throw new ChangeError('stale', "Секция «{$section->code}» изменилась после того, как вы её прочитали. Ничего не изменено: прочитайте историю заново");
             }
             $later = [];
+            $check and $check($now, $target);
             $this->point($section, (int) $target->id);
 
             return [$section, true];

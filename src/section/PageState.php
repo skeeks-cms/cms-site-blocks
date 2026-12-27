@@ -108,6 +108,24 @@ final class PageState
         };
     }
 
+    /**
+     * Станет ли секцию видно меньше: скрыли или сузили срок. Прошлое не считается.
+     *
+     * @param array|\ArrayAccess $was, $will is_shown, show_from, show_until
+     */
+    public static function isNarrowed(array|\ArrayAccess $was, array|\ArrayAccess $will, string $now): bool
+    {
+        $open = static function (array|\ArrayAccess $section) use ($now): ?array {
+            $from = max($now, (string) $section['show_from']);
+            $until = $section['show_until'] ?? '9999';
+
+            return $section['is_shown'] && $from < $until ? [$from, $until] : null;
+        };
+        [$was, $will] = [$open($was), $open($will)];
+
+        return $was !== null && ($will === null || $will[0] > $was[0] || $will[1] < $was[1]);
+    }
+
     /** Настоящий якорь секции: свой id внешнего элемента, иначе код. Пусто — такой id уже стоит у другого элемента страницы. */
     public function anchor(int $id): string
     {

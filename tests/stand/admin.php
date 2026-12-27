@@ -175,7 +175,7 @@ test('admin.script', function () use ($make, $ask, $now, $rev, $idOf, $form, $an
     $denied('стёрли и заменили', $ask('save', $one, $form('<p>x</p>', ['js' => 'window.a=2', 'revision' => $rev($id, 'one')])));
     $denied('копия', $ask('copy', $one, []));
     // скрыть можно, показать обратно — уже запуск скрипта
-    same(true, $ask('toggle', $one, ['shown' => '0', 'revision' => $rev($id, 'one')])['success']);
+    same(true, $ask('toggle', $one, ['shown' => '0', 'revision' => $rev($id, 'one'), 'sure' => '1'])['success']);
     $denied('показ', $ask('toggle', $one, ['shown' => '1', 'revision' => $rev($id, 'one')]));
     $denied('возврат', $ask('restore', $one, ['version' => '1', 'revision' => $rev($id, 'one')]));
     same([null, 2], [$now($id, 'two')->js ?: null, count(PageState::of($id)->ids())]);
@@ -186,6 +186,66 @@ test('admin.script', function () use ($make, $ask, $now, $rev, $idOf, $form, $an
     foreach ([['toggle', $one, ['shown' => '1', 'revision' => $rev($id, 'one')]], ['copy', $one, []], ['save', $two, $form('<p>Без</p>', ['js' => 'window.b=1', 'revision' => $rev($id, 'two')])]] as [$action, $get, $post]) {
         $answer = $ask($action, $get, $post);
         ok($answer['success'] ?? false, "$action → ".json_encode($answer, JSON_UNESCAPED_UNICODE));
+    }
+});
+
+test('admin.question', function () use ($make, $ask, $now, $rev, $idOf, $form, $anna) {
+    enter($anna);
+    $id = $make();
+    $ask('save', ['tree' => "$id"], $form('<p>Код в js</p>', ['code' => 'js', 'js' => 'window.a=1']));
+    $ask('save', ['tree' => "$id"], $form('<p onclick="a()">Код в HTML</p>', ['code' => 'html']));
+    $ask('save', ['tree' => "$id"], $form('<p>Без кода</p>', ['code' => 'plain']));
+    $get = fn (string $code) => ['tree' => "$id", 'id' => (string) $idOf($id, $code)];
+    $texts = ['js' => '<p>Код в js</p>', 'html' => '<p onclick="a()">Код в HTML</p>', 'plain' => '<p>Без кода</p>'];
+    // форма без поля скрипта, как у этого сотрудника
+    $save = fn (string $code, array $fields, bool $sure = false) => $ask('save', $get($code), $fields + array_diff_key($form($texts[$code]), ['js' => 1]) + ['revision' => $rev($id, $code)] + ($sure ? ['sure' => '1'] : []));
+    $hide = fn (string $code, array $more = []) => $ask('toggle', $get($code), $more + ['shown' => '0', 'revision' => $rev($id, $code)]);
+    $asked = function (string $what, string $code, callable $do) use ($rev, $idOf, $id): array {
+        $before = [$rev($id, $code), CmsSiteSectionVersion::find()->where(['cms_site_section_id' => $idOf($id, $code)])->count()];
+        $answer = $do();
+        ok(is_array($answer) && $answer['success'] === false && str_contains($answer['question']['text'] ?? '', 'Скрипты на страницах сайта'), "$what → ".json_encode($answer, JSON_UNESCAPED_UNICODE));
+        same($before, [$rev($id, $code), CmsSiteSectionVersion::find()->where(['cms_site_section_id' => $idOf($id, $code)])->count()], "$what: до ответа ничего не изменилось");
+
+        return $answer['question'];
+    };
+    enter(editor('Борис'));
+    same(['Скрыть секцию «Имя»?', 'Скрыть'], array_slice(array_values(array_diff_key($asked('скрыть', 'js', fn () => $hide('js')), ['text' => 1])), 0));
+    $asked('код в HTML', 'html', fn () => $hide('html'));
+    $asked('галочка в окне', 'js', fn () => $save('js', ['is_shown' => '0']));
+    same('Сузить срок', $asked('срок до', 'js', fn () => $save('js', ['until' => date('Y-m-d\TH:i', time() + 86400)]))['ok']);
+    $asked('срок уже вышел', 'js', fn () => $save('js', ['until' => '2020-01-01T00:00']));
+    $asked('срок с', 'js', fn () => $save('js', ['from' => date('Y-m-d\TH:i', time() + 86400)]));
+    // вопроса нет: кода нет, видно столько же, правка другого
+    foreach ([[$hide('plain'), 'без кода'], [$save('js', ['html' => '<p>Другой текст</p>']), 'текст'], [$save('js', ['from' => '2020-01-01T00:00']), 'начало в прошлом']] as [$answer, $what]) {
+        ok($answer['success'] ?? false, "$what → ".json_encode($answer, JSON_UNESCAPED_UNICODE));
+    }
+    // чужая правка важнее вопроса; ответили «да» — скрыта, а показать по-прежнему нельзя
+    same('stale', $hide('js', ['revision' => '1-0000000000000000'])['reason']);
+    same([true, 0], [$hide('js', ['sure' => '1'])['success'], (int) $now($id, 'js')->is_shown]);
+    ok(str_contains($ask('toggle', $get('js'), ['shown' => '1', 'sure' => '1', 'revision' => $rev($id, 'js')])['message'], 'отдельное право'), 'ответ «да» права не даёт');
+    same(true, $save('js', ['is_shown' => '0', 'name' => 'Скрыта и так'])['success'], 'уже скрыта');
+    // убрал и сам код — вернуть сможет сам
+    same(true, $save('html', ['is_shown' => '0', 'html' => '<p>Код убран</p>'])['success']);
+    // возврат к скрытой редакции
+    enter($anna);
+    $ask('toggle', $get('js'), ['shown' => '1', 'revision' => $rev($id, 'js')]);
+    $hidden = (string) CmsSiteSectionVersion::find()->select('version')->where(['cms_site_section_id' => $idOf($id, 'js'), 'is_shown' => 0])->limit(1)->scalar();
+    enter(editor('Борис'));
+    $asked('возврат', 'js', fn () => $ask('restore', $get('js'), ['version' => $hidden, 'revision' => $rev($id, 'js')]));
+    // у кого право есть, того не спрашивают
+    enter(editor('Вера', true));
+    same(true, $hide('js')['success']);
+});
+
+test('admin.narrowed', function () {
+    $row = fn (int $shown, ?string $from = null, ?string $until = null) => ['is_shown' => $shown, 'show_from' => $from, 'show_until' => $until];
+    foreach ([
+        [true, $row(1), $row(0)], [false, $row(0), $row(0)], [false, $row(0), $row(1)], [false, $row(1), $row(1)],
+        [true, $row(1), $row(1, null, '2027-01-01 00:00')], [false, $row(1, null, '2027-01-01 00:00'), $row(1)], [false, $row(1, null, '2025-01-01 00:00'), $row(0)],
+        [true, $row(1), $row(1, '2027-01-01 00:00')], [false, $row(1), $row(1, '2025-01-01 00:00')], [false, $row(1, '2027-01-01 00:00'), $row(1)], [true, $row(1, '2027-01-01 00:00'), $row(0)],
+        [true, $row(1, '2027-01-01 00:00', '2027-02-01 00:00'), $row(1, '2027-01-02 00:00', '2027-03-01 00:00')], [true, $row(1, null, '2026-12-27 12:01'), $row(1, null, '2026-12-27 12:00')],
+    ] as $i => [$expected, $was, $will]) {
+        same($expected, PageState::isNarrowed($was, $will, '2026-12-27 12:00'), "случай $i");
     }
 });
 

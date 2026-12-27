@@ -15,6 +15,7 @@ use skeeks\siteblocks\models\CmsSiteSection;
 use skeeks\siteblocks\models\CmsSiteSectionOrder;
 use skeeks\siteblocks\models\CmsSiteSectionVersion;
 use skeeks\siteblocks\Pcre;
+use skeeks\siteblocks\Period;
 use skeeks\siteblocks\PcreError;
 use skeeks\siteblocks\section\PageState;
 use skeeks\siteblocks\section\SectionStore;
@@ -33,6 +34,8 @@ class AdminSectionController extends BackendController
     private const WRITE = ['save', 'order', 'toggle', 'copy', 'restore', 'restore-order'];
 
     private ?CmsTree $tree = null;
+    /** @var array{title: string, text: string, ok: string}|null */
+    private ?array $question = null;
 
     public function init()
     {
@@ -132,7 +135,7 @@ class AdminSectionController extends BackendController
         // Поля, которого у сотрудника не было, в запросе нет: скрипт остаётся как стоял. Прислали — решает право, а не форма.
         \Yii::$app->request->post('js') === null or $fields['js'] = $this->post('js');
         $code = trim($this->post('code'));
-        [$section, $version, $same] = $this->store()->publish((int) $this->tree->id, $section ? $section->code : ($code === '' ? null : $code), $fields, $section ? $this->post('revision') : null, null, mb_substr($this->post('note'), 0, 500), SectionAccess::access());
+        [$section, $version, $same] = $this->store()->publish((int) $this->tree->id, $section ? $section->code : ($code === '' ? null : $code), $fields, $section ? $this->post('revision') : null, null, mb_substr($this->post('note'), 0, 500), SectionAccess::access(), $this->noReturn(...));
 
         return ['message' => $same ? 'Ничего не изменилось' : 'Сохранено, на сайте видно сразу', 'revision' => SectionStore::revision($version), 'warnings' => $this->store()->warnings(PageState::of((int) $this->tree->id), null, [(int) $section->id]),
             'url' => SectionsPage::url('edit', ['tree' => $this->tree->id, 'id' => $section->id], true), 'save' => SectionsPage::url('save', ['tree' => $this->tree->id, 'id' => $section->id])];
@@ -149,7 +152,7 @@ class AdminSectionController extends BackendController
     private function toggleSection(): array
     {
         $shown = $this->post('shown') === '1';
-        $this->store()->publish((int) $this->tree->id, $this->section()->code, ['is_shown' => $shown], $this->post('revision'), null, $shown ? 'Показана' : 'Скрыта', SectionAccess::access());
+        $this->store()->publish((int) $this->tree->id, $this->section()->code, ['is_shown' => $shown], $this->post('revision'), null, $shown ? 'Показана' : 'Скрыта', SectionAccess::access(), $this->noReturn(...));
 
         return ['message' => $shown ? 'Секция показана' : 'Секция скрыта, в HTML страницы её больше нет'];
     }
@@ -165,7 +168,7 @@ class AdminSectionController extends BackendController
     {
         $later = [];
         $version = (int) $this->post('version');
-        [, $changed] = $this->store()->restore((int) $this->section()->id, $version, $this->post('revision'), true, SectionAccess::access(), $later);
+        [, $changed] = $this->store()->restore((int) $this->section()->id, $version, $this->post('revision'), true, SectionAccess::access(), $later, $this->noReturn(...));
         if ($later) { // правки после неё человек видел в этом же окне; эта появилась позже
             throw new ChangeError('stale', '');
         }
@@ -182,6 +185,21 @@ class AdminSectionController extends BackendController
         return ['message' => $this->store()->reorder((int) $this->tree->id, array_map(fn ($id) => $state->sections[$id]['code'], $ids), $this->post('revision'), SectionAccess::access()) ? 'Прежний порядок возвращён' : 'Секции уже стоят в этом порядке'];
     }
 
+    /**
+     * Сотрудник без права на скрипты убирает с сайта секцию со скриптом: обратно он её не поставит. Права это не меняет, экран только
+     * переспросит и повторит запрос с ответом sure.
+     */
+    private function noReturn(?CmsSiteSectionVersion $was, CmsSiteSectionVersion $will): void
+    {
+        if (!$was || $this->post('sure') === '1' || SectionAccess::canScript() || !json_decode((string) $will->facts, true, 16, JSON_THROW_ON_ERROR)['scripts'] || !PageState::isNarrowed($was, $will, Period::now())) {
+            return;
+        }
+        $this->question = $will->is_shown
+            ? ['title' => "Сузить срок показа секции «{$will->name}»?", 'text' => 'Вне срока скрипт этой секции на сайте не работает. Вернуть секцию на сайт тогда сможет только сотрудник с правом «Скрипты на страницах сайта».', 'ok' => 'Сузить срок']
+            : ['title' => "Скрыть секцию «{$will->name}»?", 'text' => 'Скрипт этой секции перестанет работать на сайте. Вернуть её сможет только сотрудник с правом «Скрипты на страницах сайта».', 'ok' => 'Скрыть'];
+        throw new ChangeError('question', $this->question['text']);
+    }
+
     /** Ответ экрану. Отказ — словами для сотрудника: без имён инструментов API. */
     private function answer(callable $do): Response
     {
@@ -192,7 +210,7 @@ class AdminSectionController extends BackendController
         } catch (PcreError) {
             $data = ['success' => false, 'message' => 'Текст слишком большой, проверить его не удалось. Ничего не сохранено: разделите секцию на две.'];
         } catch (ChangeError $error) {
-            $data = ['success' => false, 'reason' => $error->reason, 'message' => self::human($error)] + ($error->reason === 'stale' ? $this->conflict() : []);
+            $data = ['success' => false, 'reason' => $error->reason, 'message' => self::human($error)] + ($error->reason === 'stale' ? $this->conflict() : []) + ($error->reason === 'question' ? ['question' => $this->question] : []);
         } catch (\yii\db\Exception $error) {
             \Yii::error($error, __METHOD__);
             $data = ['success' => false, 'message' => 'Не сохранено: эти же секции сейчас меняет кто-то ещё. Повторите через несколько секунд.'];

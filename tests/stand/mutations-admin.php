@@ -1,6 +1,8 @@
 <?php
 /** Намеренные поломки экрана «Секции», поиска и копии раздела: файл пакета, cms: — ядра, search: — cms-search. */
 $AC = 'controllers/AdminSectionController.php';
+$ST = 'section/SectionStore.php';
+$PS = 'section/PageState.php';
 $SS = 'section/SectionSearch.php';
 $SC = 'section/SectionCopy.php';
 $SG = 'search:services/StorefrontSuggest.php';
@@ -14,12 +16,23 @@ return [
     'админка: запись по ссылке' => [$AC, "'actions' => array_fill_keys(self::WRITE, ['POST'])", "'actions' => []", 'admin', 'admin.rights'],
     'админка: право раздела по одному действию' => ['admin/SectionAccess.php', 'return $action && $controller->isAllow && $action->isAllow;', 'return $action && $controller->isAllow;', 'admin', 'admin.rights'],
     'админка: скрипт без права' => ['admin/SectionAccess.php', '$right !== ChangeSets::SCRIPT || self::canScript()', 'true', 'admin', 'admin.script'],
-    'админка: правка со всеми правами' => [$AC, "mb_substr(\$this->post('note'), 0, 500), SectionAccess::access());", "mb_substr(\$this->post('note'), 0, 500), \\skeeks\\siteblocks\\changes\\Access::full());", 'admin', 'admin.script'],
-    'админка: показ со всеми правами' => [$AC, "\$shown ? 'Показана' : 'Скрыта', SectionAccess::access());", "\$shown ? 'Показана' : 'Скрыта', \\skeeks\\siteblocks\\changes\\Access::full());", 'admin', 'admin.script'],
+    'админка: правка со всеми правами' => [$AC, "mb_substr(\$this->post('note'), 0, 500), SectionAccess::access(), \$this->noReturn(...));", "mb_substr(\$this->post('note'), 0, 500), \\skeeks\\siteblocks\\changes\\Access::full());", 'admin', 'admin.script'],
+    'админка: показ со всеми правами' => [$AC, "\$shown ? 'Показана' : 'Скрыта', SectionAccess::access(), \$this->noReturn(...));", "\$shown ? 'Показана' : 'Скрыта', \\skeeks\\siteblocks\\changes\\Access::full());", 'admin', 'admin.script'],
     'админка: копия со всеми правами' => [$AC, "'Копия', SectionAccess::access());", "'Копия', \\skeeks\\siteblocks\\changes\\Access::full());", 'admin', 'admin.script'],
-    'админка: возврат со всеми правами' => [$AC, 'true, SectionAccess::access(), $later);', 'true, \skeeks\siteblocks\changes\Access::full(), $later);', 'admin', 'admin.script'],
+    'админка: возврат со всеми правами' => [$AC, 'true, SectionAccess::access(), $later, $this->noReturn(...));', 'true, \skeeks\siteblocks\changes\Access::full(), $later);', 'admin', 'admin.script'],
     'админка: поле скрипта без права' => ['views/admin/edit.php', "\$name === 'js' && !\$canScript ? '' : \$name", '$name', 'admin', 'admin.script'],
     'админка: скрипт стирается' => [$AC, "\\Yii::\$app->request->post('js') === null or \$fields['js']", "\$fields['js']", 'admin', 'admin.script'],
+    // вопрос перед скрытием
+    'вопрос: не задан при скрытии' => [$AC, "\$shown ? 'Показана' : 'Скрыта', SectionAccess::access(), \$this->noReturn(...));", "\$shown ? 'Показана' : 'Скрыта', SectionAccess::access());", 'admin', 'admin.question'],
+    'вопрос: не задан в окне' => [$AC, "0, 500), SectionAccess::access(), \$this->noReturn(...));", '0, 500), SectionAccess::access());', 'admin', 'admin.question'],
+    'вопрос: не задан при возврате' => [$AC, '$later, $this->noReturn(...));', '$later);', 'admin', 'admin.question'],
+    'вопрос: после сохранения' => [$ST, "                \$check and \$check(\$section->currentVersion, \$version);\n                \$this->point(\$section, (int) \$version->id);", "                \$was = \$section->currentVersion;\n                \$this->point(\$section, (int) \$version->id);\n                try { \$check and \$check(\$was, \$version); } catch (ChangeError) {}", 'admin', 'admin.question'],
+    'вопрос: и тому, у кого право есть' => [$AC, '|| SectionAccess::canScript() ||', '||', 'admin', 'admin.question'],
+    'вопрос: и секции без кода' => [$AC, "|| !json_decode((string) \$will->facts, true, 16, JSON_THROW_ON_ERROR)['scripts'] ", '', 'admin', 'admin.question'],
+    'вопрос: ответ не слышен' => [$AC, "\$this->post('sure') === '1' ||", '', 'admin', 'admin.question'],
+    'вопрос: ответ даёт право' => ['admin/SectionAccess.php', 'return \Yii::$app->user->can(self::SCRIPT);', "return \Yii::\$app->user->can(self::SCRIPT) || \Yii::\$app->request->post('sure') === '1';", 'admin', 'admin.question'],
+    'вопрос: срок не считается' => [$PS, '($will === null || $will[0] > $was[0] || $will[1] < $was[1])', '$will === null', 'admin', 'admin.narrowed'],
+    'вопрос: прошлое считается' => [$PS, "max(\$now, (string) \$section['show_from'])", "(string) \$section['show_from']", 'admin', 'admin.narrowed'],
     // чужая правка и история
     'админка: правка без сверки' => [$AC, "\$section ? \$this->post('revision') : null, null, mb_substr", "\$section ? SectionStore::revision(\$section->currentVersion) : null, null, mb_substr", 'admin', 'admin.conflict'],
     'админка: порядок без сверки' => [$AC, "\$this->store()->reorder((int) \$this->tree->id, \$codes, \$this->post('revision')", "\$this->store()->reorder((int) \$this->tree->id, \$codes, PageState::of((int) \$this->tree->id)->orderState()", 'admin', 'admin.conflict'],

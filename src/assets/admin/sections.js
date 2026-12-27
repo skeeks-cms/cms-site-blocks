@@ -15,6 +15,22 @@
         });
     };
 
+    /** То же, но сервер может переспросить. Отказались — ответ { cancelled: true }, на сайте ничего не изменилось. */
+    var postAsking = function (url, data) {
+        return post(url, data).then(function (answer) {
+            if (!answer.question) {
+                return answer;
+            }
+            var result = $.Deferred();
+            sx.backend.confirm({title: answer.question.title, text: answer.question.text, ok: answer.question.ok, cancel: "Отмена", danger: true, onOk: function () {
+                post(url, typeof data === "string" ? data + "&sure=1" : $.extend({}, data, {sure: 1})).done(result.resolve);
+            }, onCancel: function () {
+                result.resolve({success: false, cancelled: true});
+            }});
+            return result;
+        });
+    };
+
     // ---------- список ----------
 
     var sortable = function () {
@@ -70,7 +86,12 @@
 
     $(document).on("click", "[data-sections-post]", function () {
         var button = $(this).prop("disabled", true), row = button.closest(".sx-sections__row"), blocker = sx.block(row);
-        post(button.data("sections-post"), {revision: row.data("revision"), shown: button.data("shown")}).done(function (answer) {
+        postAsking(button.data("sections-post"), {revision: row.data("revision"), shown: button.data("shown")}).done(function (answer) {
+            if (answer.cancelled) {
+                blocker.unblock();
+                button.prop("disabled", false).trigger("focus");
+                return;
+            }
             notify(answer.success ? "success" : "error", answer.success ? answer.message : (answer.conflict ? "Секцию только что изменили: " + answer.conflict.who + ". Вот нынешний список, проверьте и повторите." : answer.message));
             refresh().always(function () { blocker.unblock(); });
         });
@@ -81,8 +102,11 @@
         data[button.data("field")] = button.data("value");
         sx.backend.confirm({title: button.data("title"), text: button.data("text"), ok: "Вернуть", cancel: "Отмена", onOk: function () {
             var blocker = sx.block(button.closest(".sx-sections"));
-            post(button.data("sections-restore"), data).done(function (answer) {
+            postAsking(button.data("sections-restore"), data).done(function (answer) {
                 blocker.unblock();
+                if (answer.cancelled) {
+                    return;
+                }
                 if (answer.success) {
                     sx.Window.openerWidgetTriggerEvent("model-update", {submitBtn: "apply"});
                     notify("success", answer.message);
@@ -98,6 +122,67 @@
     // ---------- окно секции ----------
 
     var form = null, saving = false;
+
+    /** Что введено в форме; initial — что пришло с сервера: браузер при обновлении страницы сам возвращает набранное в поля. */
+    var content = function (initial) {
+        return JSON.stringify(form.find("input[name], textarea[name]").not("[type=hidden]").map(function () {
+            var value;
+            if (this.type === "checkbox") {
+                value = initial ? this.defaultChecked : this.checked;
+            } else if (this.tagName === "TEXTAREA") {
+                var editor = $(this).next(".CodeMirror")[0];
+                value = initial ? this.defaultValue : editor && editor.CodeMirror ? editor.CodeMirror.getValue() : this.value;
+            } else {
+                var field = this;
+                if (initial) {
+                    field = this.cloneNode();
+                    field.value = this.defaultValue;
+                }
+                value = field.value;
+            }
+            return [[this.name, typeof value === "string" ? value.replace(/\r\n?/g, "\n") : value]];
+        }).get());
+    };
+
+    /** Закрытие и уход с несохранённой правкой. Крестик, Esc и щелчок мимо окна сводятся к его событию beforeClose. */
+    var saved = "", leaving = false, asking = false;
+
+    var isUnsaved = function () {
+        return !leaving && content(false) !== saved;
+    };
+
+    var guard = function () {
+        saved = content(true);
+        window.addEventListener("beforeunload", function (event) {
+            if (isUnsaved()) {
+                event.preventDefault();
+                event.returnValue = "";
+            }
+        });
+        var widget = sx.Window.openerWidget();
+        if (!widget) {
+            return;
+        }
+        widget.off("beforeClose").on("beforeClose", function () {
+            widget.isAllowClose = !isUnsaved();
+            if (widget.isAllowClose || asking) {
+                return;
+            }
+            asking = true;
+            sx.backend.confirm({title: "Закрыть без сохранения?", text: "Правка секции не сохранена. Если закрыть окно, она пропадёт.", ok: "Закрыть", cancel: "Вернуться к правке", danger: true, onOk: function () {
+                asking = false;
+                leaving = true;
+                widget.close();
+            }, onCancel: function () {
+                asking = false;
+            }});
+        });
+        // Окно перешло на другой адрес: за него эта форма больше не отвечает.
+        window.addEventListener("pagehide", function () {
+            widget.off("beforeClose");
+            widget.isAllowClose = true;
+        });
+    };
 
     var editors = function (each) {
         form.find(".CodeMirror").each(function () { this.CodeMirror && each(this.CodeMirror); });
@@ -130,13 +215,18 @@
         editors(function (editor) { editor.save(); });
         var blocker = sx.block(form);
         alertBox("");
-        post(form.attr("action"), form.serialize()).done(function (answer) {
+        var sent = content(false);
+        postAsking(form.attr("action"), form.serialize()).done(function (answer) {
             saving = false;
             blocker.unblock();
+            if (answer.cancelled) {
+                return;
+            }
             if (!answer.success) {
                 alertBox(answer.message, answer.conflict);
                 return;
             }
+            saved = sent;
             notify("success", answer.message);
             sx.Window.openerWidgetTriggerEvent("model-update", {submitBtn: button});
             if (button === "save" && window.parent !== window) {
@@ -159,6 +249,7 @@
         if (!form.length) {
             return;
         }
+        guard();
         form.on("submit", function (event) {
             event.preventDefault();
             var submitter = event.originalEvent && event.originalEvent.submitter;
