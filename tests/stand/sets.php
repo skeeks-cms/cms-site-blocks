@@ -224,20 +224,22 @@ test('sets.prune', function () use ($blog, $revert) {
     publishSet($set);
     $item = CmsSiteChangeSetItem::findOne(['cms_site_change_set_id' => $set]);
     $revisions = Yii::$app->siteRevisions;
+    // Только свой текст: общая чистка cleanup() задела бы соседние процессы; что она спрашивает keepers, проверяет набор ядра.
+    $prune = fn () => (function () use ($blog) { $this->prune('cms_tree', $blog, 'description_full'); })->call($revisions);
     $limit = $revisions->limit;
     $revisions->limit = 3;
     try {
         for ($i = 0; $i < 8; $i++) {
             byHand('cms_tree', $blog, 'description_full', "Правка $i");
         }
-        $revisions->cleanup();
+        $prune();
         $left = CmsSiteRevision::find()->select('id')->andWhere(['object_type' => 'cms_tree', 'object_id' => $blog, 'field' => 'description_full'])->column();
         ok(in_array($item->before_id, $left) && in_array($item->after_id, $left) && count($left) === 5, 'осталось '.count($left));
         $warned = $revert($set);
         same(true, $revert($set, ['confirm' => true, 'return_state' => $warned['return_state']])['changed']);
         same('Под набором', stored('cms_tree', $blog, 'description_full'));
         byHand('cms_tree', $blog, 'description_full', 'Ещё');
-        $revisions->cleanup();
+        $prune();
         same(3, (int) CmsSiteRevision::find()->andWhere(['object_type' => 'cms_tree', 'object_id' => $blog, 'field' => 'description_full'])->count(), 'после возврата предел прежний');
     } finally {
         $revisions->limit = $limit;

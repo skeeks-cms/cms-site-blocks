@@ -5,7 +5,7 @@ code=0
 for s in show attack links current fragments cache load processes api sets crop core; do timeout 60 php tests/stand/run.php $s > /tmp/r_$s 2>&1 & eval p_$s=$!; done
 timeout 60 php tests/stand/migration.php > /tmp/r_migration 2>&1 & p_migration=$!
 for s in show attack links current fragments cache load processes api sets crop core migration; do eval wait \$p_$s || code=1; done
-# Гонки — отдельно: sets чистит историю текстов всей базы, а здесь считают каждую редакцию.
+# Гонки — отдельно: им нужны свободные процессоры, иначе одновременности не выйдет.
 timeout 60 php tests/stand/run.php race > /tmp/r_race 2>&1 || code=1
 timeout 200 sh tests/stand/neighbors.sh > /tmp/r_neighbors 2>&1 & p_neighbors=$!
 timeout 100 sh tests/stand/composer.sh > /tmp/r_composer 2>&1 || code=1
