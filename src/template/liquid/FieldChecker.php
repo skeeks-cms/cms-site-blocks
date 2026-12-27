@@ -314,6 +314,11 @@ final class FieldChecker
                     $this->issue('filter.type', "Функция «{$name}», параметр ".($i + 1).": не подходит {$type->label()}");
                 }
             }
+            if ($name === 'thumb') { // написанное прямо видно сразу, остальное сверяется при показе
+                $literal = fn (int $i, string $is) => $is(array_values($args)[$i] ?? null) ? array_values($args)[$i] : null;
+                $error = SiteFilters::thumbError($literal(0, 'is_int'), $literal(1, 'is_int'), $literal(2, 'is_scalar'), $literal(3, 'is_scalar'));
+                $error and $this->issue('filter.thumb', $error);
+            }
             $value = match ($output) {
                 '=' => $value,
                 'item' => [$value[0]?->item, $value[1] + ($value[0]?->item?->link ? 1 : 0), $value[2] === '' ? '' : $value[2].'[]'],

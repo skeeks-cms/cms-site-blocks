@@ -27,6 +27,8 @@ use skeeks\siteblocks\template\TemplateEngine;
 use skeeks\siteblocks\template\TemplateError;
 use skeeks\siteblocks\template\Type;
 use yii\base\Component;
+use yii\caching\ArrayCache;
+use yii\caching\CacheInterface;
 use yii\web\View;
 
 /**
@@ -65,6 +67,22 @@ class SiteBlocks extends Component
     public string $cssPath = '@webroot/uploads/site-blocks';
     public string $cssUrl = '@web/uploads/site-blocks';
 
+    /**
+     * Черновики вместо опубликованного: номер шаблона => номер редакции, 0 — будто не опубликован. Такой показ ничего не берёт из
+     * общего кеша, ничего в него не кладёт и не пишет файлов: withDrafts().
+     *
+     * @var array<int, int>
+     */
+    public array $drafts = [];
+    /** Показ без общего кеша и без файлов стилей: предпросмотр. */
+    public bool $isolated = false;
+    /** @var int|null на какой момент смотреть сроки from — until; null — сейчас */
+    public ?int $at = null;
+
+    /** Какая страница открыта, если это не та, что в запросе: предпросмотр блока. */
+    public ?CurrentPage $opened = null;
+
+    private ?CacheInterface $store = null;
     private Budget $page;
     private LinkLimits $pageLinks;
     private Stylesheets $stylesheets;
@@ -122,7 +140,7 @@ class SiteBlocks extends Component
     {
         $this->page = new Budget($this->pageLimits);
         $this->pageLinks = new LinkLimits($this->maxLinksInField, $this->maxPageLinks);
-        $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl);
+        $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl, $this->isolated || $this->drafts);
         $this->count = 0;
         $this->results = $this->questions = $this->texts = [];
     }
@@ -158,7 +176,33 @@ class SiteBlocks extends Component
     {
         $id = (int) ($site instanceof CmsSite ? $site->id : ($site ?? \Yii::$app->skeeks->site->id));
 
-        return $this->stores[$id] ??= new ViewStore($this, $id);
+        return $this->stores[$id] ??= new ViewStore($this, $id, $this->drafts);
+    }
+
+    /**
+     * Тот же сайт, каким он был бы с этими редакциями.
+     *
+     * @param array<int, int> $drafts номер шаблона => номер редакции, 0 — не опубликован
+     */
+    public function withDrafts(array $drafts): self
+    {
+        $config = [];
+        foreach ((new \ReflectionObject($this))->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
+            $property->isStatic() or $config[$property->getName()] = $this->{$property->getName()};
+        }
+
+        return new static(['drafts' => $drafts, 'isolated' => true] + $config);
+    }
+
+    /** Стили показанного без файлов: предпросмотр отдаёт их текстом. */
+    public function takeCss(): string
+    {
+        return $this->stylesheets->takeText();
+    }
+
+    private function cache(): CacheInterface
+    {
+        return $this->store ??= $this->isolated || $this->drafts ? new ArrayCache : \Yii::$app->cache;
     }
 
     /** @return list<string> */
@@ -237,11 +281,11 @@ class SiteBlocks extends Component
         $source = $this->source($type);
         $params = $this->params($source, $tag->attributes);
         // Срок сверяется при каждом показе, до кеша: блок появляется и пропадает в свою минуту. Запасной текст вне срока не нужен.
-        if (!Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, time())) {
+        if (!Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, $this->at ?? time())) {
             return new BlockResult('', 'off');
         }
-        $cache = new BlockCache(\Yii::$app->cache, $this->cacheDuration);
-        $page = CurrentPage::detect((int) $site->id);
+        $cache = new BlockCache($this->cache(), $this->cacheDuration);
+        $page = $this->opened ?? CurrentPage::detect((int) $site->id);
         [$params, $pageMatters] = self::resolveCurrent($source, $params, $page);
         $context = new SourceContext($site, $cache, null, $page);
 
@@ -516,8 +560,8 @@ class SiteBlocks extends Component
                     $issues[] = new Issue('view.items', 'Обёртка не выводит элементы: {{ items }}', $part);
                 }
                 foreach ($blocks->blocks as $tag) {
-                    $this->params($this->source($tag->attributes['type'] ?? ''), $tag->attributes);
-                    Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, 0);
+                    $error = $this->checkTag($tag);
+                    $error and $issues[] = new Issue($error[0], $error[1].': '.mb_substr($tag->source, 0, 120), $part, self::lineOf($parts[$part], $tag->source));
                 }
             } catch (TemplateError|BlockError $error) {
                 $issues[] = new Issue($error->issueCode, $error->getMessage(), $part, $error instanceof TemplateError ? $error->lineNumber : null);
@@ -525,6 +569,73 @@ class SiteBlocks extends Component
         }
 
         return $issues;
+    }
+
+    /** Что не так с самим блоком: источник, параметры, срок. @return array{0: string, 1: string}|null */
+    private function checkTag(BlockTag $tag): ?array
+    {
+        try {
+            $this->params($this->source($tag->attributes['type'] ?? throw new BlockError('param.missing', 'У блока нет параметра type')), $tag->attributes);
+            Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, 0);
+        } catch (BlockError $error) {
+            return [$error->issueCode, $error->getMessage()];
+        }
+
+        return null;
+    }
+
+    private static function lineOf(string $text, string $piece): ?int
+    {
+        $at = $piece === '' ? false : strpos($text, $piece);
+
+        return $at === false ? null : substr_count($text, "\n", 0, $at) + 1;
+    }
+
+    /**
+     * Блоки в тексте страницы: то, из-за чего посетитель увидел бы запасной текст.
+     *
+     * @return list<Issue>
+     */
+    public function checkText(string $html, string $name): array
+    {
+        $issues = [];
+        foreach (AuthorHtml::split($html) as $part) {
+            if (!$part instanceof BlockTag) {
+                continue;
+            }
+            $error = $this->checkTag($part);
+            if (!$error && isset($part->attributes['view'])) {
+                try {
+                    $this->views()->published($part->attributes['view'], $part->attributes['type']);
+                } catch (BlockError $e) {
+                    $error = [$e->issueCode, $e->getMessage()];
+                }
+            }
+            $error and $issues[] = new Issue($error[0], $error[1].': '.mb_substr($part->source, 0, 120), $name, self::lineOf($html, $part->source));
+        }
+
+        return $issues;
+    }
+
+    /** @return list<BlockTag> блоки, стоящие в тексте страницы */
+    public static function tagsOf(string $html): array
+    {
+        return array_values(array_filter(AuthorHtml::split($html), fn ($part) => $part instanceof BlockTag));
+    }
+
+    /** @return list<BlockTag> блоки, стоящие в шаблоне */
+    public function templateTags(array $parts): array
+    {
+        $tags = [];
+        foreach (['item', 'wrapper', 'empty'] as $part) {
+            try {
+                array_push($tags, ...TemplateBlocks::extract((string) ($parts[$part] ?? ''), $this->mark)->blocks);
+            } catch (TemplateError) {
+                // Шаблон с такой ошибкой не публикуется.
+            }
+        }
+
+        return $tags;
     }
 
     /**
@@ -589,9 +700,7 @@ class SiteBlocks extends Component
     /** @return list<Issue> */
     private function checkCss(array $parts): array
     {
-        $error = CssCheck::error((string) ($parts['css'] ?? ''));
-
-        return $error ? [new Issue($error[0], $error[1], 'css', $error[2])] : [];
+        return array_map(fn ($error) => new Issue($error[0], $error[1], 'css', $error[2]), CssCheck::errors((string) ($parts['css'] ?? '')));
     }
 
     /** Отдельный движок: проверка черновика не должна запомнить его как опубликованный фрагмент. */
@@ -600,12 +709,12 @@ class SiteBlocks extends Component
         $fragments = new SiteFragments($this, $this->views()->fragments(), $this->plainContext(), $drafts);
         $fragments->preload($parts['item'] ?? '', $parts['wrapper'] ?? '', $parts['empty'] ?? '');
 
-        return new LiquidEngine($fragments, $this->limits);
+        return new LiquidEngine($fragments, $this->limits, collect: true);
     }
 
     private function plainContext(): SourceContext
     {
-        return new SourceContext(\Yii::$app->skeeks->site, new BlockCache(\Yii::$app->cache, $this->cacheDuration));
+        return new SourceContext(\Yii::$app->skeeks->site, new BlockCache($this->cache(), $this->cacheDuration));
     }
 
     /** Новая редакция опубликована: разобранное до неё больше не годится. */
@@ -815,7 +924,7 @@ class SiteBlocks extends Component
         foreach ($lines as [$code, $message]) {
             try {
                 $site = (int) (\Yii::$app->skeeks->site->id ?? 0);
-                if (!\Yii::$app->cache->add([self::class, 'log', $site, $code, $message, $tag->source], 1, 600)) {
+                if ($this->isolated || !\Yii::$app->cache->add([self::class, 'log', $site, $code, $message, $tag->source], 1, 600)) {
                     continue;
                 }
                 $page = \Yii::$app->request instanceof \yii\web\Request ? '/'.\Yii::$app->request->pathInfo : 'консоль';

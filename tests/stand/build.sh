@@ -1,7 +1,8 @@
 #!/bin/sh
 # Внутри контейнера: три копии сайта из одного кода. /app/new — с пакетом, /app/off — без пакета, /app/base — прежние ядро и тема.
 set -e
-pkill -f "php -[Sd]" 2>/dev/null || true
+# pkill в образе нет
+for p in /proc/[0-9]*; do if tr "\0" " " < $p/cmdline 2>/dev/null | grep -q "^php .*-S 0.0.0.0"; then kill -9 ${p#/proc/} 2>/dev/null || true; fi; done
 if [ ! -d /app/new ]; then
     A=/app/new
     mkdir -p $A/frontend/web/assets $A/frontend/web/uploads $A/frontend/runtime $A/console/runtime $A/runtime $A/tmp $A/vendor/skeeks $A/vendor/brick $A/vendor/keepsuit
@@ -24,18 +25,18 @@ if [ ! -d /app/new ]; then
     cp -r /ro/vendor/composer /ro/vendor/autoload.php $A/vendor/
     for d in /ro/vendor/skeeks/*; do
         n=${d##*/}
-        case $n in cms|cms-theme-unify-v2) ;; *) if [ -d /ro/shared/skeeks/$n ]; then ln -s /ro/shared/skeeks/$n $A/vendor/skeeks/$n; else ln -s $d $A/vendor/skeeks/$n; fi;; esac
+        case $n in cms|cms-theme-unify-v2|cms-mcp) ;; *) if [ -d /ro/shared/skeeks/$n ]; then ln -s /ro/shared/skeeks/$n $A/vendor/skeeks/$n; else ln -s $d $A/vendor/skeeks/$n; fi;; esac
     done
     cp -a /app/new /app/off
     cp -a /app/new /app/base
 fi
 T=/wt/cms-site-blocks/tests/stand
 rm -rf /tmp/wt; mkdir -p /tmp/wt
-for n in cms cms-theme-unify-v2; do (cd /wt/$n && tar c src *.php composer.json 2>/dev/null) | (mkdir -p /tmp/wt/$n && tar x -C /tmp/wt/$n) & done
+for n in cms cms-theme-unify-v2 cms-mcp; do (cd /wt/$n && tar c src *.php composer.json 2>/dev/null) | (mkdir -p /tmp/wt/$n && tar x -C /tmp/wt/$n) & done
 wait
 for s in new off base; do
     A=/app/$s
-    for n in cms cms-theme-unify-v2; do
+    for n in cms cms-theme-unify-v2 cms-mcp; do
         rm -rf $A/vendor/skeeks/$n
         if [ $s = base ]; then cp -r /base/$n $A/vendor/skeeks/$n; else cp -r /tmp/wt/$n $A/vendor/skeeks/$n; fi
     done

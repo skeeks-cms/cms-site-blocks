@@ -95,8 +95,8 @@ $mutations = [
     'процессы: сброс только своего кеша' => ['Bootstrap.php', 'DataTags::subscribe();', '', 'processes', 'processes.save'],
     'процессы: сброс только внутри транзакции' => ['cache/DataTags.php', 'self::$pending += array_fill_keys($tags, true);', '', 'processes', 'processes.transaction'],
     // фрагменты
-    'фрагмент не проверяет зависимых' => ['services/ViewStore.php', "\$view->purpose === 'fragment' && (\$broken", "false && (\$broken", 'fragments', 'fragment.dependents'],
-    'зависимые через фрагмент' => ['services/ViewStore.php', 'isset($fragments[$user]) and $queue[] = $user;', '', 'fragments', 'fragment.usage'],
+    'фрагмент не проверяет зависимых' => ['services/ViewStore.php', 'if ($broken = $this->broken([(int) $view->id => (int) $version->id])) {', 'if (false) {', 'fragments', 'fragment.dependents'],
+    'зависимые через фрагмент' => ['services/ViewStore.php', "\$shown[\$user][0]->purpose === 'fragment' and \$queue[] = (string) \$user;", '', 'fragments', 'fragment.usage'],
     'стоящий фрагмент выключается' => ['services/ViewStore.php', "!\$active && \$view->purpose === 'fragment' &&", 'false &&', 'fragments', 'fragment.dependents'],
     'кеш без редакций фрагментов' => ['SiteBlocks.php', "\$view['version'], \$facts['fragments'], \$type", "\$view['version'], \$type", 'fragments', 'fragment.version'],
     'фрагменты двух сайтов в одном движке' => ['SiteBlocks.php', '$this->engine === null || $this->engineSite !== (int) $site->id', '$this->engine === null', 'fragments', 'fragment.site'],
@@ -107,7 +107,7 @@ $mutations = [
     'применение в сломанном шаблоне' => ['SiteBlocks.php', '$names ?? SiteFragments::named($text)', '$names ?? []', 'fragments', 'fragment.usage'],
     // стили
     'стили без проверки при записи' => ['css/Stylesheets.php', "\$css === '' || \$error ||", "\$css === '' ||", 'fragments', 'css.unsafe'],
-    'стили без проверки при публикации' => ['SiteBlocks.php', "return \$error ? [new Issue(\$error[0], \$error[1], 'css', \$error[2])] : [];", 'return [];', 'fragments', 'css.unsafe'],
+    'стили без проверки при публикации' => ['SiteBlocks.php', "return array_map(fn (\$error) => new Issue(\$error[0], \$error[1], 'css', \$error[2]), CssCheck::errors((string) (\$parts['css'] ?? '')));", 'return [];', 'fragments', 'css.unsafe'],
     'стили раньше темы' => ['css/Stylesheets.php', "['depends' => \$after, 'appendTimestamp' => false]", "['appendTimestamp' => false]", 'fragments', 'css.page'],
     'стили шаблона раньше фрагмента' => ['css/Stylesheets.php', '$this->files[self::FRAGMENT] + $this->files[self::VIEW]', '$this->files[self::VIEW] + $this->files[self::FRAGMENT]', 'fragments', 'css.page'],
     'стили невыведенного фрагмента' => ['SiteBlocks.php', 'foreach (array_keys($fragments) as $code) {', 'foreach (array_keys($pointers) as $code) {
@@ -116,12 +116,18 @@ $mutations = [
     'стили пустого блока' => ['SiteBlocks.php', "        if (\$entry['parts']) {\n            foreach (\$entry['css']", "        if (true) {\n            foreach (\$entry['css']", 'fragments', 'css.page'],
 ];
 
+// php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
+$sets = ($argv[1] ?? '') === 'sets';
+$mutations = $sets ? require __DIR__.'/mutations-sets.php' : $mutations;
 $queue = [];
 $bad = 0;
-$tmp = '/tmp/sx-stand-mutate';
+$tmp = '/tmp/sx-stand-mutate'.($sets ? '-sets' : '');
 exec('rm -rf '.$tmp);
 foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => [$file, $from, $to, $suite, $test]) {
-    $code = file_get_contents("$root/src/$file");
+    // cms: и mcp: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.
+    [$package, $file] = str_contains($file, ':') ? explode(':', $file, 2) : ['', $file];
+    $code = file_get_contents($package ? dirname($root).'/'.['cms' => 'cms', 'mcp' => 'cms-mcp'][$package]."/src/$file" : "$root/src/$file");
+    $code = str_replace("\r\n", "\n", $code);
     if (substr_count($code, $from) !== 1) {
         echo "НЕТ МЕСТА  $name: в $file искомое встречается ".substr_count($code, $from)." раз\n";
         $bad++;
@@ -129,7 +135,9 @@ foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_co
     }
     $dir = $tmp.'/'.count($queue);
     exec("mkdir -p $dir && cp -r $root/src $dir");
-    file_put_contents("$dir/src/$file", str_replace($from, $to, $code));
+    $target = $dir.'/'.($package ?: 'src').'/'.$file;
+    is_dir(dirname($target)) || mkdir(dirname($target), 0777, true);
+    file_put_contents($target, str_replace($from, $to, $code));
     $queue[] = [$name, "$dir/src", $suite, $test];
 }
 $running = [];

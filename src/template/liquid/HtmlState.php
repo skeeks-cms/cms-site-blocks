@@ -71,122 +71,150 @@ final class HtmlState
         return null;
     }
 
-    /** Готовый текст шаблона. */
-    public function feed(string $text, ?int $line): self
+    /**
+     * Готовый текст шаблона.
+     *
+     * @param \Closure(TemplateError): void|null $report проверка собирает все ошибки: после каждой разбор идёт со следующего тега
+     */
+    public function feed(string $text, ?int $line, ?\Closure $report = null): self
     {
         $state = $this;
         $length = strlen($text);
         $i = 0;
         while ($i < $length) {
-            switch ($state->mode) {
-                case 'text':
-                    $i += strcspn($text, '<', $i);
-                    if ($i < $length) {
-                        $i++;
-                        $state = new self('lt');
-                    }
-                    break;
-
-                case 'lt':
-                    if (!preg_match('~\G(/?)([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>]|\z)~', $text, $m, 0, $i)) {
-                        if (substr($text, $i, 3) === '!--') {
-                            // Целиком в одном куске: разрезанный тегами шаблона комментарий браузер закрыл бы в другом месте.
-                            if (!preg_match('~\G!--(?!-?>)((?!--!?>).)*-->~s', $text, $m, 0, $i)) {
-                                throw self::error('html.comment', 'Комментарий HTML не закрыт или внутри него есть вывод или тег шаблона; для заметок есть {% comment %}', $line);
-                            }
-                            $i += strlen($m[0]);
-                            $state = new self;
-                            break;
-                        }
-                        if (preg_match('~[a-zA-Z/!?]~', $text[$i])) {
-                            throw self::error('html.syntax', 'Непонятный тег «<'.mb_substr(mb_scrub(substr($text, $i, 24)), 0, 12).'»: имя тега пишется целиком', $line);
-                        }
-                        $state = new self;
-                        break;
-                    }
-                    $i += strlen($m[0]);
-                    $name = strtolower($m[2]);
-                    if (in_array($name, self::FORBIDDEN_TAGS, true)) {
-                        throw self::error('html.tag', "Тег <$name> в шаблоне не ставится".($name === 'script' || $name === 'style' ? ': для CSS и JS у шаблона есть отдельные поля' : ''), $line);
-                    }
-                    if ($m[1] === '/') {
-                        $i += strspn($text, " \t\r\n\f", $i);
-                        if (($text[$i] ?? '') !== '>') {
-                            throw self::error('html.syntax', "Закрывающий тег </$name> не закончен", $line);
-                        }
-                        $i++;
-                        $state = new self;
-                        break;
-                    }
-                    $state = new self('sep', $name);
-                    break;
-
-                case 'sep':
-                case 'tag':
-                    $spaces = strspn($text, " \t\r\n\f/", $i);
-                    if ($spaces > 0) {
-                        $i += $spaces;
-                        $state = new self('tag', $state->tag);
-                        break;
-                    }
-                    if ($text[$i] === '>') {
-                        $i++;
-                        $state = new self;
-                        break;
-                    }
-                    if ($state->mode === 'sep') {
-                        throw self::error('html.syntax', "В теге <{$state->tag}> не хватает пробела между атрибутами", $line);
-                    }
-                    if (!preg_match('~\G[a-zA-Z_:@][a-zA-Z0-9_:.@-]*~', $text, $m, 0, $i)) {
-                        throw self::error('html.syntax', "Непонятный атрибут в теге <{$state->tag}>", $line);
-                    }
-                    $i += strlen($m[0]);
-                    $attribute = strtolower($m[0]);
-                    if (str_starts_with($attribute, 'on') || $attribute === 'srcdoc' || $attribute[0] === '@' || $attribute[0] === ':') {
-                        throw self::error('html.handler', "Атрибут $attribute выполняет код, в шаблоне он не ставится", $line);
-                    }
-                    if (($text[$i] ?? '') !== '=') {
-                        $state = new self('sep', $state->tag);
-                        break;
-                    }
-                    $i++;
-                    $state = new self('value', $state->tag, $attribute, preg_match(self::URL_ATTRIBUTE, $attribute) ? 'open' : 'none');
-                    break;
-
-                case 'value':
-                    $quote = $text[$i];
-                    if ($quote === '"' || $quote === "'") {
-                        $i++;
-                        $state = $state->with($quote === '"' ? 'dq' : 'sq');
-                        break;
-                    }
-                    if (preg_match('~[\s>]~', $quote)) {
-                        throw self::error('html.syntax', "У атрибута {$state->attribute} нет значения", $line);
-                    }
-                    $state = $state->with('uq');
-                    break;
-
-                case 'dq':
-                case 'sq':
-                case 'uq':
-                    $size = strcspn($text, $state->mode === 'dq' ? '"' : ($state->mode === 'sq' ? "'" : " \t\r\n\f>"), $i);
-                    if ($size > 0) {
-                        // Блок внутри значения атрибута разорвал бы тег: на его место встаёт готовый HTML.
-                        if (stripos(substr($text, $i, $size), '<sx-') !== false) {
-                            throw self::error('block.place', "Блок ставится между тегами, а не в атрибут {$state->attribute}", $line);
-                        }
-                        $state = $state->urlPart(substr($text, $i, $size), $line);
-                        $i += $size;
-                    }
-                    if ($i < $length) {
-                        $i += $state->mode === 'uq' ? 0 : 1;
-                        $state = new self('sep', $state->tag);
-                    }
-                    break;
+            try {
+                [$state, $i] = $state->step($text, $i, $line);
+            } catch (TemplateError $error) {
+                // Узел текста начинается своей строкой, а ошибка может быть на сто строк ниже.
+                $error->lineNumber = $line === null ? null : $line + substr_count($text, "\n", 0, $i);
+                if (!$report) {
+                    throw $error;
+                }
+                $report($error);
+                // Содержимое script и style — не HTML: разбирать его значит придумывать ошибки.
+                $from = preg_match('~\G(script|style)\b~i', $text, $m, 0, $i) ? (stripos($text, '</'.$m[1], $i) ?: $i) : $i;
+                $end = strpos($text, '>', $from);
+                $state = new self;
+                $i = $end === false ? $length : $end + 1;
             }
         }
 
         return $state;
+    }
+
+    /** @return array{0: self, 1: int} состояние и место после одного шага */
+    private function step(string $text, int $i, ?int $line): array
+    {
+        $state = $this;
+        $length = strlen($text);
+        switch ($state->mode) {
+            case 'text':
+                $i += strcspn($text, '<', $i);
+                if ($i < $length) {
+                    $i++;
+                    $state = new self('lt');
+                }
+                break;
+
+            case 'lt':
+                if (!preg_match('~\G(/?)([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>]|\z)~', $text, $m, 0, $i)) {
+                    if (substr($text, $i, 3) === '!--') {
+                        // Целиком в одном куске: разрезанный тегами шаблона комментарий браузер закрыл бы в другом месте.
+                        if (!preg_match('~\G!--(?!-?>)((?!--!?>).)*-->~s', $text, $m, 0, $i)) {
+                            throw self::error('html.comment', 'Комментарий HTML не закрыт или внутри него есть вывод или тег шаблона; для заметок есть {% comment %}', $line);
+                        }
+                        $i += strlen($m[0]);
+                        $state = new self;
+                        break;
+                    }
+                    if (preg_match('~[a-zA-Z/!?]~', $text[$i])) {
+                        throw self::error('html.syntax', 'Непонятный тег «<'.mb_substr(mb_scrub(substr($text, $i, 24)), 0, 12).'»: имя тега пишется целиком', $line);
+                    }
+                    $state = new self;
+                    break;
+                }
+                $i += strlen($m[0]);
+                $name = strtolower($m[2]);
+                if (in_array($name, self::FORBIDDEN_TAGS, true)) {
+                    throw self::error('html.tag', "Тег <$name> в шаблоне не ставится".($name === 'script' || $name === 'style' ? ': для CSS и JS у шаблона есть отдельные поля' : ''), $line);
+                }
+                if ($m[1] === '/') {
+                    $i += strspn($text, " \t\r\n\f", $i);
+                    if (($text[$i] ?? '') !== '>') {
+                        throw self::error('html.syntax', "Закрывающий тег </$name> не закончен", $line);
+                    }
+                    $i++;
+                    $state = new self;
+                    break;
+                }
+                $state = new self('sep', $name);
+                break;
+
+            case 'sep':
+            case 'tag':
+                $spaces = strspn($text, " \t\r\n\f/", $i);
+                if ($spaces > 0) {
+                    $i += $spaces;
+                    $state = new self('tag', $state->tag);
+                    break;
+                }
+                if ($text[$i] === '>') {
+                    $i++;
+                    $state = new self;
+                    break;
+                }
+                if ($state->mode === 'sep') {
+                    throw self::error('html.syntax', "В теге <{$state->tag}> не хватает пробела между атрибутами", $line);
+                }
+                if (!preg_match('~\G[a-zA-Z_:@][a-zA-Z0-9_:.@-]*~', $text, $m, 0, $i)) {
+                    throw self::error('html.syntax', "Непонятный атрибут в теге <{$state->tag}>", $line);
+                }
+                $i += strlen($m[0]);
+                $attribute = strtolower($m[0]);
+                if (str_starts_with($attribute, 'on') || $attribute === 'srcdoc' || $attribute[0] === '@' || $attribute[0] === ':') {
+                    throw self::error('html.handler', "Атрибут $attribute выполняет код, в шаблоне он не ставится", $line);
+                }
+                if (($text[$i] ?? '') !== '=') {
+                    $state = new self('sep', $state->tag);
+                    break;
+                }
+                $i++;
+                $state = new self('value', $state->tag, $attribute, preg_match(self::URL_ATTRIBUTE, $attribute) ? 'open' : 'none');
+                break;
+
+            case 'value':
+                $quote = $text[$i];
+                if ($quote === '"' || $quote === "'") {
+                    $i++;
+                    $state = $state->with($quote === '"' ? 'dq' : 'sq');
+                    break;
+                }
+                if (preg_match('~[\s>]~', $quote)) {
+                    throw self::error('html.syntax', "У атрибута {$state->attribute} нет значения", $line);
+                }
+                $state = $state->with('uq');
+                break;
+
+            case 'dq':
+            case 'sq':
+            case 'uq':
+                $size = strcspn($text, $state->mode === 'dq' ? '"' : ($state->mode === 'sq' ? "'" : " \t\r\n\f>"), $i);
+                if ($size > 0) {
+                    // Блок внутри значения атрибута разорвал бы тег: на его место встаёт готовый HTML.
+                    if (stripos(substr($text, $i, $size), '<sx-') !== false) {
+                        throw self::error('block.place', "Блок ставится между тегами, а не в атрибут {$state->attribute}", $line);
+                    }
+                    $state = $state->urlPart(substr($text, $i, $size), $line);
+                    $i += $size;
+                }
+                if ($i < $length) {
+                    $i += $state->mode === 'uq' ? 0 : 1;
+                    $state = new self('sep', $state->tag);
+                }
+                break;
+        }
+
+        return [$state, $i];
     }
 
     /**

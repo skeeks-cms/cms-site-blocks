@@ -13,12 +13,21 @@ return [
             // Единственное место, где ядро отдаёт доверенный HTML: Skeeks::trustedHtml().
             'trustedHtmlFilters' => ['site-blocks' => [\skeeks\siteblocks\SiteBlocks::class, 'filter']],
         ],
+        // Прежние тексты, к которым может вернуть опубликованный набор, пределы истории не удаляют.
+        'siteRevisions' => ['keepers' => ['site-blocks' => [\skeeks\siteblocks\changes\ChangeSets::class, 'keep']]],
     ],
     // Так же подключают свои источники другие пакеты. Значение null выключает источник.
-    'params' => ['siteBlocks' => ['sources' => [
-        'content' => ContentSource::class,
-        'section' => SectionSource::class,
-        'menu' => MenuSource::class,
-        'contacts' => ContactsSource::class,
-    ]]],
+    'params' => [
+        'siteBlocks' => ['sources' => [
+            'content' => ContentSource::class,
+            'section' => SectionSource::class,
+            'menu' => MenuSource::class,
+            'contacts' => ContactsSource::class,
+        ]],
+        // Инструменты API. Без skeeks/cms-mcp эти классы никто не загружает.
+        'cmsMcp' => [
+            'toolProviders' => ['site-blocks' => \skeeks\siteblocks\mcp\ToolProvider::class],
+            'changeSets' => ['site-blocks' => \skeeks\siteblocks\mcp\DraftTools::class],
+        ],
+    ],
 ];

@@ -1,0 +1,55 @@
+<?php
+namespace skeeks\siteblocks\changes;
+
+use skeeks\siteblocks\models\CmsSiteChangeSetItem;
+use yii\db\ActiveRecord;
+use yii\db\Connection;
+
+/**
+ * Вид предмета набора. Новый вид — новый класс в ChangeSets::kinds(), таблицы не меняются.
+ *
+ * publish() и revert() вызываются внутри общей транзакции, когда замки уже взяты; кеш и файлы они не трогают.
+ */
+interface ItemKind
+{
+    /** Право на предмет. @param string $action read или write */
+    public function right(CmsSiteChangeSetItem $item, string $action): string;
+
+    /** «раздел «О компании» (#12), description_full» */
+    public function title(CmsSiteChangeSetItem $item): string;
+
+    /** Что это, для API. */
+    public function describe(CmsSiteChangeSetItem $item): array;
+
+    /** Записи, чью историю текстов изменит публикация: их замки держатся до конца транзакции. @return list<ActiveRecord> */
+    public function records(CmsSiteChangeSetItem $item): array;
+
+    /** Состояние на сайте сейчас; у того, чего уже нет, — ChangeError('gone'). */
+    public function state(CmsSiteChangeSetItem $item): string;
+
+    /** Сайт с начала черновика не менялся. */
+    public function isBase(CmsSiteChangeSetItem $item): bool;
+
+    /** На сайте уже то, что в черновике. */
+    public function isDraft(CmsSiteChangeSetItem $item): bool;
+
+    /** Кто и когда менял это на сайте последним; пусто — неизвестно. */
+    public function author(CmsSiteChangeSetItem $item): string;
+
+    /** Публикует черновик и записывает before_id и after_id. */
+    public function publish(CmsSiteChangeSetItem $item): void;
+
+    /** Что меняли на сайте после публикации набора. @return list<string> */
+    public function later(CmsSiteChangeSetItem $item): array;
+
+    /** На сайте уже то, что было до публикации. */
+    public function isReturned(CmsSiteChangeSetItem $item): bool;
+
+    public function revert(CmsSiteChangeSetItem $item): void;
+
+    /** @return array{published: array<string, string|null>, draft: array<string, string|null>} часть => текст */
+    public function texts(CmsSiteChangeSetItem $item): array;
+
+    /** Ставит черновик в базу мимо моделей: только в транзакции предпросмотра, которая не завершается. */
+    public function show(CmsSiteChangeSetItem $item, Connection $db): void;
+}

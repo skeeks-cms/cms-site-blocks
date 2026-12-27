@@ -19,7 +19,7 @@ final class SiteFilters extends FiltersProvider
      */
     public const SIGNATURES = [
         'raw' => ['html', 'html', [], []],
-        'thumb' => ['image', 'url', ['number', 'number'], []],
+        'thumb' => ['image', 'url', ['number', 'number'], ['text', 'text']],
         'default' => ['any', '=', ['any'], []],
         'append' => ['text', 'string', ['text'], []],
         'prepend' => ['text', 'string', ['text'], []],
@@ -55,7 +55,29 @@ final class SiteFilters extends FiltersProvider
         return $value->ready();
     }
 
-    public function thumb(mixed $value, mixed $width, mixed $height): ?string
+    public const THUMB_MAX = 3000;
+    /** Что остаётся после обрезки: середина или верх картинки. */
+    public const THUMB_EDGES = ['center', 'top'];
+
+    /** Что не так с размером и обрезкой; null — всё верно. Одно правило для проверки и показа. */
+    public static function thumbError(mixed $width, mixed $height, mixed $mode, mixed $edge): ?string
+    {
+        foreach ([$width, $height] as $side) {
+            if ($side !== null && ($side < 1 || $side > self::THUMB_MAX)) {
+                return 'Размер картинки — от 1 до '.self::THUMB_MAX;
+            }
+        }
+        if ($mode !== null && $mode !== 'crop') {
+            return 'Третий параметр thumb — только "crop": обрезать точно по размеру. Без него картинка вписывается с полями';
+        }
+        if ($edge !== null && !in_array($edge, self::THUMB_EDGES, true)) {
+            return 'Край в thumb: "'.implode('" или "', self::THUMB_EDGES).'"';
+        }
+
+        return null;
+    }
+
+    public function thumb(mixed $value, mixed $width, mixed $height, mixed $mode = null, mixed $edge = null): ?string
     {
         if ($value === null) {
             return null;
@@ -64,12 +86,13 @@ final class SiteFilters extends FiltersProvider
         $image = $scope->record($value, 'image');
         $width = $this->int($width);
         $height = $this->int($height);
-        if ($width < 1 || $height < 1 || $width > 3000 || $height > 3000) {
-            throw new TemplateError('filter.thumb', 'Размер картинки — от 1 до 3000');
+        $error = self::thumbError($width, $height, $mode, $edge);
+        if ($error) {
+            throw new TemplateError('filter.thumb', $error);
         }
         $scope->budget->steps(5);
 
-        return $scope->host->thumb($image, $width, $height);
+        return $scope->host->thumb($image, $width, $height, $mode === null ? null : $edge ?? 'center');
     }
 
     public function default(mixed $value, mixed $default): mixed

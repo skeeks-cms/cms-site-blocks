@@ -7,8 +7,11 @@ namespace skeeks\siteblocks\template;
  */
 interface RenderHost
 {
-    /** @param array<string, mixed> $image запись картинки, какой её отдал источник */
-    public function thumb(array $image, int $width, int $height): string;
+    /**
+     * @param array<string, mixed> $image запись картинки, какой её отдал источник
+     * @param string|null $crop null — вписать в размер с полями; center, top — обрезать точно по размеру, оставив этот край
+     */
+    public function thumb(array $image, int $width, int $height, ?string $crop = null): string;
 
     /**
      * Готовый HTML рабочего элемента (кнопка корзины).

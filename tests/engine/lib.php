@@ -27,9 +27,9 @@ require __DIR__.'/support/CartButtonTag.php';
 final class TestHost implements RenderHost
 {
     public array $calls = [];
-    public function thumb(array $image, int $width, int $height): string
+    public function thumb(array $image, int $width, int $height, ?string $crop = null): string
     {
-        return "/thumb/{$image['id']}-{$width}x{$height}.webp";
+        return "/thumb/{$image['id']}-{$width}x{$height}".($crop === null ? '' : "-$crop").'.webp';
     }
     public function element(string $name, array $record, array $args): string
     {
@@ -88,6 +88,13 @@ function check(string $source, array $fragments = [], ?Limits $limits = null): C
 {
     return engine($fragments, $limits)->check(template($source));
 }
+/** Коды проверки, которая собирает все ошибки: так смотрят шаблон до публикации. */
+function collected(string $source, array $fragments = []): array
+{
+    $engine = new LiquidEngine(new ArrayFragments(...$fragments), new Limits, [CartButtonTag::class], collect: true);
+
+    return array_map(fn ($issue) => $issue->code, $engine->check(template($source))->issues);
+}
 /** Шаблон не проходит и проверку, и показ: защита не зависит от того, вызвали ли проверку. */
 function refused(string $code, string $source, array $fragments = []): void
 {
@@ -95,10 +102,13 @@ function refused(string $code, string $source, array $fragments = []): void
     same($code, $result->error?->code, "показ $source ({$result->error}) {$result->html}");
     same('', $result->html, "остаток HTML $source");
     same([$code], array_map(fn ($i) => $i->code, check($source, $fragments)->issues), "проверка $source");
+    ok(in_array($code, collected($source, $fragments), true), "полная проверка пропустила $code: $source — ".implode(', ', collected($source, $fragments)));
 }
 /** Коды замечаний проверки. */
 function issues(array $codes, string $source, array $fragments = []): void
 {
     $result = check($source, $fragments);
     same($codes, array_map(fn ($i) => $i->code, $result->issues), $source.' '.implode('; ', $result->issues));
+    same([], array_diff($codes, collected($source, $fragments)), "полная проверка пропустила: $source");
+    $codes === [] and same([], collected($source, $fragments), "полная проверка придумала ошибку: $source");
 }

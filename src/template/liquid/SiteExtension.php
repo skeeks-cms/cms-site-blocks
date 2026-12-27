@@ -36,7 +36,15 @@ final class SiteExtension extends Extension
     ];
 
     /** @param list<class-string<element\ElementTag>> $elements рабочие элементы пакетов: корзина, избранное */
-    public function __construct(private readonly int $maxDepth, private readonly array $elements = []) {}
+    public function __construct(private readonly int $maxDepth, private readonly array $elements = [], private readonly bool $collect = false) {}
+
+    private ?SafetyPass $pass = null;
+
+    /** Один проход на движок: проверка забирает из него найденное. */
+    public function pass(): SafetyPass
+    {
+        return $this->pass ??= new SafetyPass($this->maxDepth, $this->collect);
+    }
 
     public function getTags(): array
     {
@@ -50,6 +58,6 @@ final class SiteExtension extends Extension
 
     public function getNodeVisitors(): array
     {
-        return [new SafetyPass($this->maxDepth)];
+        return [$this->collect ? $this->pass() : new SafetyPass($this->maxDepth)];
     }
 }

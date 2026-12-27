@@ -12,7 +12,7 @@ function fixture(string $name): array
 function caseHtml(string $name, array $items): string
 {
     $result = (new LiquidEngine(new ArrayFragments(Sources::template('menu-item'))))->render(Sources::template($name), ['items' => $items], new class implements skeeks\siteblocks\template\RenderHost {
-        public function thumb(array $image, int $width, int $height): string { return "/thumb/{$image['id']}.webp"; }
+        public function thumb(array $image, int $width, int $height, ?string $crop = null): string { return "/thumb/{$image['id']}.webp"; }
         public function element(string $name, array $record, array $args): string { return ''; }
     });
     ok($result->ok(), (string) $result->error);

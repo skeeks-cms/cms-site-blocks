@@ -1,0 +1,78 @@
+<?php
+namespace skeeks\siteblocks\mcp;
+
+use skeeks\cms\mcp\tools\CallbackTool;
+use skeeks\cms\mcp\tools\McpToolProviderInterface;
+
+/** Инструменты шаблонов и наборов изменений для skeeks/cms-mcp. Без него класс не загружается. */
+final class ToolProvider implements McpToolProviderInterface
+{
+    /** Любое из них открывает инструмент набора, право каждого предмета проверяет сам набор. */
+    private const READ = 'cms.view.read|cms.tree.read|cms.content.read|cms.theme.read';
+    private const WRITE = 'cms.view.write|cms.tree.write|cms.content.write|cms.theme.write';
+
+    public function getTools(): array
+    {
+        $views = new ViewService;
+        $sets = new ChangeSetService;
+        $string = fn (string $about) => ['type' => 'string', 'description' => $about];
+        $int = fn (string $about) => ['type' => 'integer', 'description' => $about];
+        $map = fn (string $about) => ['type' => 'object', 'description' => $about, 'additionalProperties' => ['type' => 'string']];
+        $code = $string('Код шаблона: латиница, цифры, «-», «_». Он стоит в блоке: view="post-card".');
+        $with = $map('Параметры блока, как в теге, например {"content": "news", "limit": "3"}. Для записей без content неизвестны их дополнительные поля.');
+        $purpose = ['type' => 'string', 'enum' => ['card', 'fragment'], 'description' => 'card — вид одного элемента списка (по умолчанию); fragment — повторяемый кусок: кнопка, метка.'];
+        $parts = ['type' => 'object', 'description' => 'Части. item — один элемент (у фрагмента — весь текст), wrapper — обёртка с {{ items }}, empty — если записей нет, css — стили.', 'properties' => array_fill_keys(['item', 'wrapper', 'empty', 'css'], ['type' => 'string'])];
+        $params = $map('Только у фрагмента: имя параметра => вид. Виды: string, int, float, bool, date, url, html, image или источник (content=news). «?» на конце — можно не передавать, «[]» — список. Пример: {"text": "string", "url": "url?"}.');
+        $setId = $int('Набор изменений из cms_change_set_save.');
+        $setState = $int('change_set_state из последнего ответа о наборе. Если набор с тех пор меняли, будет отказ.');
+        $at = $string('На какой день и час смотреть блоки со сроком from — until: 2026-10-01 или 2026-10-01 12:30, время сайта.');
+        $page = ['limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100], 'offset' => ['type' => 'integer', 'minimum' => 0]];
+
+        return [
+            $this->tool('cms_view_source_list', 'Откуда блок <sx-block> берёт данные: записи, разделы, меню, контакты и источники других пакетов. С этого начинают новый шаблон.', 'cms.view.read', [$views, 'sources']),
+            $this->tool('cms_view_source_get', 'Источник данных: параметры блока, поля элемента для шаблона, теги и функции языка шаблонов. Поля дополнительных свойств видны, если передать with, например {"content": "news"}.', 'cms.view.read', [$views, 'source'],
+                ['source' => $string('Код источника: content, section, menu, contacts.'), 'with' => $with], ['source']),
+            $this->tool('cms_view_list', 'Шаблоны и фрагменты сайта: код, источник, какая редакция на сайте и какая последняя.', 'cms.view.read', [$views, 'list'], ['purpose' => $purpose, 'source' => $string('Источник данных.'), 'q' => $string('Часть кода или названия.')] + $page),
+            $this->tool('cms_view_get', 'Текст шаблона или фрагмента. Без version — редакция, которая на сайте. Номер из ответа (version) нужен для правки.', 'cms.view.read', [$views, 'get'],
+                ['code' => $code, 'version' => $int('Номер редакции.'), 'parts' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => ['item', 'wrapper', 'empty', 'css', 'js']], 'description' => 'Только эти части.']], ['code']),
+            $this->tool('cms_view_version_list', 'Редакции шаблона, новые первыми: кто, когда, примечание, какая на сайте.', 'cms.view.read', [$views, 'versions'], ['code' => $code] + $page, ['code']),
+            $this->tool('cms_view_draft_save', 'Создать шаблон или сохранить его новую редакцию. Сайт не меняется, пока её не опубликуют. Пример: {"code": "post-card", "source": "content", "with": {"content": "news"}, "parts": {"item": "<li><a href=\"{{ item.url }}\">{{ item.name }}</a></li>", "wrapper": "<ul>{{ items }}</ul>"}}. Правка существующего — с version, от которой правите; части, которых нет в вызове, остаются как в ней.', 'cms.view.write', [$views, 'draftSave'],
+                ['code' => $code, 'name' => $string('Название нового шаблона.'), 'purpose' => $purpose, 'source' => $string('Источник данных нового шаблона; у фрагмента его нет.'), 'parts' => $parts, 'params' => $params, 'note' => $string('Что изменено, одной строкой.'),
+                    'version' => $int('Редакция, которую вы читали и правите. Для нового шаблона не нужна.'), 'latest_version' => $int('Последняя редакция, если правите не её: только после отказа с этим номером.'), 'with' => $with,
+                    'change_set_id' => $int('Положить черновик в набор изменений: он опубликуется вместе с остальным.')], ['code']),
+            $this->tool('cms_view_validate', 'Все ошибки шаблона сразу: часть, строка, что не так и что сделать. По коду или по тексту (parts), ничего не сохраняет.', 'cms.view.read', [$views, 'validate'],
+                ['code' => $code, 'version' => $int('Номер редакции.'), 'purpose' => $purpose, 'source' => $string('Источник, если проверяется текст.'), 'parts' => $parts, 'params' => $params, 'with' => $with, 'change_set_id' => $int('Проверить вместе с черновиками набора: шаблон увидит их фрагменты.')]),
+            $this->tool('cms_view_preview', 'HTML блока с настоящими данными по любой редакции, без публикации. status: ok, empty (показывать нечего), off (вне срока), error и причина.', 'cms.view.read', [$views, 'preview'],
+                ['code' => $code, 'version' => $int('Номер редакции; без него — из набора или та, что на сайте.'), 'with' => $with, 'values' => ['type' => 'object', 'description' => 'Для фрагмента: значения его параметров.'],
+                    'page' => ['type' => 'object', 'description' => 'Открытая страница для параметров current: {"object": "cms_tree", "id": 12}.', 'properties' => ['object' => ['type' => 'string', 'enum' => ['cms_tree', 'cms_content_element']], 'id' => ['type' => 'integer']]],
+                    'at' => $at, 'change_set_id' => $int('Показать с черновиками набора.')], ['code']),
+            $this->tool('cms_view_publish', 'Поставить редакцию на сайт; так же возвращают прежнюю. Видно сразу везде, где стоит шаблон (cms_view_usage_list). Редакция с ошибками и фрагмент, с которым сломались бы другие шаблоны, — отказ.', 'cms.view.write', [$views, 'publish'],
+                ['code' => $code, 'version' => $int('Какую редакцию поставить.'), 'current_version' => $int('published_version, которую вы видели; 0 — шаблон ещё не публиковали. Если на сайте уже другая, будет отказ.'), 'with' => $with], ['code', 'version', 'current_version']),
+            $this->tool('cms_view_usage_list', 'Где стоит шаблон или фрагмент: другие шаблоны, места и страницы.', 'cms.view.read', [$views, 'usage'], ['code' => $code] + $page, ['code']),
+
+            $this->tool('cms_change_set_list', 'Наборы изменений сайта, новые первыми.', self::READ, [$sets, 'list'], ['status' => ['type' => 'string', 'enum' => ['open', 'published', 'returned', 'closed']]] + $page),
+            $this->tool('cms_change_set_save', 'Набор изменений: шаблоны, тексты страниц, шапка, подвал и CSS темы готовятся черновиками и выходят на сайт одной операцией. Создать: {"name": "Новая главная"}, дальше передавать change_set_id в cms_view_draft_save, cms_html_patch, cms_tree_update, cms_content_element_update, cms_theme_update. С change_set_id — одно действие за вызов: name (переименовать), add_view, remove_item, accept, close.', self::WRITE, [$sets, 'save'],
+                ['change_set_id' => $setId, 'change_set_state' => $setState, 'name' => $string('Название.'), 'remove_item' => $int('Убрать предмет из набора: item из cms_change_set_diff.'),
+                    'accept' => ['type' => 'object', 'description' => 'На сайте с тех пор изменили то же самое, а черновик всё равно верен: {"item": 5, "published_revision": "…"} из cms_change_set_diff.', 'properties' => ['item' => ['type' => 'integer'], 'published_revision' => ['type' => 'string']]],
+                    'add_view' => ['type' => 'object', 'description' => 'Добавить готовую редакцию шаблона: {"code": "post-card", "version": 3}.', 'properties' => ['code' => ['type' => 'string'], 'version' => ['type' => 'integer']]],
+                    'close' => ['type' => 'boolean', 'description' => 'Закрыть без публикации.']]),
+            $this->tool('cms_change_set_diff', 'Что в наборе и чем это отличается от сайта. С item — черновик и нынешний текст целиком.', self::READ, [$sets, 'diff'],
+                ['change_set_id' => $setId, 'item' => $int('Номер предмета.'), 'part' => $string('Часть шаблона: item, wrapper, empty, css, params.'), 'text_offset' => $int('Продолжение длинного текста: next_offset из ответа.')], ['change_set_id']),
+            $this->tool('cms_change_set_validate', 'Проверить набор целиком: ошибки шаблонов вместе с их фрагментами, чужие правки на сайте с начала черновика, блоки в текстах.', self::READ, [$sets, 'validate'], ['change_set_id' => $setId], ['change_set_id']),
+            $this->tool('cms_change_set_preview', 'Ссылки на страницы сайта с черновиками набора: открываются без входа 30 минут. Без object — страницы из набора или главная.', self::READ, [$sets, 'preview'],
+                ['change_set_id' => $setId, 'object' => ['type' => 'string', 'enum' => ['cms_tree', 'cms_content_element']], 'id' => $int('Номер раздела или записи.'), 'at' => $at], ['change_set_id']),
+            $this->tool('cms_change_set_publish', 'Опубликовать весь набор одной операцией или вернуть его целиком (revert=true). Если на сайте с начала черновика что-то изменили, публикация отказывает и называет что. Если после публикации меняли то же самое, возврат ничего не меняет и отвечает requires_confirmation.', self::WRITE, [$sets, 'publish'],
+                ['change_set_id' => $setId, 'change_set_state' => $setState, 'revert' => ['type' => 'boolean', 'description' => 'Вернуть опубликованный набор.'],
+                    'except' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'При возврате: предметы, которые оставить как есть.'], 'confirm' => ['type' => 'boolean', 'description' => 'Вернуть поверх чужих правок: только после согласия пользователя и вместе с return_state.'],
+                    'return_state' => $string('return_state из ответа с requires_confirmation.')], ['change_set_id']),
+        ];
+    }
+
+    private function tool(string $name, string $description, string $scope, array $callback, array $properties = [], array $required = []): CallbackTool
+    {
+        $properties += ['cms_site_id' => ['type' => 'integer', 'description' => 'Только для сверки: работает с сайтом, к которому обращён запрос.']];
+
+        return new CallbackTool(['name' => $name, 'description' => $description, 'requiredScope' => $scope, 'callback' => $callback,
+            'inputSchema' => ['type' => 'object', 'properties' => $properties, 'additionalProperties' => false] + ($required ? ['required' => $required] : [])]);
+    }
+}

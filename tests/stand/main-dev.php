@@ -1,5 +1,7 @@
 <?php
 return [
+    // Чужой обработчик на время одного испытания: файл hook.php в корне копии сайта.
+    'bootstrap' => ['stand-hook' => static function ($app) { is_file(ROOT_DIR.'/hook.php') and (require ROOT_DIR.'/hook.php')($app); }],
     'aliases' => ['@skeeks/siteblocks' => ROOT_DIR.'/vendor/skeeks/cms-site-blocks/src'],
     'components' => [
         'db' => [

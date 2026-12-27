@@ -22,7 +22,13 @@
         "ext-libxml": "*",
         "ext-mbstring": "*",
         "keepsuit/liquid": "0.14.1",
-        "skeeks/cms": "^6.4.9.108"
+        "skeeks/cms": "^6.4.9.109"
+    },
+    "conflict": {
+        "skeeks/cms-mcp": "<1.0.35"
+    },
+    "suggest": {
+        "skeeks/cms-mcp": "Templates of blocks and change sets of a site through REST and MCP (1.0.35 and newer)."
     },
     "autoload": {
         "psr-4": {

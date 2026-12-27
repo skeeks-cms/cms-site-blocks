@@ -18,14 +18,21 @@ final class CssCheck
     /** @return array{0: string, 1: string, 2: int}|null код, сообщение и строка первой ошибки */
     public static function error(string $css): ?array
     {
+        return self::errors($css)[0] ?? null;
+    }
+
+    /** @return list<array{0: string, 1: string, 2: int}> все ошибки; после ошибки записи дальше не понять, поэтому она последняя */
+    public static function errors(string $css): array
+    {
+        $found = [];
         $length = strlen($css);
         $line = fn (int $at) => substr_count($css, "\n", 0, min($at, $length)) + 1;
         if (!mb_check_encoding($css, 'UTF-8') || preg_match('~[\x00-\x08\x0B\x0E-\x1F\x7F]~', $css)) {
-            return ['css.encoding', 'В стилях есть управляющие символы или неверная кодировка', 1];
+            return [['css.encoding', 'В стилях есть управляющие символы или неверная кодировка', 1]];
         }
         // В файле это безвредно, но те же стили могут попасть в тег style.
         if (preg_match('~</|<!--|-->~', $css, $m, PREG_OFFSET_CAPTURE)) {
-            return ['css.html', 'В стилях нет места тегам и комментариям HTML', $line($m[0][1])];
+            return [['css.html', 'В стилях нет места тегам и комментариям HTML', $line($m[0][1])]];
         }
         $stack = [];
         $i = 0;
@@ -34,7 +41,7 @@ final class CssCheck
             if ($char === '/' && ($css[$i + 1] ?? '') === '*') {
                 $end = strpos($css, '*/', $i + 2);
                 if ($end === false) {
-                    return ['css.syntax', 'Комментарий не закрыт', $line($i)];
+                    return [...$found, ['css.syntax', 'Комментарий не закрыт', $line($i)]];
                 }
                 $i = $end + 2;
                 continue;
@@ -42,10 +49,10 @@ final class CssCheck
             if ($char === '"' || $char === "'") {
                 // Перевод строки внутри кавычек браузер считает их концом и ошибкой.
                 if (!preg_match($char === '"' ? '~\G"((?:[^"\\\\\r\n\f]|\\\\(?:\r\n|.))*+)"~s' : "~\\G'((?:[^'\\\\\r\n\f]|\\\\(?:\r\n|.))*+)'~s", $css, $m, 0, $i)) {
-                    return ['css.syntax', 'Кавычки не закрыты', $line($i)];
+                    return [...$found, ['css.syntax', 'Кавычки не закрыты', $line($i)]];
                 }
                 if (in_array(end($stack)[1] ?? '', self::URL_FUNCTIONS, true) && !self::isOwnUrl(self::decode($m[1]))) {
-                    return self::foreign($m[1], $line($i));
+                    $found[] = self::foreign($m[1], $line($i));
                 }
                 $i += strlen($m[0]);
                 continue;
@@ -53,20 +60,20 @@ final class CssCheck
             if (preg_match('~\G(@?)('.self::NAME.'+)(\(?)~i', $css, $m, 0, $i)) {
                 $name = strtolower(self::decode($m[2]));
                 if ($m[1] === '@' && in_array($name, self::AT_RULES, true)) {
-                    return ['css.import', "Правило @$name не ставится: стили пишутся в самом шаблоне", $line($i)];
+                    $found[] = ['css.import', "Правило @$name не ставится: стили пишутся в самом шаблоне", $line($i)];
                 }
                 if (in_array($name, ['expression', 'behavior', '-moz-binding'], true)) {
-                    return ['css.code', "Стиль $name выполняет код в старых браузерах", $line($i)];
+                    $found[] = ['css.code', "Стиль $name выполняет код в старых браузерах", $line($i)];
                 }
                 $i += strlen($m[0]);
                 if ($m[3] === '(') {
                     // Адрес без кавычек браузер читает целиком, до скобки.
                     if (in_array($name, ['url', 'url-prefix', 'domain'], true) && !preg_match('~\G\s*["\']~', $css, $q, 0, $i)) {
                         if (!preg_match('~\G\s*((?:[^\s"\'()\\\\]|\\\\(?:[0-9a-f]{1,6}\s?|.))*)\s*\)~is', $css, $q, 0, $i)) {
-                            return ['css.syntax', 'Адрес в url() записан неверно', $line($i)];
+                            return [...$found, ['css.syntax', 'Адрес в url() записан неверно', $line($i)]];
                         }
                         if (!self::isOwnUrl(self::decode($q[1]))) {
-                            return self::foreign($q[1], $line($i));
+                            $found[] = self::foreign($q[1], $line($i));
                         }
                         $i += strlen($q[0]);
                         continue;
@@ -80,15 +87,15 @@ final class CssCheck
             } elseif ($char === ')' || $char === ']' || $char === '}') {
                 $open = array_pop($stack);
                 if ($open === null || $open[0] !== ['}' => '{', ']' => '[', ')' => '('][$char]) {
-                    return ['css.syntax', "Лишняя скобка «{$char}»", $line($i)];
+                    return [...$found, ['css.syntax', "Лишняя скобка «{$char}»", $line($i)]];
                 }
             } elseif ($char === '\\') {
-                return ['css.syntax', 'Непонятный знак «\\»', $line($i)];
+                return [...$found, ['css.syntax', 'Непонятный знак «\\»', $line($i)]];
             }
             $i++;
         }
 
-        return $stack ? ['css.syntax', 'Не закрыта скобка «'.end($stack)[0].'»', $line($length)] : null;
+        return $stack ? [...$found, ['css.syntax', 'Не закрыта скобка «'.end($stack)[0].'»', $line($length)]] : $found;
     }
 
     /**

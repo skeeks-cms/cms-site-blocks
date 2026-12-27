@@ -11,6 +11,7 @@ use Keepsuit\Liquid\Nodes\Raw;
 use Keepsuit\Liquid\Nodes\Text;
 use Keepsuit\Liquid\Nodes\Variable;
 use Keepsuit\Liquid\Tags;
+use skeeks\siteblocks\template\Issue;
 use skeeks\siteblocks\template\TemplateError;
 
 /**
@@ -27,18 +28,48 @@ final class SafetyPass implements NodeVisitor
 
     private int $depth = 0;
 
-    public function __construct(private readonly int $maxDepth) {}
+    /** @var array<string, Issue>|null найденное проверкой; null — это показ, и первая же ошибка его прекращает */
+    private ?array $issues = null;
+    private ?\Closure $report = null;
+    private string $code = '';
+
+    /** @param bool $collect проверка до публикации: назвать все ошибки сразу. Показывать разобранное так нельзя */
+    public function __construct(private readonly int $maxDepth, private readonly bool $collect = false)
+    {
+        if ($collect) {
+            $this->issues = [];
+            $this->report = function (TemplateError $error): void {
+                $this->issues["{$error->issueCode}:{$this->code}:{$error->lineNumber}:{$error->getMessage()}"] ??= new Issue($error->issueCode, $error->getMessage(), $this->code, $error->lineNumber);
+            };
+        }
+    }
+
+    /** @return list<Issue> */
+    public function takeIssues(): array
+    {
+        $issues = array_values($this->issues ?? []);
+        $this->issues = $this->collect ? [] : null;
+
+        return $issues;
+    }
+
+    /** Показ на этом кончается, проверка запоминает и идёт дальше. */
+    private function fail(TemplateError $error): void
+    {
+        $this->report ? ($this->report)($error) : throw $error;
+    }
 
     public function enterNode(Node $node): void
     {
         if (!$node instanceof Document) {
             return;
         }
+        $this->code = (string) $node->name;
         $this->places = new \SplObjectStorage;
         $this->seen = new \SplObjectStorage;
         $end = $this->body($node->body, HtmlState::text(), null);
         if ($end !== null && !$end->isText()) {
-            throw new TemplateError('html.syntax', "HTML шаблона обрывается внутри тега <{$end->tag}>");
+            $this->fail(new TemplateError('html.syntax', "HTML шаблона обрывается внутри тега <{$end->tag}>"));
         }
         $this->rewrite($node);
         $this->seen = new \SplObjectStorage;
@@ -69,7 +100,9 @@ final class SafetyPass implements NodeVisitor
                 if ($node instanceof Text && trim($node->value) === '') {
                     continue;
                 }
-                throw new TemplateError('flow.dead', 'После break или continue ничего не выполняется', $node->lineNumber());
+                $this->fail(new TemplateError('flow.dead', 'После break или continue ничего не выполняется', $node->lineNumber()));
+
+                return null;
             }
             $state = $this->node($node, $state, $loop);
         }
@@ -83,15 +116,20 @@ final class SafetyPass implements NodeVisitor
         switch (true) {
             case $node instanceof Text:
             case $node instanceof Raw:
-                return $state->feed($node->value, $line);
+                return $state->feed($node->value, $line, $this->report);
 
             case $node instanceof Tags\RawTag:
-                return $state->feed($node->getBody()->value, $line);
+                return $state->feed($node->getBody()->value, $line, $this->report);
 
             case $node instanceof Variable:
-                [$place, $next] = $state->output($line);
+                try {
+                    [$place, $next] = $state->output($line);
+                } catch (TemplateError $error) {
+                    $this->fail($error);
+                    [$place, $next] = ['text', $state];
+                }
                 if ($place !== 'text' && in_array('raw', array_column($node->filters, 0), true)) {
-                    throw new TemplateError('output.raw', 'Готовый HTML (raw) выводится только между тегами', $line);
+                    $this->fail(new TemplateError('output.raw', 'Готовый HTML (raw) выводится только между тегами', $line));
                 }
                 $this->places[$node] = $place;
 
@@ -123,7 +161,8 @@ final class SafetyPass implements NodeVisitor
                         break;
                     }
                     if ($pass > 0) {
-                        throw $this->branches($node);
+                        $this->fail($this->branches($node));
+                        break;
                     }
                     $start = $end;
                 }
@@ -143,10 +182,9 @@ final class SafetyPass implements NodeVisitor
             case $node instanceof Tags\BreakTag:
             case $node instanceof Tags\ContinueTag:
                 if ($loop === null) {
-                    throw new TemplateError('flow.outside', 'break и continue работают только внутри for', $line);
-                }
-                if ($state->join($loop) != $loop) {
-                    throw $this->branches($node);
+                    $this->fail(new TemplateError('flow.outside', 'break и continue работают только внутри for', $line));
+                } elseif ($state->join($loop) != $loop) {
+                    $this->fail($this->branches($node));
                 }
 
                 return null;
@@ -170,7 +208,13 @@ final class SafetyPass implements NodeVisitor
         $result = null;
         foreach ($states as $state) {
             if ($state !== null) {
-                $result = $result === null ? $state : ($result->join($state) ?? throw $this->branches($node));
+                $joined = $result === null ? $state : $result->join($state);
+                if ($joined === null) {
+                    $this->fail($this->branches($node));
+
+                    return HtmlState::text();
+                }
+                $result = $joined;
             }
         }
 
@@ -185,7 +229,7 @@ final class SafetyPass implements NodeVisitor
     private function requireText(HtmlState $state, Node $node): void
     {
         if (!$state->isText()) {
-            throw new TemplateError('html.place', "Тег {$node->debugLabel()} ставится только между тегами HTML", $node->lineNumber());
+            $this->fail(new TemplateError('html.place', "Тег {$node->debugLabel()} ставится только между тегами HTML", $node->lineNumber()));
         }
     }
 
@@ -213,8 +257,9 @@ final class SafetyPass implements NodeVisitor
             } else {
                 $steps += self::weight($child);
             }
-            if ($child instanceof Variable && isset($this->places[$child])) {
-                $child = new OutputNode($child, $this->places[$child]);
+            // До вывода после break проход не дошёл: проверка об этом уже сказала, а показ остановился раньше.
+            if ($child instanceof Variable && (isset($this->places[$child]) || $this->collect)) {
+                $child = new OutputNode($child, $this->places[$child] ?? 'text');
             }
             $children[] = $child;
         }

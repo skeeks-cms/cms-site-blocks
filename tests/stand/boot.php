@@ -9,14 +9,17 @@ $_SERVER = ['HTTP_HOST' => 'blocks.test', 'SERVER_NAME' => 'blocks.test', 'REQUE
 require ROOT_DIR.'/vendor/skeeks/cms/bootstrap.php';
 if ($src = getenv('SX_SRC')) { // последним и в начало очереди: Composer и Yii ставят себя первыми
     spl_autoload_register(function ($class) use ($src) {
-        $file = str_starts_with($class, 'skeeks\\siteblocks\\') ? $src.'/'.str_replace('\\', '/', substr($class, 18)).'.php' : '';
+        $file = '';
+        foreach (['skeeks\\siteblocks\\' => $src, 'skeeks\\cms\\mcp\\' => dirname($src).'/mcp', 'skeeks\\cms\\' => dirname($src).'/cms'] as $prefix => $dir) {
+            $file = $file === '' && str_starts_with($class, $prefix) ? $dir.'/'.str_replace('\\', '/', substr($class, strlen($prefix))).'.php' : $file;
+        }
         $file && is_file($file) and require $file;
     }, true, true);
 }
 
 $config = new Yiisoft\Config\Config(new Yiisoft\Config\ConfigPaths(ROOT_DIR, 'config'), null, [Yiisoft\Config\Modifier\RecursiveMerge::groups('web', 'web-dev', 'params', 'params-web-dev')], 'params-web-dev');
 $data = $config->get($config->has('web-dev') ? 'web-dev' : 'web');
-$data['bootstrap'] = array_values(array_diff($data['bootstrap'] ?? [], ['debug']));
+$data['bootstrap'] = array_filter($data['bootstrap'] ?? [], fn ($item) => $item !== 'debug');
 unset($data['modules']['debug']);
 $data['runtimePath'] = sys_get_temp_dir().'/sxblk-'.getmypid();
 @mkdir($data['runtimePath']);

@@ -1,0 +1,76 @@
+<?php
+// Точки ядра, на которых стоит набор (Revisions::together, set), и показ черновика без следов.
+require_once __DIR__.'/key.php';
+use skeeks\cms\models\CmsTree;
+use skeeks\cms\revision\RevisionException;
+
+person();
+$theme = theme();
+$blog = Fixture::$trees[Fixture::$site->id.'/blog']->id;
+$revisions = Yii::$app->siteRevisions;
+$stop = function (string $reason, callable $do) {
+    try {
+        $do();
+    } catch (RevisionException $error) {
+        same($reason, $error->reason, $error->getMessage());
+
+        return;
+    }
+    throw new Exception("не отказано: $reason");
+};
+test('core.set', function () use ($revisions, $blog, $theme, $stop) {
+    $tree = CmsTree::findOne($blog);
+    $state = $revisions->state($tree)['description_full']['revision'];
+    $done = $revisions->set($tree, 'description_full', 'Один', $state);
+    same([true, 'Один', '', 'change', 'initial'], [$done['changed'], stored('cms_tree', $blog, 'description_full'), $done['before']->getText(), $done['after']->kind, $done['before']->kind]);
+    same(false, $revisions->set($tree, 'description_full', 'Один', $state)['changed'], 'то же самое');
+    $stop('stale', fn () => $revisions->set($tree, 'description_full', 'Два', $state));
+    $stop('no_field', fn () => $revisions->set($tree, 'name', 'Два', $state));
+    // у темы значение можно убрать, и это тоже возвращается
+    $was = $revisions->state($theme)['css_code']['revision'];
+    $done = $revisions->set($theme, 'css_code', null, $was);
+    same([null, '.a{color:red}'], [stored('cms_theme', $theme->id, 'css_code'), $done['before']->getText()]);
+    $revisions->restore($done['before']);
+    same('.a{color:red}', stored('cms_theme', $theme->id, 'css_code'));
+});
+test('core.together', function () use ($revisions, $blog, $theme, $stop) {
+    $tree = CmsTree::findOne($blog);
+    $seen = $revisions->together([$theme, $tree, $tree], fn (array $models) => array_keys($models));
+    same(["cms_theme:{$theme->id}", "cms_tree:$blog"], $seen, 'один порядок, без повторов');
+    $transaction = Yii::$app->db->beginTransaction();
+    try {
+        $revisions->together([$tree], fn () => 1);
+        throw new Exception('внутри чужой транзакции не отказано');
+    } catch (yii\base\InvalidCallException) {
+    } finally {
+        $transaction->rollBack();
+    }
+    // занято другим соединением — отказ, а не публикация без замка
+    $other = new yii\db\Connection(['dsn' => Yii::$app->db->dsn, 'username' => Yii::$app->db->username, 'password' => Yii::$app->db->password]);
+    $other->createCommand('SELECT GET_LOCK(:n, 1)', [':n' => 'sx-rev-'.md5(Yii::$app->db->dsn.'|'.Yii::$app->db->tablePrefix.'|cms_tree|'.$blog)])->queryScalar();
+    $called = false;
+    $stop('busy', function () use ($revisions, $theme, $tree, &$called) { $revisions->together([$theme, $tree], function () use (&$called) { $called = true; }); });
+    same([false, null], [$called, Yii::$app->db->getTransaction()]);
+    same(1, (int) $other->createCommand('SELECT IS_FREE_LOCK(:n)', [':n' => 'sx-rev-'.md5(Yii::$app->db->dsn.'|'.Yii::$app->db->tablePrefix.'|cms_theme|'.$theme->id)])->queryScalar(), 'взятое до отказа отпущено');
+    $other->close();
+});
+test('core.isolated', function () {
+    // показ черновика ничего не оставляет ни в общем кеше, ни в файлах
+    $view = view('iso', 'content', ['item' => 'x{{ item.name }}', 'css' => '.iso{color:red}'], false);
+    $keys = fn () => array_keys((fn () => $this->_cache)->call(Yii::$app->cache));
+    $page = Fixture::page()->withDrafts([(int) $view->id => (int) $view->getVersions()->one()->id]);
+    $before = $keys();
+    $folder = Yii::getAlias($page->cssPath);
+    $html = $page->prepare(block(news('view="iso" ids="'.Fixture::$ids['third'].'"')));
+    ok(str_contains($html, 'xТретья'), $html);
+    same('.iso{color:red}', $page->takeCss());
+    same([], array_values(array_filter(array_diff($keys(), $before), fn ($key) => str_contains(serialize(Yii::$app->cache->get($key)), 'xТретья'))));
+    same([], glob("$folder/iso-*") ?: [], 'файла стилей нет');
+    same([], array_diff($keys(), $before), 'в общем кеше ничего нового');
+    same('ЗАПАСНОЙ', show(block(news('view="iso"'))), 'посетителю шаблон не виден');
+});
+test('core.nomcp', function () use ($blog) {
+    view('line', 'content', '{{ item.name }}');
+    $out = shell_exec(PHP_BINARY.' '.escapeshellarg(__DIR__.'/worker.php').' '.Fixture::$site->id.' nomcp '.escapeshellarg(block(news('view="line" ids="'.Fixture::$ids['third'].'"')))." $blog 2>&1");
+    same(['ok Третья', 'без API'], [trim((string) $out), stored('cms_tree', $blog, 'description_short')]);
+});

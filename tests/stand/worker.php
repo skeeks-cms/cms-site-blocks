@@ -4,7 +4,8 @@
  * Кеш общий с другими процессами: папка в SX_CACHE.
  */
 require __DIR__.'/boot.php';
-use skeeks\cms\models\{CmsContentElement, CmsSite};
+use skeeks\cms\models\{CmsContentElement, CmsSite, CmsTree, CmsUser};
+use skeeks\siteblocks\changes\{Access, ChangeSets};
 
 [, $site, $action] = $argv;
 Fixture::enter(CmsSite::findOne((int) $site));
@@ -21,6 +22,43 @@ switch ($action) {
         break;
     case 'save':
         $rename($argv[3], $argv[4]);
+        break;
+    case 'publish': // набор: номер, состояние, кто; старт — по файлу, чтобы два процесса начали вместе
+    case 'revert':
+        Yii::$app->user->setIdentity(CmsUser::findOne((int) $argv[5]));
+        $sets = new ChangeSets(Yii::$app->get('siteBlocks'), (int) $site, Access::full(), 'гонка');
+        while (!is_file($argv[6])) {
+            usleep(500);
+            clearstatcache();
+        }
+        try {
+            $action === 'publish' ? $sets->publish((int) $argv[3], (int) $argv[4]) : $sets->revert((int) $argv[3]);
+            echo 'ok';
+        } catch (yii\base\UserException $error) {
+            echo 'refused '.($error->reason ?? '').' '.$error->getMessage();
+        }
+        break;
+    case 'texts': // обычные сохранения одного раздела подряд: номер, метка, сколько, кто
+        Yii::$app->user->setIdentity(CmsUser::findOne((int) $argv[6]));
+        while (!is_file($argv[7])) {
+            usleep(500);
+            clearstatcache();
+        }
+        for ($i = 0; $i < (int) $argv[5]; $i++) {
+            $tree = CmsTree::findOne((int) $argv[3]);
+            $tree->description_full = "{$argv[4]} $i";
+            ok($tree->save(true, ['description_full']), 'сохранение');
+        }
+        echo 'ok';
+        break;
+    case 'nomcp': // без cms-mcp: ни один его класс не нужен ни показу, ни набору
+        spl_autoload_register(function ($class) { str_starts_with($class, 'skeeks\\cms\\mcp\\') and exit("загружен $class"); }, true, true);
+        $html = Fixture::page()->prepare($argv[3]);
+        $sets = new ChangeSets(Yii::$app->get('siteBlocks'), (int) $site, Access::full());
+        [$set] = $sets->create('без API');
+        $sets->put((int) $set->id, 'cms_tree', (int) $argv[4], ['description_short' => 'без API'], null);
+        $sets->publish((int) $set->id, 2);
+        echo 'ok '.strip_tags($html);
         break;
     case 'raw': // мимо моделей
         CmsContentElement::updateAll(['name' => $argv[4]], ['id' => (int) $argv[3]]);

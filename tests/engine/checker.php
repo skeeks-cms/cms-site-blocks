@@ -89,3 +89,22 @@ test('functions', function () {
         same($expected, html($source), $source);
     }
 });
+
+// --- проверка до публикации называет все ошибки
+test('collect.all', function () {
+    foreach (['html.tag', 'html.handler', 'field.unknown', 'output.style', 'html.url'] as $code) {
+        ok(in_array($code, collected("<script>if (a<b) {}</script>\n<p onclick=\"x\">{{ item.nope }}</p>\n<p style=\"{{ item.name }}\">x</p><a href=\"javascript:1\">y</a>"), true), $code);
+    }
+    same(['tag.forbidden', 'tag.forbidden', 'html.handler'], collected("{% capture a %}{{ item.name }}{% endcapture %}\n{% echo item.name %}\n<p onload=\"\">"));
+    same([], collected('<ul>{% for x in items %}<li class="{% if x.sale %}a{% else %}b{% endif %}"><a href="{{ x.url }}">{{ x.name }}</a></li>{% endfor %}</ul>'));
+});
+test('collect.render', function () {
+    // собранное с ошибками показывать нельзя, даже по недосмотру
+    $engine = new skeeks\siteblocks\template\liquid\LiquidEngine(new skeeks\siteblocks\template\ArrayFragments, collect: true);
+    try {
+        $engine->render(template('<p>{{ item.name }}</p>'), ['item' => item(), 'items' => []], new TestHost);
+    } catch (LogicException) {
+        return;
+    }
+    throw new Exception('движок проверки показал шаблон');
+});

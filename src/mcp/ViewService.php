@@ -1,0 +1,330 @@
+<?php
+namespace skeeks\siteblocks\mcp;
+
+use skeeks\siteblocks\BlockError;
+use skeeks\siteblocks\BlockHost;
+use skeeks\siteblocks\cache\BlockCache;
+use skeeks\siteblocks\changes\Usage;
+use skeeks\siteblocks\html\BlockTag;
+use skeeks\siteblocks\models\CmsSiteView;
+use skeeks\siteblocks\models\CmsSiteViewVersion;
+use skeeks\siteblocks\services\SiteFragments;
+use skeeks\siteblocks\services\ViewStore;
+use skeeks\siteblocks\SiteBlocks;
+use skeeks\siteblocks\source\CurrentPage;
+use skeeks\siteblocks\source\SourceContext;
+use skeeks\siteblocks\template\liquid\LiquidEngine;
+use skeeks\siteblocks\template\liquid\SiteExtension;
+use skeeks\siteblocks\template\liquid\SiteFilters;
+use skeeks\siteblocks\template\Template;
+use yii\base\UserException;
+
+/** Инструменты cms_view_*: параметры, права и ответы. Правила — в ViewStore и SiteBlocks. */
+final class ViewService extends Service
+{
+    /** Остальные назначения (страница, шапка, подвал) — следующие шаги. */
+    private const PURPOSES = ['card', 'fragment'];
+
+    public function sources(array $arguments): array
+    {
+        $this->only($arguments, ['cms_site_id']);
+        $this->site($arguments);
+
+        return ['items' => array_map(fn ($code) => ['source' => $code, 'title' => $this->blocks()->source($code)->title()], $this->blocks()->sourceCodes()),
+            'message' => 'Параметры и поля источника — cms_view_source_get'];
+    }
+
+    public function source(array $arguments): array
+    {
+        $this->only($arguments, ['source', 'with', 'cms_site_id']);
+        $this->site($arguments);
+        $code = $this->text($arguments, 'source', true);
+        $functions = [];
+        foreach (SiteFilters::SIGNATURES as $name => [$input, $output, $required, $optional]) {
+            $functions[$name] = ['input' => $input, 'output' => $output === '=' ? $input : $output, 'arguments' => $required, 'optional' => $optional];
+        }
+
+        return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + [
+            'common' => ['page.name', 'page.url', 'page.kind', 'section.id', 'section.code', 'section.name', 'section.url', 'site.name', 'site.url', 'site.logo', 'loop.index', 'loop.first', 'loop.last', 'loop.count'],
+            'tags' => ['if', 'unless', 'case', 'for', 'tablerow', 'break', 'continue', 'assign', 'render', 'raw', 'comment'],
+            'functions' => $functions,
+            'example' => ['item' => '<article class="card"><a href="{{ item.url }}">{{ item.name }}</a></article>', 'wrapper' => '<div class="cards">{{ items }}</div>',
+                'block' => "<sx-block type=\"$code\" view=\"КОД\"></sx-block>"],
+        ];
+    }
+
+    public function list(array $arguments): array
+    {
+        $this->only($arguments, ['purpose', 'source', 'q', 'limit', 'offset', 'cms_site_id']);
+        $query = CmsSiteView::find()->andWhere(['cms_site_id' => (int) $this->site($arguments)->id])
+            ->andFilterWhere(['purpose' => $this->text($arguments, 'purpose'), 'source' => $this->text($arguments, 'source')]);
+        if ($q = $this->text($arguments, 'q')) {
+            $query->andWhere(['or', ['like', 'code', $q], ['like', 'name', $q]]);
+        }
+        [$limit, $offset] = $this->page($arguments);
+        $total = (int) (clone $query)->count();
+
+        return ['items' => array_map(fn ($view) => $this->viewData($view), $query->with('currentVersion')->orderBy(['code' => SORT_ASC])->limit($limit)->offset($offset)->all()), 'total' => $total, 'limit' => $limit, 'offset' => $offset];
+    }
+
+    public function get(array $arguments): array
+    {
+        $this->only($arguments, ['code', 'version', 'parts', 'cms_site_id']);
+        $view = $this->view($arguments);
+        $version = $this->versionOf($view, $this->number($arguments, 'version'));
+        $only = $arguments['parts'] ?? null;
+        if ($only !== null && (!is_array($only) || array_diff($only, array_keys(CmsSiteViewVersion::PARTS)))) {
+            throw new UserException('parts — список из: '.implode(', ', array_keys(CmsSiteViewVersion::PARTS)));
+        }
+        $texts = $omitted = [];
+        $size = 0;
+        foreach ($version->parts() as $part => $text) {
+            if ($only !== null && !in_array($part, $only, true)) {
+                continue;
+            }
+            // Одна часть помещается всегда: её предел вдвое меньше.
+            if ($size + strlen($text) > self::MAX_TEXT) {
+                $omitted[] = $part;
+                continue;
+            }
+            $size += strlen($text);
+            $texts[$part] = $text;
+        }
+
+        return $this->viewData($view) + ['version' => (int) $version->version, 'parts' => $texts] + ($view->purpose === 'fragment' ? ['params' => (object) $version->fragmentParams()] : [])
+            + ($omitted ? ['omitted_parts' => $omitted, 'message' => 'Не поместилось в ответ: запросите отдельно через parts'] : []);
+    }
+
+    public function versions(array $arguments): array
+    {
+        $this->only($arguments, ['code', 'limit', 'offset', 'cms_site_id']);
+        $view = $this->view($arguments);
+        [$limit, $offset] = $this->page($arguments, 20);
+        $query = CmsSiteViewVersion::find()->select(['id', 'version', 'created_at', 'created_by', 'note'])->andWhere(['cms_site_view_id' => $view->id]);
+
+        return ['code' => $view->code, 'published_version' => (int) $view->currentVersion?->version, 'total' => (int) (clone $query)->count(), 'limit' => $limit, 'offset' => $offset,
+            'items' => array_map(fn ($version) => ['version' => (int) $version->version, 'is_published' => (int) $version->id === (int) $view->current_version_id, 'created_at' => (int) $version->created_at, 'created_by' => self::person($version->created_by), 'note' => (string) $version->note],
+                $query->orderBy(['version' => SORT_DESC])->limit($limit)->offset($offset)->all())];
+    }
+
+    public function draftSave(array $arguments): array
+    {
+        $this->only($arguments, ['code', 'name', 'purpose', 'source', 'parts', 'params', 'note', 'version', 'latest_version', 'with', 'change_set_id', 'cms_site_id']);
+        $this->assertUser();
+        $this->site($arguments);
+        $store = $this->blocks()->views();
+        $code = $this->text($arguments, 'code', true);
+        $parts = $this->map($arguments, 'parts') ?? [];
+        $params = $this->map($arguments, 'params');
+        if (trim($parts['js'] ?? '') !== '') {
+            throw new UserException('Скрипт шаблона пока не принимается: он появится следующим шагом, с отдельным правом. Уберите js, ничего не сохранено');
+        }
+        unset($parts['js']);
+        $setId = $this->number($arguments, 'change_set_id');
+        $repeated = $created = false;
+        $save = function () use ($store, $code, $parts, $params, $arguments, &$repeated, &$created): array {
+            $view = $store->find($code);
+            $purpose = $this->purpose($arguments, $view);
+            if (!$view) {
+                if ($this->number($arguments, 'version')) {
+                    throw self::viewUnknown($code);
+                }
+                $view = $store->create($code, $this->text($arguments, 'name') ?? $code, $purpose === 'fragment' ? '' : $this->text($arguments, 'source', true), $purpose);
+                $created = true;
+            } elseif (($source = $this->text($arguments, 'source')) !== null && $source !== $view->source) {
+                throw new BlockError('view.source', "Шаблон «{$code}» уже есть, его источник — {$view->source}. Для другого источника нужен шаблон с другим кодом");
+            }
+            if (!$parts && $params === null) {
+                throw new UserException('Нужны parts: {"item": "…", "wrapper": "…", "empty": "…", "css": "…"}');
+            }
+            [$version, $repeated] = $store->draft($view, $parts, mb_substr((string) $this->text($arguments, 'note'), 0, 500), $params, $this->number($arguments, 'version') ?: null, $this->number($arguments, 'latest_version'));
+
+            return [$view, $version];
+        };
+        $set = null;
+        if ($setId !== null) {
+            $view = $version = null;
+            $set = $this->sets()->putView($setId, function () use ($save, &$view, &$version) {
+                return [$view, $version] = $save();
+            })['set'];
+        } else {
+            [$view, $version] = CmsSiteView::getDb()->transaction($save);
+        }
+        $issues = $this->draftsOf($set)->views()->check($view, $version, $this->map($arguments, 'with') ?? []);
+
+        return ['state' => 'draft', 'already_saved' => $repeated, 'created' => $created, 'code' => $view->code, 'purpose' => $view->purpose, 'version' => (int) $version->version,
+            'published_version' => (int) $view->currentVersion?->version, 'valid' => !$issues, 'issues' => self::issues($issues)] + ($set ? ['change_set' => ChangeSetService::brief($set)] : [])
+            + ['message' => ($issues ? 'Черновик сохранён, но опубликовать его нельзя, пока есть ошибки (issues). ' : 'Черновик сохранён, сайт не изменился. ')
+                .($set ? 'Опубликуется вместе с набором: cms_change_set_publish.' : 'Посмотреть — cms_view_preview, опубликовать — cms_view_publish с version='.$version->version.' и current_version='.(int) $view->currentVersion?->version.'.')];
+    }
+
+    public function validate(array $arguments): array
+    {
+        $this->only($arguments, ['code', 'version', 'purpose', 'source', 'parts', 'params', 'with', 'change_set_id', 'cms_site_id']);
+        $this->site($arguments);
+        $blocks = $this->draftsOf($this->set($arguments));
+        $with = $this->map($arguments, 'with') ?? [];
+        $parts = $this->map($arguments, 'parts');
+        if ($parts === null) {
+            $view = $this->view($arguments);
+            $version = $this->shownVersion($blocks, $view, $this->number($arguments, 'version'));
+            $issues = $blocks->views()->check($view, $version, $with);
+
+            return ['valid' => !$issues, 'code' => $view->code, 'version' => (int) $version->version, 'issues' => self::issues($issues)];
+        }
+        if ($unknown = array_diff_key($parts, CmsSiteViewVersion::PARTS)) {
+            throw new BlockError('view.part', 'Нет такой части шаблона: '.implode(', ', array_keys($unknown)).'. Есть: '.implode(', ', array_keys(CmsSiteViewVersion::PARTS)));
+        }
+        $purpose = $this->purpose($arguments, null);
+        $issues = $purpose === 'fragment'
+            ? $blocks->checkFragment($this->text($arguments, 'code') ?? 'fragment', $parts, $this->map($arguments, 'params') ?? [])
+            : $blocks->checkParts($this->text($arguments, 'source', true), $parts, $with);
+
+        return ['valid' => !$issues, 'issues' => self::issues($issues)];
+    }
+
+    public function preview(array $arguments): array
+    {
+        $this->only($arguments, ['code', 'version', 'with', 'page', 'values', 'at', 'change_set_id', 'cms_site_id']);
+        $site = $this->site($arguments);
+        $view = $this->view($arguments);
+        $set = $this->set($arguments);
+        $version = $this->shownVersion($this->draftsOf($set), $view, $this->number($arguments, 'version'));
+        $drafts = $set ? $this->sets()->drafts($set) : [];
+        $blocks = $this->blocks()->withDrafts([(int) $view->id => (int) $version->id] + $drafts);
+        $at = $this->text($arguments, 'at');
+        $blocks->at = $at === null ? null : \skeeks\siteblocks\Period::moment('at', $at);
+        $page = $arguments['page'] ?? null;
+        if ($page !== null) {
+            if (!is_array($page)) {
+                throw new UserException('page — {"object": "cms_tree", "id": 12}');
+            }
+            $record = $this->record((string) ($page['object'] ?? ''), (int) ($page['id'] ?? 0));
+            if ($record->active !== 'Y') {
+                throw new UserException('Эта страница не опубликована: для предпросмотра блока нужна открытая посетителю');
+            }
+            $blocks->opened = CurrentPage::of($record);
+        }
+        $data = ['state' => 'draft', 'code' => $view->code, 'version' => (int) $version->version];
+        if ($view->purpose === 'fragment') {
+            return $data + $this->fragment($blocks, $site, $view, $version, $arguments['values'] ?? []);
+        }
+        $with = array_diff_key($this->map($arguments, 'with') ?? [], ['type' => 1, 'view' => 1]);
+        $result = $blocks->render(new BlockTag(['type' => $view->source, 'view' => $view->code] + $with, '', "<sx-block type=\"{$view->source}\" view=\"{$view->code}\">"));
+        $about = ['ok' => 'Блок показан', 'empty' => 'Показывать нечего: по этим параметрам нет записей. На странице блок пустой', 'off' => 'Сейчас вне срока from — until: на странице блока нет', 'error' => 'Блок не показан: посетитель увидел бы запасной текст'];
+
+        return $data + ['status' => $result->status, 'reason' => $result->code, 'message' => $about[$result->status].($result->message === '' ? '' : '. '.$result->message),
+            'issues' => self::issues($blocks->views()->check($view, $version, array_diff_key($with, ['from' => 1, 'until' => 1]))), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices), 'html' => self::slice($result->html, 0), 'css' => self::slice($blocks->takeCss(), 0)];
+    }
+
+    /** Фрагмент сам по себе: значения передают прямо, записи и картинки ему даёт шаблон. */
+    private function fragment(SiteBlocks $blocks, \skeeks\cms\models\CmsSite $site, CmsSiteView $view, CmsSiteViewVersion $version, mixed $values): array
+    {
+        $context = new SourceContext($site, new BlockCache(new \yii\caching\ArrayCache, 60));
+        $types = SiteFragments::types($version->fragmentParams(), $blocks, $context);
+        if (!is_array($values)) {
+            throw new UserException('values — {"имя параметра": значение}');
+        }
+        $data = [];
+        foreach ($values as $name => $value) {
+            $type = $types[$name] ?? throw new BlockError('fragment.param', "У фрагмента нет параметра «{$name}», есть: ".implode(', ', array_keys($types)));
+            if (!is_scalar($value) || !($type->isScalar() || $type->kind === 'html')) {
+                throw new BlockError('fragment.param', "Параметр «{$name}»: в предпросмотре фрагмента передаются только строки, числа и да/нет. Фрагмент с записью или картинкой смотрите в шаблоне, который его вставляет");
+            }
+            $data[$name] = $type->kind === 'html' ? $context->html((string) $value) : $value;
+        }
+        $fragments = new SiteFragments($blocks, $blocks->views()->fragments(), $context);
+        $fragments->preload((string) $version->item_html);
+        $result = (new LiquidEngine($fragments, $blocks->limits))->render(new Template($view->code, (string) $version->item_html, $types), $data, new BlockHost($context));
+
+        return ['status' => $result->ok() ? 'ok' : 'error', 'reason' => (string) $result->error?->code, 'message' => $result->ok() ? 'Фрагмент показан' : (string) $result->error,
+            'notices' => array_map(fn ($issue) => ['code' => $issue->code, 'message' => $issue->message], $result->notices), 'html' => self::slice($result->html, 0), 'css' => self::slice((string) $version->css, 0)];
+    }
+
+    public function publish(array $arguments): array
+    {
+        $this->only($arguments, ['code', 'version', 'current_version', 'with', 'cms_site_id']);
+        $this->assertUser();
+        $view = $this->view($arguments);
+        $was = (int) $view->currentVersion?->version;
+        $version = $this->blocks()->views()->version($view, $this->number($arguments, 'version', true));
+        $changed = $this->blocks()->views()->publish($view, $version, $this->map($arguments, 'with') ?? [], $this->number($arguments, 'current_version', true));
+
+        return ['state' => 'published', 'changed' => $changed, 'code' => $view->code, 'version' => (int) $version->version, 'previous_version' => $changed ? $was : null,
+            'message' => $changed ? 'На сайте редакция '.$version->version.'.'.($was ? " Вернуть прежнюю — cms_view_publish с version=$was и current_version={$version->version}." : '') : 'Эта редакция уже на сайте, ничего не изменилось.'];
+    }
+
+    public function usage(array $arguments): array
+    {
+        $this->only($arguments, ['code', 'limit', 'offset', 'cms_site_id']);
+        $view = $this->view($arguments);
+        $usage = new Usage($this->blocks(), (int) $this->site()->id);
+        ['templates' => $templates, 'cards' => $cards] = $usage->templates($view);
+        [$limit, $offset] = $this->page($arguments);
+        // Название страницы — уже её содержание: без права читать разделы, записи или темы её нет в списке.
+        $rights = ['cms_tree' => 'cms.tree.read', 'cms_content_element' => 'cms.content.read', 'cms_theme' => 'cms.theme.read'];
+        $texts = $usage->texts($cards);
+        $seen = array_values(array_filter($texts, fn ($text) => $this->access()->has($rights[$text['object']])));
+
+        return ['code' => $view->code, 'templates' => array_values(array_map(fn ($user) => ['code' => $user->code, 'name' => $user->name, 'purpose' => $user->purpose], $templates)),
+            'places' => array_map(fn ($place) => ['place' => $place->place, 'scope' => $place->scope_type, 'scope_id' => (int) $place->scope_id], $usage->places($cards)),
+            'pages' => array_slice($seen, $offset, $limit), 'pages_total' => count($seen), 'limit' => $limit, 'offset' => $offset]
+            + (count($seen) < count($texts) ? ['hidden_pages' => count($texts) - count($seen), 'message' => 'Часть страниц не показана: нет права их читать'] : []);
+    }
+
+    private function purpose(array $arguments, ?CmsSiteView $view): string
+    {
+        $purpose = $this->text($arguments, 'purpose') ?? $view?->purpose ?? 'card';
+        if (!in_array($purpose, self::PURPOSES, true)) {
+            throw new BlockError('view.purpose', 'purpose: card — вид элемента списка, fragment — повторяемый кусок. Страница, шапка и подвал шаблоном пока не задаются');
+        }
+        if ($view && $view->purpose !== $purpose) {
+            throw new BlockError('view.purpose', "«{$view->code}» уже есть, его назначение — {$view->purpose}, оно не меняется");
+        }
+
+        return $purpose;
+    }
+
+    private function view(array $arguments): CmsSiteView
+    {
+        $this->site($arguments);
+        $code = $this->text($arguments, 'code', true);
+
+        return $this->blocks()->views()->find($code) ?? throw self::viewUnknown($code);
+    }
+
+    private function versionOf(CmsSiteView $view, ?int $number): CmsSiteViewVersion
+    {
+        if ($number) {
+            return $this->blocks()->views()->version($view, $number);
+        }
+
+        return $view->currentVersion ?? $view->getVersions()->limit(1)->one() ?? throw new BlockError('view.version', "У шаблона «{$view->code}» ещё нет редакций");
+    }
+
+    /** Без номера: редакция из набора, иначе опубликованная, иначе последняя. */
+    private function shownVersion(SiteBlocks $blocks, CmsSiteView $view, ?int $number): CmsSiteViewVersion
+    {
+        $draft = $number ? null : $blocks->drafts[(int) $view->id] ?? null;
+
+        return $draft ? CmsSiteViewVersion::findOne($draft) : $this->versionOf($view, $number);
+    }
+
+    private function set(array $arguments): ?\skeeks\siteblocks\models\CmsSiteChangeSet
+    {
+        $id = $this->number($arguments, 'change_set_id');
+
+        return $id === null ? null : $this->sets()->find($id);
+    }
+
+    private function draftsOf(?\skeeks\siteblocks\models\CmsSiteChangeSet $set): SiteBlocks
+    {
+        return $set ? $this->blocks()->withDrafts($this->sets()->drafts($set)) : $this->blocks();
+    }
+
+    private function viewData(CmsSiteView $view): array
+    {
+        return ['code' => $view->code, 'name' => $view->name, 'purpose' => $view->purpose, 'source' => $view->source === '' ? null : $view->source, 'is_active' => (bool) $view->is_active,
+            'published_version' => (int) $view->currentVersion?->version, 'latest_version' => (int) $view->getVersions()->max('version'), 'updated_at' => (int) $view->updated_at, 'updated_by' => self::person($view->updated_by)];
+    }
+}

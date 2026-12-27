@@ -27,6 +27,7 @@ final class LiquidEngine implements TemplateEngine
 {
     private Environment $environment;
     private FragmentStore $fragments;
+    private SiteExtension $extension;
     /** @var array<string, ParsedTemplate> */
     private array $parsed = [];
 
@@ -35,6 +36,8 @@ final class LiquidEngine implements TemplateEngine
         private readonly FragmentSource $source,
         private readonly Limits $limits = new Limits,
         private readonly array $elements = [],
+        /** движок проверки: называет все ошибки, а не первую. Показывать им нельзя */
+        private readonly bool $collect = false,
     )
     {
         $this->reset();
@@ -43,29 +46,75 @@ final class LiquidEngine implements TemplateEngine
     private function reset(): void
     {
         $this->fragments = new FragmentStore($this->source, $this->limits);
+        $this->extension = new SiteExtension($this->limits->tagDepth, $this->elements, $this->collect);
         // Не EnvironmentFactory: она сама подключает стандартные теги и функции.
         $this->environment = new Environment(
             fileSystem: $this->fragments,
             errorHandler: new RethrowErrorHandler,
             defaultRenderContextOptions: new RenderContextOptions(strictFilters: true, rethrowErrors: true, lazyParsing: false),
-            extensions: [new SiteExtension($this->limits->tagDepth, $this->elements)],
+            extensions: [$this->extension],
         );
     }
 
     public function check(Template $template): CheckResult
     {
+        return $this->collect ? $this->checkAll($template) : $this->checkOnce($template);
+    }
+
+    /**
+     * Все ошибки сразу: помощник правит шаблон за один заход. Тег, которого нет, прекращает разбор, поэтому после него текст
+     * проверяется ещё раз уже без этого тега.
+     */
+    private function checkAll(Template $template): CheckResult
+    {
+        $found = [];
+        $source = $template->source;
+        for ($try = 0; ; $try++) {
+            $result = $this->checkOnce(new Template($template->code, $source, $template->params));
+            $first = $result->issues[0] ?? null;
+            $name = !$result->parsed && $try < 20 && count($result->issues) === 1 && $first->code === 'tag.forbidden' && $first->template === $template->code
+                && preg_match('~^Тега «([a-zA-Z0-9_]+)» нет~u', $first->message, $m) ? preg_quote(preg_replace('~^end~', '', $m[1]), '~') : null;
+            $line = 0;
+            $rest = $name === null ? null : preg_replace_callback("~\\{%-?\\s*(end)?$name\\b.*?%\\}~s", function ($tag) use (&$found, &$line, $first, $source) {
+                if (($tag[1][0] ?? '') === '') {
+                    $found[] = new Issue($first->code, $first->message, $first->template, substr_count($source, "\n", 0, $tag[0][1]) + 1);
+                }
+
+                return str_repeat("\n", substr_count($tag[0][0], "\n"));
+            }, $source, -1, $count, PREG_OFFSET_CAPTURE);
+            if ($rest === null || $rest === $source) {
+                break;
+            }
+            $source = $rest;
+        }
+        $issues = [...$found, ...$result->issues];
+        usort($issues, fn (Issue $a, Issue $b) => [$a->template, (int) $a->line] <=> [$b->template, (int) $b->line]);
+
+        return new CheckResult($issues, $result->uses, $result->fragments, $result->parsed && !$found);
+    }
+
+    private function checkOnce(Template $template): CheckResult
+    {
+        // Сбой разбора заменяет движок новым, а найденное до сбоя осталось в прежнем.
+        $extension = $this->extension;
         try {
             $parsed = $this->parse($template);
             $checker = new FieldChecker($this->environment, $this->fragments, $this->limits);
+            $result = $checker->check($template, $parsed);
 
-            return $checker->check($template, $parsed);
+            return $this->collect ? new CheckResult([...$extension->pass()->takeIssues(), ...$result->issues], $result->uses, $result->fragments) : $result;
         } catch (\Throwable $error) {
-            return new CheckResult([$this->issue($error, $template->code)], [], [], false);
+            $issues = $this->collect ? $extension->pass()->takeIssues() : [];
+
+            return new CheckResult([...$issues, $this->issue($error, $template->code)], [], [], false);
         }
     }
 
     public function render(Template $template, array $data, RenderHost $host, ?Budget $budget = null): RenderResult
     {
+        if ($this->collect) {
+            throw new \LogicException('Движок проверки ничего не показывает: ошибки в нём не прекращают разбор');
+        }
         $budget ??= new Budget($this->limits);
         $steps = $budget->steps;
         $bytes = $budget->bytes;

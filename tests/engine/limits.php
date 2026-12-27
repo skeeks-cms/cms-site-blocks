@@ -87,7 +87,7 @@ test('page.survives', function () {
     $broken = new class extends Exception {};
     $host = new class ($broken) implements skeeks\siteblocks\template\RenderHost {
         public function __construct(private Exception $e) {}
-        public function thumb(array $image, int $width, int $height): string { throw $this->e; }
+        public function thumb(array $image, int $width, int $height, ?string $crop = null): string { throw $this->e; }
         public function element(string $name, array $record, array $args): string { throw new TypeError('x'); }
     };
     foreach (['{{ item.image | thumb: 1, 1 }}', '{% cart_button item %}', '{% if %}', '{{', '{% if item.name > 3 %}{% endif %}', '{% endfor %}', '{{ item.name | truncate }}', '{{ item.name | truncate: b: 1 }}', '{{ 5 | modulo: 0 }}'] as $source) {

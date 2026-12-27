@@ -29,6 +29,20 @@ try {
     $expect($error !== null && str_contains($error, 'шаблоны вида сайта: 1') && $db->getTableSchema('cms_site_view', true) !== null, 'откат с шаблонами запрещён');
     $db->createCommand()->delete('cms_site_view')->execute();
     $expect($harness->run($db, $class, 'safeDown') === null && $db->getTableSchema('cms_site_view', true) === null, 'без них проходит');
+
+    // наборы изменений
+    $class = 'm261227_100000__create_tables__cms_site_change_set';
+    require_once dirname(__DIR__, 2).'/src/migrations/'.$class.'.php';
+    $harness->check($db, $class, ['cms_site_change_set', 'cms_site_change_set_item', 'cms_site', 'cms_user'], $expect);
+    $db->createCommand()->insert('cms_site_change_set', ['cms_site_id' => 1, 'name' => 'x', 'preview_key' => str_repeat('a', 64)])->execute();
+    $set = (int) $db->lastInsertID;
+    $db->createCommand()->insert('cms_site_change_set_item', ['cms_site_change_set_id' => $set, 'kind' => 'text', 'object_type' => 'cms_tree', 'object_id' => 1, 'field' => 'a', 'base_state' => '0-x', 'content' => 'Привет 😀'])->execute();
+    $expect($db->createCommand('SELECT content FROM cms_site_change_set_item')->queryScalar() === 'Привет 😀', 'черновик хранит и эмодзи');
+    $error = $harness->run($db, $class, 'safeDown');
+    $expect($error !== null && str_contains($error, 'наборы изменений сайта: 1') && $db->getTableSchema('cms_site_change_set_item', true) !== null, 'откат с наборами запрещён');
+    $db->createCommand()->delete('cms_site_change_set')->execute();
+    $expect((int) $db->createCommand('SELECT COUNT(*) FROM cms_site_change_set_item')->queryScalar() === 0, 'состав уходит с набором');
+    $expect($harness->run($db, $class, 'safeDown') === null && $db->getTableSchema('cms_site_change_set', true) === null, 'без них проходит');
 } finally {
     $server->exec("DROP DATABASE IF EXISTS `$name`");
 }

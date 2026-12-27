@@ -14,7 +14,7 @@ $bits = ['<', '>', '/', '"', "'", '=', ' ', "\n", '`', '&', ';', '&lt;', '&#60;'
     '<style>', '</style>', '<svg>', '<math>', '<mi>', '<mtext>', '<annotation-xml encoding="text/html">', '<foreignObject>', '<img src=x onerror=hit(1)>', ' onmouseover=hit(1) ', '<iframe srcdoc="<script>parent.hit(1)</script>">', '<textarea>', '</textarea>', '<title>', '</title>', '<noscript>', '</noscript>',
     '<select>', '<option>', '<template>', '<form>', '<input autofocus onfocus=hit(1)>', '<details open ontoggle=hit(1)>', '<video><source onerror=hit(1)>', '<a>', '</a>', '<h1>', '<plaintext>', '<xmp>', '<![CDATA[', ']]>', '<base href=//x>', '<main id=after>', '</main>', '<sx-block type=menu>', 'data-sx-item=1', "\u{2028}", 'я', '</article>', '</section>'];
 $host = new class implements RenderHost {
-    public function thumb(array $image, int $width, int $height): string { return '#'; }
+    public function thumb(array $image, int $width, int $height, ?string $crop = null): string { return '#'; }
     public function element(string $name, array $record, array $args): string { return ''; }
 };
 $engine = new LiquidEngine(new ArrayFragments);

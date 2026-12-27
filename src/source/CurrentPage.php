@@ -36,6 +36,12 @@ final class CurrentPage
         return new self($kind, $section, $element);
     }
 
+    /** Страница, которую называет предпросмотр блока. */
+    public static function of(CmsTree|CmsContentElement $record): self
+    {
+        return $record instanceof CmsContentElement ? new self('record', $record->cmsTree, $record) : new self('section', $record, null);
+    }
+
     /** Отличает одну страницу от другой в ключе кеша. */
     public function key(): string
     {

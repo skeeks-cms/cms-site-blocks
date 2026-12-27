@@ -1,0 +1,44 @@
+<?php
+namespace skeeks\siteblocks\mcp;
+
+/** Что делать с ошибкой шаблона: тому, кто видит такой шаблон впервые, одного названия ошибки мало. */
+final class Advice
+{
+    private const TEXTS = [
+        'html.tag' => 'Уберите тег. CSS кладётся в часть css шаблона, фильмы и карты — на страницу вокруг блока.',
+        'html.handler' => 'Уберите атрибут: действие вешается скриптом, а не атрибутом.',
+        'html.url' => 'Адрес начинается с https:, http:, mailto:, tel: или с «/».',
+        'html.branches' => 'Закройте тег и кавычки в той же ветви if или for, где открыли.',
+        'html.syntax' => 'Допишите тег целиком: имя, пробелы между атрибутами, кавычки, «>».',
+        'html.place' => 'Перенесите тег шаблона из атрибута в текст между тегами HTML.',
+        'html.comment' => 'Для заметок есть {% comment %}…{% endcomment %}.',
+        'output.style' => 'Заведите класс и опишите его в части css.',
+        'output.unquoted' => 'Поставьте кавычки: class="{{ item.code }}".',
+        'output.url' => 'Выводите адрес целиком: href="{{ item.url }}". Свой текст можно дописать после «/», «?» или «#».',
+        'output.raw' => 'raw — только между тегами: <div>{{ item.text | raw }}</div>.',
+        'output.type' => 'Выведите поле этого значения, например item.image.src, или пройдите список циклом for.',
+        'field.unknown' => 'Имена полей — в cms_view_source_get; у записей передайте with, например {"content": "news"}.',
+        'field.depth' => 'Дальше двух связей данные не загружаются: выведите поле ближе.',
+        'filter.unknown' => 'Все функции — в cms_view_source_get, functions.',
+        'filter.raw' => 'raw нужен только полям с видом HTML, остальное выводится без него.',
+        'filter.thumb' => 'Пример: {{ item.image | thumb: 600, 400, "crop", "top" }}.',
+        'fragment.unknown' => 'Создайте фрагмент через cms_view_draft_save с purpose=fragment. Черновик фрагмента виден, если передать change_set_id.',
+        'fragment.param' => 'Параметры фрагмента показывает cms_view_get, поле params.',
+        'fragment.block' => 'Поставьте блок в шаблоне, а во фрагмент передайте готовые значения.',
+        'view.items' => 'Добавьте в обёртку {{ items }}: на этом месте встанут элементы.',
+        'view.item' => 'Заполните часть item: это вид одного элемента.',
+        'view.unknown' => 'Проверьте код шаблона в cms_view_list.',
+        'view.draft' => 'Опубликуйте шаблон или положите его в тот же набор изменений.',
+        'param.unknown' => 'Параметры блока — в cms_view_source_get, params.',
+        'param.value' => 'Возможные значения — в cms_view_source_get, params.',
+        'block.dynamic' => 'Впишите значение прямо: параметры блока внутри шаблона не вычисляются.',
+        'css.import' => 'Впишите стили сюда: чужой файл не подключается.',
+        'css.url' => 'Картинка — из /uploads/ этого сайта или data:.',
+        'limit.template' => 'Вынесите повторяемое во фрагмент.',
+    ];
+
+    public static function for(string $code): ?string
+    {
+        return self::TEXTS[$code] ?? null;
+    }
+}
