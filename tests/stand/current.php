@@ -200,7 +200,7 @@ test('faq.markup', function () use ($first) {
             ['@type' => 'Question', 'name' => 'Первая', 'acceptedAnswer' => ['@type' => 'Answer', 'text' => 'Кратко о первой']],
         ]], $all[0], "$try: те же записи, без той, у которой нет ответа");
     }
-    same('schema.empty', $page->results()[0]->notices[0][0]);
+    same('schema.answer', $page->results()[0]->notices[0][0]);
     // два блока — одна разметка, повтор вопроса — один раз
     $all = markup($html.block(news("view=\"faq\" schema=\"faq\" ids=\"$first\"")).block(news('view="faq"')));
     same([1, 2], [count($all), count($all[0]['mainEntity'])]);
@@ -213,4 +213,114 @@ test('faq.markup', function () use ($first) {
     same('error:schema.answer', reason(block(news('view="n" schema="faq"'))), 'ответа на странице нет');
     same('error:param.value', reason(block(news('view="faq" schema="howto"'))));
     same('error:param.unknown', reason(block('type="section" view="s" schema="faq"')));
+});
+test('faq.visible', function () {
+    // в разметке — только то, что посетитель видит на странице
+    fragment('answer', '{% if short %}{{ short | raw }}{% else %}{{ long | raw }}{% endif %}', ['short' => 'html?', 'long' => 'html?']);
+    $id = Fixture::element('both', ['name' => 'Какой срок?', 'description_short' => '<p>Два дня.</p>', 'description_full' => '<p>Подробно: до двух рабочих дней.</p>', 'tree_id' => null]);
+    $full = Fixture::element('fullonly', ['name' => 'А доставка?', 'description_full' => '<p>Бесплатно.</p>', 'tree_id' => null]);
+    Yii::$app->cache->flush();
+    $answers = function (string $template, string $ids) {
+        view('visible', 'content', $template);
+        $html = block(news("view=\"visible\" schema=\"faq\" ids=\"$ids\""));
+        $result = [];
+        foreach (['первый показ', 'из кеша'] as $try) {
+            $all = markup($html, $page);
+            same('ok', $page->results()[0]->status, $page->results()[0]->message);
+            $result[$try] = $all ? array_column(array_column($all[0]['mainEntity'], 'acceptedAnswer'), 'text') : [];
+        }
+        same($result['первый показ'], $result['из кеша'], $template);
+
+        return $result['из кеша'];
+    };
+    $name = '<h3>{{ item.name }}</h3>';
+    foreach ([
+        'краткий, а нет его — полный' => ["$name{% if item.intro %}{{ item.intro | raw }}{% else %}{{ item.text | raw }}{% endif %}", ['Два дня.', 'Бесплатно.']],
+        'то же во фрагменте' => ["$name{% render \"answer\", short: item.intro, long: item.text %}", ['Два дня.', 'Бесплатно.']],
+        'сначала полный' => ["$name{% if item.text %}{{ item.text | strip_html }}{% else %}{{ item.intro | strip_html }}{% endif %}", ['Подробно: до двух рабочих дней.', 'Бесплатно.']],
+        'оба на странице' => ["$name{{ item.intro | raw }}{{ item.text | raw }}", ['Подробно: до двух рабочих дней.', 'Бесплатно.']],
+        'поле в невыполненном условии' => ["$name{% if item.views > 100 %}{{ item.text | raw }}{% endif %}", []],
+        'поле только в условии' => ["$name{% if item.text %}есть ответ{% endif %}", []],
+        'поле в атрибуте' => ["$name<a title=\"{{ item.text | strip_html }}\">?</a>", []],
+        'оба, но полный с условием внутри текста' => ["$name<b>{{ item.intro | strip_html }}</b>,", ['Два дня.']],
+        'обрезанный ответ' => ["$name{{ item.text | strip_html | truncate: 12 }}", ['Бесплатно.']],
+        'вопрос не выведен' => ['{% if item.views > 100 %}{{ item.name }}{% endif %}{{ item.text | raw }}', []],
+    ] as $case => [$template, $expected]) {
+        same($expected, $answers($template, "$id,$full"), $case);
+    }
+    // краткий — начало полного: в разметке ровно то, что показано
+    $start = Fixture::element('starts', ['name' => 'Есть гарантия?', 'description_short' => '<p>Есть гарантия год</p>', 'description_full' => '<p>Есть гарантия <b>год</b>, на работы — <i>два</i>.</p><ul><li>раз</li><li>два</li></ul>', 'tree_id' => null]);
+    Yii::$app->cache->flush();
+    same(['Есть гарантия год'], $answers("$name<p>{{ item.intro | raw }}</p>{% if item.views > 100 %}{{ item.text | raw }}{% endif %}", (string) $start), 'краткий');
+    foreach (['raw', 'strip_html'] as $filter) {
+        same(['Есть гарантия год, на работы — два. раз два'], $answers("$name{{ item.text | $filter }}{% if item.views > 100 %}{{ item.intro }}{% endif %}", (string) $start), "полный, повторяет слова вопроса, $filter");
+    }
+    // ответ повторяет вопрос целиком, а сам вопрос отдельно не выведен
+    $echo = Fixture::element('echo', ['name' => 'Сколько стоит', 'description_full' => 'Сколько стоит — зависит от объёма', 'tree_id' => null]);
+    Yii::$app->cache->flush();
+    same(['Сколько стоит — зависит от объёма'], $answers("$name{{ item.text | raw }}", (string) $echo));
+    same([], $answers('{% if item.name %}{{ item.text | raw }}{% endif %}', (string) $echo), 'вопроса на странице нет');
+    // блок в тексте ответа: в карточке он не выполняется, ни тега, ни запасного текста нет ни на странице, ни в разметке
+    $inner = Fixture::element('inner', ['name' => 'Как связаться?', 'description_full' => '<p>Позвоните</p><sx-block type="contacts" view="nope">ЗАПАСНОЙ</sx-block><p>нам.</p><script>1</script><!-- 2 -->', 'tree_id' => null]);
+    Yii::$app->cache->flush();
+    same(['Позвоните нам.'], $answers("$name{{ item.text | raw }}", (string) $inner));
+    // блок самого шаблона рядом с ответом: ответ без него
+    same(['Позвоните нам.'], $answers("$name{{ item.text | raw }}<sx-block type=\"menu\" view=\"m\">ЗАПАСНОЙ</sx-block>", (string) $inner));
+    // короткий ответ не находится внутри слова и в самом вопросе
+    $yes = Fixture::element('yes', ['name' => 'Да или нет?', 'description_full' => 'Да', 'tree_id' => null]);
+    Yii::$app->cache->flush();
+    same([], $answers("$name{% if item.views > 100 %}{{ item.text | raw }}{% endif %} Дата", (string) $yes));
+    same(['Да'], $answers("$name({{ item.text | raw }})", (string) $yes));
+});
+test('faq.areas', function () use ($first) {
+    // шапка, текст страницы и подвал приходят отдельными вызовами, в любом порядке
+    $core = fn (string ...$areas) => function () use ($areas) {
+        foreach ($areas as $html) {
+            Yii::$app->skeeks->trustedHtml($html);
+        }
+        ob_start();
+        Yii::$app->view->trigger(yii\web\View::EVENT_END_BODY);
+
+        return substr_count(ob_get_clean(), 'FAQPage');
+    };
+    $request = function (Closure $page): int { // новый запрос: своего компонента и вида ещё нет
+        Fixture::page();
+        Yii::$app->set('view', ['class' => yii\web\View::class]);
+
+        return $page();
+    };
+    $block = block(news("view=\"faq\" schema=\"faq\" ids=\"$first\""));
+    $own = '<div itemscope itemtype="https://schema.org/FAQPage">свои вопросы</div>';
+    same([1, 0, 0, 1], [$request($core($block)), $request($core($own, $block)), $request($core($block, $own)), $request($core('<p>1</p>', $block, '<p>2</p>'))], 'блок; своя до; своя после; без своей');
+    // своя разметка может прийти и самим блоком: из шаблона или текста записи
+    view('ownfaq', 'content', $own);
+    same(0, $request($core($block, block(news('view="ownfaq" limit="1"')))));
+    // обычная страница ничего не создаёт, и текст прежний
+    Yii::$app->set('siteBlocks', ['class' => skeeks\siteblocks\SiteBlocks::class]);
+    same($own, Yii::$app->skeeks->trustedHtml($own));
+    same(false, Yii::$app->has('siteBlocks', true), 'компонент не создан');
+});
+test('faq.pages', function () use ($first) {
+    // две страницы подряд в одном процессе, один компонент
+    $block = block(news("view=\"faq\" schema=\"faq\" ids=\"$first\""));
+    $own = '<div itemtype="https://schema.org/FAQPage"></div>';
+    Yii::$app->set('view', ['class' => yii\web\View::class]);
+    $page = Fixture::page();
+    $end = function () { ob_start(); Yii::$app->view->trigger(yii\web\View::EVENT_END_BODY); return substr_count(ob_get_clean(), 'FAQPage'); };
+    $result = [];
+    foreach ([$own.$block, $block, $own, $block, $block] as $html) {
+        $page->beginPage();
+        Yii::$app->skeeks->trustedHtml($html);
+        $result[] = $end();
+    }
+    same([0, 1, 0, 1, 1], $result, 'один и тот же объект вида');
+    // у следующей страницы свой объект вида
+    $result = [];
+    foreach ([$block, $own, $block] as $html) {
+        Yii::$app->set('view', ['class' => yii\web\View::class]);
+        $page->beginPage();
+        Yii::$app->skeeks->trustedHtml($html);
+        $result[] = $end();
+    }
+    same([1, 0, 1], $result, 'новый объект вида');
 });

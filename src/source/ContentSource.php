@@ -85,9 +85,10 @@ final class ContentSource implements SourceInterface
     }
 
     /**
-     * Вопросы и ответы для разметки. Ответ — тот текст, который выводит шаблон: в разметке не бывает того, чего нет на странице.
+     * Вопросы и возможные ответы для разметки. Какой из них выведен и выведен ли, решает платформа по готовому HTML элемента:
+     * поле может стоять в невыполненной ветви условия.
      *
-     * @return list<array{question: string, answer: string}>
+     * @return list<array{question: string, answers: list<string>}>
      */
     private function questions(array $rows, SourceContext $context): array
     {
@@ -95,17 +96,7 @@ final class ContentSource implements SourceInterface
         if (!$fields || !$context->uses('name')) {
             throw new BlockError('schema.answer', 'Для schema="faq" шаблон выводит вопрос (item.name) и ответ (item.text или item.intro)');
         }
-        $result = [];
-        foreach ($rows as $row) {
-            $html = $row[$fields[0]] ?? (isset($fields[1]) ? $row[$fields[1]] : null) ?? '';
-            $answer = trim(preg_replace('~[\s\x{00A0}]+~u', ' ', html_entity_decode(strip_tags(str_replace('<', ' <', $html)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-            if ($answer === '' || trim($row['name']) === '') {
-                $context->notice('schema.empty', "У вопроса {$row['id']} нет ответа: в разметку он не вошёл");
-                continue;
-            }
-            $result[] = ['question' => trim($row['name']), 'answer' => $answer];
-        }
 
-        return $result;
+        return array_map(fn ($row) => ['question' => (string) $row['name'], 'answers' => array_values(array_filter(array_map(fn ($field) => $row[$field], $fields)))], array_values($rows));
     }
 }

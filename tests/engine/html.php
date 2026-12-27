@@ -190,3 +190,32 @@ foreach ([
     test("css.bad.$id", fn () => same($code, CssCheck::error($css)[0] ?? null, $css));
 }
 test('css.line', fn () => same(3, CssCheck::error(".a{}\n/* 1 */\n@import \"x\";")[2]));
+
+// --- текст, который видит посетитель
+use skeeks\siteblocks\html\VisibleText;
+test('visible.text', function () {
+    foreach (["<p>Два&nbsp;&amp; <b>три</b>,\n</p><p>четыре</p>" => 'Два & три, четыре', '<b>сло</b>во' => 'слово', 'а<br>б<td>в' => 'а б в', '<a title="скрыто" data-x="скрыто">1</a>' => '1', '1<!-- скрыто -->2' => '12', '1<script>скрыто</script><style>скрыто</style>' => '1',
+        '<template>скрыто<template>скрыто</template>скрыто</template>1' => '1', '<textarea>скрыто</textarea>1<noscript>скрыто</noscript>' => '1', '&lt;b&gt;' => '<b>', "1\u{200B} \u{2003}2" => '1 2'] as $html => $text) {
+        same($text, VisibleText::of($html), $html);
+    }
+});
+test('visible.answer', function () {
+    $find = fn (string $html, string $question, string ...$answers) => VisibleText::answer(VisibleText::of($html), $question, $answers);
+    same('слово, два', $find('<h3>В?</h3><b>слово</b> , <i>два</i>', 'В?', 'слово, два'), 'пробелы у знаков свои');
+    same('сло во', $find('<h3>В?</h3>слово', 'В?', 'сло во'));
+    same(null, $find('<h3>В?</h3>дата', 'В?', 'да'), 'кусок слова');
+    same(null, $find('<h3>В?</h3>неда', 'В?', 'да'));
+    same('да', $find('<h3>В?</h3>(да)', 'В?', 'да'));
+    same('да', $find('<h3>В?</h3><p>раз</p><p>да</p><p>два</p>', 'В?', 'да'));
+    same('Да, можно', $find('<h3>В?</h3>Да, можно', 'В?', 'Да', 'Да, можно'), 'самый длинный');
+    same(null, $find('<h3>Да или нет?</h3><h4>Да или нет?</h4>', 'Да или нет?', 'Да'), 'внутри вопроса, и второй раз тоже');
+    same('Да', $find('<p>Да</p><h3>Да или нет?</h3>', 'Да или нет?', 'Да'), 'ответ раньше вопроса');
+    same('В? Да', $find('<h3>В?</h3><p>В? Да</p>', 'В?', 'В? Да'));
+    same(null, $find('<p>В? Да</p>', 'В?', 'В? Да'));
+    same(null, $find('<h3>Срок</h3>', 'Срок', 'Срок'), 'ответ совпал с вопросом');
+    same(null, $find('<h3>В?</h3>раз<sx-abc-0></sx-abc-0>два', 'В?', 'раздва', 'раз два'), 'через место блока');
+    same(null, $find('<h3>В?</h3>1', 'В?', '', ' '));
+    $time = microtime(true);
+    $find('<h3>да</h3>'.str_repeat('<b>да</b> ', 50000), 'да', 'да да', 'нет');
+    ok(microtime(true) - $time < 1, 'время: '.(microtime(true) - $time));
+});

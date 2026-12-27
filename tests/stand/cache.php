@@ -82,6 +82,19 @@ test('cache.race', function () {
     $cache->set(['race'], 'старое', $dependency);
     same(false, $cache->get(['race']));
 });
+test('cache.manual', function () use ($list, $first) {
+    // правка мимо моделей: кеш о ней не знает, его сбрасывают вручную — кнопкой в админке или тем же вызовом
+    foreach (['updateAll', 'updateAttributes'] as $i => $how) {
+        look($list);
+        $name = "Мимо $i";
+        $how === 'updateAll' ? CmsContentElement::updateAll(['name' => $name], ['id' => Fixture::$ids['first']]) : $first()->updateAttributes(['name' => $name]);
+        [$text, $cached] = look($list);
+        ok($cached && !str_contains($text, $name), "$how: до срока прежнее");
+        yii\caching\TagDependency::invalidate(Yii::$app->cache, Yii::$app->skeeks->site->cacheTag);
+        [$text, $cached] = look($list);
+        ok(!$cached && str_contains($text, $name), "$how: после сброса — новое");
+    }
+});
 test('cache.scope', function () use ($list) {
     keeps($list, function () { $item = CmsContentElement::find()->andWhere(['content_id' => 1])->andWhere(['!=', 'cms_site_id', Fixture::$site->id])->one(); $item->name .= '.'; Fixture::saved($item); }, 'запись другого вида и сайта');
     keeps($list, function () { $phone = CmsSitePhone::find()->andWhere(['cms_site_id' => Fixture::$site->id])->one(); $phone->name = 'x'.random_int(1, 9999); Fixture::saved($phone); }, 'телефон');

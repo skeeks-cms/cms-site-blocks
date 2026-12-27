@@ -20,7 +20,8 @@ $data['bootstrap'] = array_values(array_diff($data['bootstrap'] ?? [], ['debug']
 unset($data['modules']['debug']);
 $data['runtimePath'] = sys_get_temp_dir().'/sxblk-'.getmypid();
 @mkdir($data['runtimePath']);
-$data['components']['cache'] = ['class' => yii\caching\ArrayCache::class];
+// Общее хранилище — только испытанию с несколькими процессами: остальным мешали бы соседи.
+$data['components']['cache'] = getenv('SX_CACHE') ? ['class' => yii\caching\FileCache::class, 'cachePath' => getenv('SX_CACHE')] : ['class' => yii\caching\ArrayCache::class];
 $data['components']['user']['enableSession'] = false;
 $data['components']['log'] = ['class' => yii\log\Dispatcher::class, 'targets' => []];
 new yii\web\Application($data);

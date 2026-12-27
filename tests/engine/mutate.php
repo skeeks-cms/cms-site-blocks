@@ -79,6 +79,14 @@ $mutations = [
     'признак в поле записи' => ['html/HtmlCleaner.php', 'isset(AuthorHtml::RESERVED[$name])', 'false', 'html', 'clean.block'],
     'параметры блока из значений' => ['html/TemplateBlocks.php', "preg_match('~\\{[%{]~', \$text)", 'false', 'html', 'template.dynamic'],
     'кавычки в тегах шаблона' => ['html/TemplateBlocks.php', "str_repeat(\$m[0][1] === '%' ? ' ' : '_', strlen(\$m[0]))", '$m[0]', 'html', 'template.blocks'],
+    // видимый текст
+    'текст внутри template видим' => ['html/VisibleText.php', '} elseif ($hidden) {', '} elseif (false) {', 'html', 'visible.text'],
+    'кусок слова — ответ' => ['html/VisibleText.php', 'self::isEdge($visible, $gaps, $at) && self::isEdge($visible, $gaps, $at + $size)', 'true', 'html', 'visible.answer'],
+    'пробелы у знаков различаются' => ['html/VisibleText.php', '            $result .= $word;', '            $result .= $word." ";', 'html', 'visible.answer'],
+    'ответ внутри вопроса' => ['html/VisibleText.php', '$clean = false;', '', 'html', 'visible.answer'],
+    'вопрос не нужен' => ['html/VisibleText.php', '$apart && $clean', '$clean', 'html', 'visible.answer'],
+    'первый ответ вместо длинного' => ['html/VisibleText.php', 'strlen($b) <=> strlen($a)', '0', 'html', 'visible.answer'],
+    'ответ через место блока' => ['html/VisibleText.php', '$text .= self::BREAK;', '', 'html', 'visible.answer'],
     'ошибка выходит наружу' => [$L.'LiquidEngine.php', "        } catch (\\Throwable \$e) {\n            \$error = \$this->issue", "        } catch (\\Keepsuit\\Liquid\\Exceptions\\SyntaxException \$e) {\n            \$error = \$this->issue", 'limits', 'page.survives'],
 ];
 

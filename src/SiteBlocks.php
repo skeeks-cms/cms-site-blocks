@@ -10,6 +10,7 @@ use skeeks\siteblocks\html\AuthorHtml;
 use skeeks\siteblocks\html\BlockTag;
 use skeeks\siteblocks\html\Markup;
 use skeeks\siteblocks\html\TemplateBlocks;
+use skeeks\siteblocks\html\VisibleText;
 use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
 use skeeks\siteblocks\source\CurrentPage;
@@ -54,6 +55,7 @@ class SiteBlocks extends Component
     public $pageLimits = ['steps' => 200000, 'outputBytes' => 4194304, 'seconds' => 3.0];
 
     private const MIN_ITEMS = 'min-items';
+    private const OWN_FAQ = 'siteBlocks.ownFaq';
 
     /** Связанных записей в одном множественном поле, в блоке и на странице. */
     public int $maxLinksInField = 20;
@@ -68,8 +70,8 @@ class SiteBlocks extends Component
     private Stylesheets $stylesheets;
     /** @var array<string, array{question: string, answer: string}> */
     private array $questions = [];
-    private bool $ownFaq = false;
-    private bool $attached = false;
+    /** Вид, к концу страницы которого уже подключены стили и разметка: у следующей страницы он может быть другим. */
+    private ?View $attached = null;
     private ?SiteFragments $fragments = null;
     private int $engineSite = 0;
     /** @var array<int, array<string, string>> */
@@ -90,33 +92,60 @@ class SiteBlocks extends Component
         $this->limits = is_array($this->limits) ? new Limits(...$this->limits) : $this->limits;
         $this->pageLimits = is_array($this->pageLimits) ? new Limits(...$this->pageLimits) : $this->pageLimits;
         $this->mark = bin2hex(random_bytes(12));
-        $this->beginPage();
+        $this->reset();
     }
 
     /** Фильтр ядра: Skeeks::$trustedHtmlFilters. */
     public static function filter(string $html): string
     {
         // Обычная страница ничего не создаёт: ни компонента, ни движка.
-        return AuthorHtml::isPlain($html) ? $html : \Yii::$app->get('siteBlocks')->prepare($html);
+        if (!AuthorHtml::isPlain($html)) {
+            return \Yii::$app->get('siteBlocks')->prepare($html);
+        }
+        self::noticeFaq($html);
+
+        return $html;
     }
 
     /** Новый счёт расхода. На сайте страница — это запрос; нужно там, где в одном процессе показывают много страниц. */
     public function beginPage(): void
+    {
+        $this->reset();
+        $view = \Yii::$app->get('view', false);
+        if ($view instanceof View) {
+            unset($view->params[self::OWN_FAQ]);
+        }
+    }
+
+    /** Компонент создаётся посреди страницы, поэтому отметку о разметке автора здесь не трогает: она могла прийти раньше, с шапкой. */
+    private function reset(): void
     {
         $this->page = new Budget($this->pageLimits);
         $this->pageLinks = new LinkLimits($this->maxLinksInField, $this->maxPageLinks);
         $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl);
         $this->count = 0;
         $this->results = $this->questions = $this->texts = [];
-        $this->ownFaq = false;
     }
 
     /** Доверенный HTML с выполненными блоками. Без блоков — тот же текст, байт в байт. */
     public function prepare(string $html): string
     {
-        $this->ownFaq = $this->ownFaq || str_contains($html, 'FAQPage');
+        $html = $this->join(AuthorHtml::split($html), 1);
+        // Уже с блоками: разметку мог поставить и шаблон, и текст записи.
+        self::noticeFaq($html);
 
-        return $this->join(AuthorHtml::split($html), 1);
+        return $html;
+    }
+
+    /**
+     * Запоминает, что на странице есть своя разметка FAQPage. Области страницы приходят отдельно и в любом порядке, часть из них —
+     * без блоков и без компонента, поэтому отметка лежит у вида: он один на страницу и есть всегда.
+     */
+    private static function noticeFaq(string $html): void
+    {
+        if (str_contains($html, 'FAQPage') && ($view = \Yii::$app->get('view', false)) instanceof View) {
+            $view->params[self::OWN_FAQ] = true;
+        }
     }
 
     /** @return list<BlockResult> показанное с начала страницы, вложенные — раньше своего блока */
@@ -355,10 +384,15 @@ class SiteBlocks extends Component
             return AuthorHtml::withoutReserved($result->html);
         };
 
+        $questions = [];
         if (!$empty) {
             $items = [];
             foreach ($list->items as $i => $item) {
                 $html = $run($itemTemplate, ['item' => $item, 'loop' => ['index' => $i + 1, 'first' => $i === 0, 'last' => $i === $count - 1, 'count' => $count]]);
+                if (isset($list->questions[$i])) {
+                    $question = self::question($list->questions[$i], $html, $context);
+                    $question === null or $questions[md5(serialize($question))] = $question;
+                }
                 $items[] = Markup::mark(trim($html), ['data-sx-item' => $list->origins[$i] ?? '']);
             }
             $inner = $itemBlocks->split(implode("\n", $items));
@@ -383,12 +417,28 @@ class SiteBlocks extends Component
         if (trim($parts['css']) !== '') {
             $css[] = [Stylesheets::VIEW, Stylesheets::fileName($view['code'], $view['version'], $parts['css']), $view['id'], $view['version']];
         }
-        $questions = [];
-        foreach ($empty ? [] : $list->questions as $question) {
-            $questions[md5(serialize($question))] = $question;
-        }
 
         return [['parts' => $result, 'empty' => $empty, 'notices' => array_values($notices), 'css' => $css, 'questions' => $questions], $list->until];
+    }
+
+    /**
+     * В разметке для поисковиков — только то, что посетитель видит в этом элементе.
+     *
+     * @param array{question: string, answers: list<string>} $candidate
+     * @return array{question: string, answer: string}|null
+     */
+    private static function question(array $candidate, string $html, SourceContext $context): ?array
+    {
+        $question = VisibleText::plain($candidate['question']);
+        $answers = array_values(array_filter(array_map(VisibleText::of(...), $candidate['answers']), fn ($answer) => $answer !== ''));
+        $answer = $question === '' ? null : VisibleText::answer(VisibleText::of($html), $question, $answers);
+        if ($answer === null) {
+            $context->notice('schema.answer', 'Вопрос «'.mb_substr($question, 0, 80).'» в разметку не вошёл: '.($answers ? 'вопроса или полного ответа нет в том, что вывел шаблон' : 'у записи нет ответа'));
+
+            return null;
+        }
+
+        return ['question' => $question, 'answer' => $answer];
     }
 
     /** Предел страницы исчерпан: ошибки и пропуски дальше — не от самого блока. */
@@ -686,14 +736,14 @@ class SiteBlocks extends Component
     private function attach(): void
     {
         $view = \Yii::$app->get('view', false);
-        if ($this->attached || !$view instanceof View || !\Yii::$app instanceof \yii\web\Application) {
+        if (!$view instanceof View || $this->attached === $view || !\Yii::$app instanceof \yii\web\Application) {
             return;
         }
-        $this->attached = true;
+        $this->attached = $view;
         $view->on(View::EVENT_END_BODY, function () use ($view) {
             try {
                 $this->stylesheets->register($view);
-                echo $this->faq();
+                echo $this->faq($view);
             } catch (\Throwable $e) {
                 \Yii::error('Стили блоков не подключены: '.$e, self::LOG);
             }
@@ -701,12 +751,12 @@ class SiteBlocks extends Component
     }
 
     /** Одна разметка FAQPage на страницу, сколько бы блоков её ни просили. */
-    private function faq(): string
+    private function faq(View $view): string
     {
         $questions = array_values($this->questions);
         $this->questions = [];
         // Подгруженный кусок поисковик не читает, а разметку, написанную автором руками, платформа не повторяет.
-        if (!$questions || $this->ownFaq || \Yii::$app->request->isAjax) {
+        if (!$questions || !empty($view->params[self::OWN_FAQ]) || \Yii::$app->request->isAjax) {
             return '';
         }
         $json = json_encode(['@context' => 'https://schema.org', '@type' => 'FAQPage', 'mainEntity' => array_map(fn ($question) => [
