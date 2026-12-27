@@ -39,8 +39,8 @@ final class SectionHtml
         'section' => 1, 'select' => 1, 'summary' => 1, 'table' => 1, 'tbody' => 1, 'td' => 1, 'template' => 1, 'tfoot' => 1, 'th' => 1, 'thead' => 1, 'tr' => 1, 'ul' => 1];
     /** Обычный тег внутри SVG и MathML выводит браузер из них. */
     private const BREAKOUT = '~^(b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|font|h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|small|span|strong|strike|sub|sup|table|tt|u|ul|var)$~';
-    /** Внутри них снова обычный HTML. */
-    private const POINTS = ['foreignobject' => 1, 'desc' => 1, 'mi' => 1, 'mo' => 1, 'mn' => 1, 'ms' => 1, 'mtext' => 1];
+    /** Внутри них снова обычный HTML, у каждого языка — своих. */
+    private const POINTS = ['svg' => ['foreignobject' => 1, 'desc' => 1], 'math' => ['mi' => 1, 'mo' => 1, 'mn' => 1, 'ms' => 1, 'mtext' => 1]];
     /** Читаются по-своему и на страницах не встречаются. */
     private const FOREIGN_NO = ['annotation-xml' => 1, 'mglyph' => 1, 'malignmark' => 1];
     private const MAX_DEPTH = 100;
@@ -293,19 +293,24 @@ final class SectionHtml
         }
     }
 
-    /** @param list<array{0: string, 1: int}> $stack */
+    /**
+     * Стоит ли следующий тег в SVG или MathML. У каждого из них свои места, где снова начинается обычный HTML: <mtext> внутри SVG и <desc>
+     * внутри MathML ничего не начинают, а <svg> прямо внутри MathML — лишь тег с таким именем.
+     *
+     * @param list<array{0: string, 1: int}> $stack
+     */
     private static function isForeign(array $stack): bool
     {
-        for ($i = count($stack) - 1; $i >= 0; $i--) {
-            if ($stack[$i][0] === 'svg' || $stack[$i][0] === 'math') {
-                return true;
-            }
-            if (isset(self::POINTS[$stack[$i][0]]) || $stack[$i][0] === 'template') {
-                return false;
+        $language = '';
+        foreach ($stack as [$name]) {
+            if ($language === '') {
+                $language = $name === 'svg' || $name === 'math' ? $name : '';
+            } elseif (isset(self::POINTS[$language][$name])) {
+                $language = '';
             }
         }
 
-        return false;
+        return $language !== '';
     }
 
     private function put(string $type, string $name, array $token): void

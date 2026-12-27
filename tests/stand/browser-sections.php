@@ -5,7 +5,7 @@
  *   docker exec sxsct-php sh -c 'php /app/new/vendor/skeeks/cms-site-blocks/tests/stand/browser-sections.php 6000 1 > /app/new/frontend/web/uploads/sx-sections.html'
  * Третий параметр: strict — правила сохранения (по умолчанию), output — правила готового HTML после блоков, broken — для сверки самого
  * испытания: секции, которым отказано; браузер обязан найти среди них такие, что ломают соседей.
- * Четвёртый параметр rich — большие вложенные секции: таблицы, списки, формы заполнены как положено, брака мало.
+ * Четвёртый параметр foreign — почти один SVG и MathML друг в друге; rich — большие вложенные секции: таблицы, списки, формы заполнены как положено, брака мало.
  * Открыть /uploads/sx-sections.html: в заголовке — «OK» или число пропусков.
  */
 require __DIR__.'/../vendor/autoload.php';
@@ -13,13 +13,17 @@ use skeeks\siteblocks\html\SectionHtml;
 
 mt_srand((int) ($argv[2] ?? 1));
 $mode = $argv[3] ?? 'strict';
-$rich = ($argv[4] ?? '') === 'rich';
+$rich = in_array($argv[4] ?? '', ['rich', 'foreign'], true);
 $any = ['div', 'p', 'span', 'b', 'i', 'a', 'nobr', 'font', 'em', 'u', 'code', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'menu', 'h1', 'h2', 'h6', 'section', 'article', 'main', 'header', 'footer', 'nav', 'aside', 'address', 'blockquote', 'pre', 'center', 'details', 'summary', 'figure', 'fieldset', 'legend',
     'form', 'button', 'label', 'select', 'option', 'optgroup', 'datalist', 'table', 'caption', 'colgroup', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'ruby', 'rt', 'rp', 'object', 'marquee', 'applet', 'video', 'picture', 'svg', 'math', 'g', 'desc', 'foreignObject', 'mi', 'mtext', 'path', 'template',
     'x-card', 'dialog', 'search', 'hgroup', 'big', 'tt', 'strike', 'dir', 'listing', 'noscript', 'canvas', 'audio', 'output', 'slot'];
 $inside = ['table' => ['tr', 'tbody', 'thead', 'caption', 'colgroup', 'tfoot'], 'tbody' => ['tr'], 'thead' => ['tr'], 'tfoot' => ['tr'], 'tr' => ['td', 'th'], 'ul' => ['li'], 'ol' => ['li'], 'dl' => ['dt', 'dd'], 'select' => ['option', 'optgroup'], 'optgroup' => ['option'], 'svg' => ['g', 'path', 'desc', 'foreignObject'], 'math' => ['mi', 'mtext'], 'ruby' => ['rt', 'rp']];
 $pieces = ['x', ' ', "\n", 'слово', '&amp', '&lt;', 'a < b', '<br>', '<hr>', '<img src=x>', '<input>', '<wbr>', '<!-- a -->', '<!-->', '<!--->', '<!-- x --!>', '<style>.a>b{}</style>', '<textarea><b></textarea>', '<title><p></title>', '<script type="text/x"></b></script>', '<iframe></p></iframe>', '<svg><path/></svg>', '<svg></svg>', '<link>', '<meta>', '<source>', '<col>', '<param>', '<embed>',
     '<xmp><i></xmp>', '<noembed></div></noembed>', '<image>', '</p>', '</br>', '<p>', '<li>', '</div>', '<b>', '</b>', '<plaintext>', '<body>', '<html class=q>', '<frameset>', '<![CDATA[x]]>', '<?php ?>', '</ x>', '<div/>', '<svg/>', '<p title="', '">', '<', '</', '<a href=x', '<g/>', '<mglyph></mglyph>', '<annotation-xml encoding="text/html"><b></b></annotation-xml>', '<keygen>', '<isindex>', '<base>', '<bgsound>', '<template><td>x</td></template>', '<template><b></template>'];
+if (($argv[4] ?? '') === 'foreign') { // языки внутри друг друга: где снова начинается HTML, у каждого свои места
+    $any = ['svg', 'math', 'svg', 'math', 'desc', 'foreignObject', 'mi', 'mtext', 'ms', 'g', 'p', 'b', 'ul', 'table', 'a', 'x-card', 'title', 'span', 'template'];
+    $inside = ['svg' => ['desc', 'foreignObject', 'mtext', 'mi', 'math', 'svg', 'g', 'a', 'x-card', 'title'], 'math' => ['mi', 'mtext', 'desc', 'svg', 'math', 'g', 'foreignObject', 'x-card'], 'table' => ['tr'], 'tr' => ['td'], 'ul' => ['li']];
+}
 $pick = fn (array $list) => $list[mt_rand(0, count($list) - 1)];
 $tree = function (int $depth, string $parent = '') use (&$tree, $any, $inside, $pieces, $pick, $rich): string {
     $html = '';
