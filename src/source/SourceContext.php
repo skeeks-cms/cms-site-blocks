@@ -10,8 +10,10 @@ use skeeks\siteblocks\html\HtmlCleaner;
 /** Один показ одного блока, каким его видит источник. */
 final class SourceContext
 {
-    /** @var array<int, array{0: StorageFile, 1: string}> файлы, которые источник отдал в этом показе */
+    /** @var array<int, array{0: StorageFile, 1: string, 2: bool}> файлы, которые источник отдал в этом показе */
     private array $files = [];
+    /** @var array<string, true> картинки, у которых файла нет: SourceContext::address() */
+    private array $addresses = [];
     private int $cleaned = 0;
 
     /** @var list<array{0: string, 1: string}> показ состоялся, но автору стоит знать */
@@ -89,18 +91,35 @@ final class SourceContext
         return $clean;
     }
 
-    /** Картинка для поля вида image. Уменьшить можно только ту, что прошла здесь. */
-    public function image(?StorageFile $file, string $alt, string $fileName = ''): ?array
+    /**
+     * Картинка для поля вида image. Уменьшить можно только ту, что прошла здесь.
+     *
+     * @param bool $isLogo прозрачный фон остаётся прозрачным: логотип ставят и на тёмное, а обычной картинке ядро закрашивает поля белым
+     */
+    public function image(?StorageFile $file, string $alt, string $fileName = '', bool $isLogo = false): ?array
     {
         if (!$file || !($src = (string) $file->src)) {
             return null;
         }
-        $this->files[(int) $file->id] = [$file, $fileName];
+        $this->files[(int) $file->id] = [$file, $fileName, $isLogo];
 
         return ['file_id' => (int) $file->id, 'src' => $src, 'alt' => $alt, 'width' => (int) $file->image_width ?: null, 'height' => (int) $file->image_height ?: null];
     }
 
-    /** @return array{0: StorageFile, 1: string}|null */
+    /** Картинка, у которой есть только адрес: файл темы или чужой сайт. Выводится как есть, размеров нет, уменьшать нечего. */
+    public function address(string $src, string $alt): array
+    {
+        $this->addresses[$src] = true;
+
+        return ['file_id' => 0, 'src' => $src, 'alt' => $alt, 'width' => null, 'height' => null];
+    }
+
+    public function isAddress(string $src): bool
+    {
+        return isset($this->addresses[$src]);
+    }
+
+    /** @return array{0: StorageFile, 1: string, 2: bool}|null */
     public function file(int $id): ?array
     {
         return $this->files[$id] ?? null;

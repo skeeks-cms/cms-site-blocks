@@ -66,5 +66,5 @@ return [
     'совет: h1' => [$AA, "\$h1 and \$say(", 'false and $say(', 'area', 'area.advice'],
     'совет: классы темы' => [$AA, "\$foreign and \$say(", 'false and $say(', 'area', 'area.advice'],
     'совет: меню для телефона' => [$AA, "!in_array('mobile-menu', \$this->check->parts, true)", 'false', 'area', 'area.advice'],
-    'совет: логотип' => [$AA, '&& !$this->site->image_id', '&& false', 'area', 'area.advice'],
+    'совет: логотип' => [$AA, '$logos && array_diff_key(', 'false && array_diff_key(', 'area', 'area.advice'],
 ];

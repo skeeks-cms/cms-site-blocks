@@ -1,14 +1,18 @@
 <?php
 namespace skeeks\siteblocks\page;
 
-use skeeks\cms\models\CmsSite;
 use skeeks\siteblocks\BlockError;
 use skeeks\siteblocks\html\BlockTag;
 use skeeks\siteblocks\html\HtmlLexer;
 use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\services\ViewStore;
+use skeeks\siteblocks\source\MenuSource;
+use skeeks\siteblocks\source\SectionRecords;
+use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\template\CheckResult;
 use skeeks\siteblocks\template\Issue;
+use skeeks\siteblocks\theme\SiteLogos;
+use yii\helpers\Url;
 
 /** Советы автору шапки или подвала: публикации не мешают, но посетитель заметил бы. */
 final class AreaAdvice
@@ -16,8 +20,11 @@ final class AreaAdvice
     /** Классы Bootstrap и темы: со сменой темы их вид пропадёт. sx-part-… — свои. */
     private const FOREIGN = '~^(?:row|container(?:-fluid)?|col(?:-[a-z0-9-]+)?|btn(?:-[a-z-]+)?|nav(?:bar)?(?:-[a-z-]+)|navbar|d-(?:none|flex|block|inline|grid|sm|md|lg|xl)[a-z-]*|list-inline(?:-item)?|input-group(?:-[a-z]+)?|form-control|[ug]-[a-z][\w-]*|sx-(?!part-)[\w-]+)$~D';
 
-    /** @param list<BlockTag> $blocks */
-    public function __construct(private readonly string $area, private readonly CheckResult $check, private readonly array $blocks, private readonly ViewStore $views, private readonly CmsSite $site) {}
+    /** Ссылка на политику: такое слово в её адресе или в её тексте. Страница бывает своей, поэтому признак широкий: лишнее молчание лучше ложного совета. */
+    private const POLICY = '~legal|privacy|privat|policy|polit|konfid|confid|personal|persdan|gdpr|(?<![a-z])pdn?(?![a-z])|политик|конфиденц|персональн|приватн|обработк\w*\s+данных~iu';
+
+    /** @param string $source текст шаблона @param list<BlockTag> $blocks */
+    public function __construct(private readonly string $area, private readonly string $source, private readonly CheckResult $check, private readonly array $blocks, private readonly ViewStore $views, private readonly SourceContext $context) {}
 
     /** @return list<Issue> */
     public function issues(): array
@@ -51,8 +58,11 @@ final class AreaAdvice
                 and $say('area.menu', 'Есть меню, но нет меню для телефона: {% part "mobile-menu" %}. Шапка одна на все экраны, отдельную мобильную тема к ней не добавляет');
         }
         in_array('search', $this->check->parts, true) && !AreaPart::hasSearch() and $say('part.search', 'Поиска на сайте нет: часть «search» ничего не выведет');
-        in_array('site.logo', array_map(fn ($use) => implode('.', array_slice(explode('.', $use), 0, 2)), $this->check->uses), true) && !$this->site->image_id
-            and $say('area.logo', 'У сайта не загружена картинка: site.logo пустой. Логотип из настроек темы сюда не попадает');
+        $logos = array_intersect(array_map(fn ($name) => "site.$name", SiteLogos::NAMES), array_map(fn ($use) => implode('.', array_slice(explode('.', $use), 0, 2)), $this->check->uses));
+        $logos && array_diff_key(array_flip($logos), array_filter(array_combine(array_map(fn ($name) => "site.$name", SiteLogos::NAMES), SiteLogos::of($this->context))))
+            and $say('area.logo', implode(' и ', $logos).': логотипа нет ни в настройках темы, ни у сайта (главная картинка). Загрузите его или выведите название: {% if site.logo %}…{% else %}{{ site.name }}{% endif %}');
+        $this->area === 'footer' && !$this->hasPolicy()
+            and $say('area.policy', 'Нет ссылки на политику конфиденциальности, а в подвале темы она есть. Штатные страницы сайта: '.Url::to(['/cms/legal/privacy-policy']).' и '.Url::to(['/cms/legal/personal-data']).'. Есть своя страница — поставьте ссылку на неё');
         foreach ($this->blocks as $tag) {
             if (!isset($tag->attributes['view'], $tag->attributes['type'])) {
                 continue;
@@ -65,5 +75,71 @@ final class AreaAdvice
         }
 
         return $advice;
+    }
+
+    /** Есть ли в подвале ссылка на политику: в самом шаблоне, во фрагменте или среди пунктов меню. */
+    private function hasPolicy(): bool
+    {
+        foreach ($this->check->samples as $sample) {
+            $link = null;
+            foreach (HtmlLexer::tokens($sample) as $token) {
+                if ($token['type'] === 'text' && $link !== null) {
+                    $link .= substr($sample, $token['start'], $token['end'] - $token['start']);
+                } elseif ($token['type'] === 'open' && $token['name'] === 'a') {
+                    $link = implode(' ', array_map(fn ($attribute) => in_array($attribute['name'], ['href', 'title', 'aria-label'], true) ? $attribute['value'] : '', $token['attributes'])).' ';
+                } elseif ($token['type'] === 'close' && $token['name'] === 'a') {
+                    if (self::isPolicy((string) $link)) {
+                        return true;
+                    }
+                    $link = null;
+                }
+            }
+        }
+        // Адрес или подпись ссылки, переданные во фрагмент: в образце вместо них «x».
+        foreach (Pcre::split('~\{%-?~', $this->source) as $tag) {
+            if (Pcre::match('~^\s*render\b(.*?)%\}~s', $tag, $m) && self::isPolicy($m[1])) {
+                return true;
+            }
+        }
+        foreach ($this->blocks as $tag) {
+            $type = $tag->attributes['type'] ?? '';
+            if ($type === 'menu' && $this->inMenu($tag)) {
+                return true;
+            }
+            if ($type === 'section') { // какие разделы он выведет, решают отборы: есть такой раздел на сайте — верим, что он там
+                foreach (SectionRecords::visible($this->context)->select(['name', 'dir'])->asArray()->each(500) as $row) {
+                    if (self::isPolicy($row['name'].' '.$row['dir'])) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function inMenu(BlockTag $tag): bool
+    {
+        try {
+            return self::nested((new MenuSource)->load(['limit' => 60] + array_intersect_key($tag->attributes, ['root' => 1]), $this->context)->items);
+        } catch (BlockError) {
+            return true; // меню не выводится: об этом скажет проверка, а о ссылке судить не по чему
+        }
+    }
+
+    private static function nested(array $items): bool
+    {
+        foreach ($items as $item) {
+            if (self::isPolicy($item['name'].' '.$item['url']) || self::nested($item['items'] ?? [])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function isPolicy(string $text): bool
+    {
+        return Pcre::match(self::POLICY, mb_scrub(html_entity_decode(rawurldecode($text), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
     }
 }

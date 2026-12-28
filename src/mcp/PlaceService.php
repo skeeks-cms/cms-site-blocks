@@ -4,9 +4,7 @@ namespace skeeks\siteblocks\mcp;
 use skeeks\cms\models\CmsContent;
 use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\models\CmsSiteView;
-use skeeks\siteblocks\page\PageEffect;
 use skeeks\siteblocks\services\PlaceStore;
-use skeeks\siteblocks\SiteBlocks;
 use yii\base\UserException;
 
 /** Инструменты cms_view_place_*: какой шаблон где стоит. Правила — в PlaceStore и ChangeSets. */
@@ -33,7 +31,7 @@ final class PlaceService extends Service
 
         return ['items' => array_map(fn ($row) => $this->data($places, $row, $drafts) + (isset($idle[$row['id']]) ? ['works' => false, 'warning' => $idle[$row['id']]] : ['works' => $row['on']]), array_slice($rows, $offset, $limit)),
             'total' => count($rows), 'limit' => $limit, 'offset' => $offset,
-            'message' => 'Шаблон страницы записи: место ближайшего вверх раздела, затем место вида содержимого, иначе страница темы. Записей без места здесь нет: у них страница темы.'];
+            'message' => 'Действует место ближайшего вверх раздела, затем общее: у страниц записей — их вида содержимого, у шапки (header) и подвала (footer) — всего сайта. Места нет — страницу, шапку или подвал выводит тема.'];
     }
 
     private function history(PlaceStore $places, int $id, array $drafts, int $limit, int $offset): array
@@ -56,7 +54,7 @@ final class PlaceService extends Service
         $contentId = PlaceStore::contentOf($row) ?? ($row['scope_type'] === 'content' ? $row['scope_id'] : null);
         $tree = $row['scope_type'] === 'tree' ? CmsTree::findOne($row['scope_id']) : null;
 
-        return ['id' => $row['id'], 'place' => PlaceStore::contentOf($row) === null ? 'block' : 'page', 'title' => PlaceStore::title($row), 'source' => PlaceStore::sourceOf($row), 'content' => $contentId ? CmsContent::find()->select('code')->andWhere(['id' => $contentId])->scalar() ?: null : null,
+        return ['id' => $row['id'], 'place' => PlaceStore::areaOf($row) ?? (PlaceStore::contentOf($row) === null ? 'block' : 'page'), 'title' => PlaceStore::title($row), 'source' => PlaceStore::sourceOf($row), 'content' => $contentId ? CmsContent::find()->select('code')->andWhere(['id' => $contentId])->scalar() ?: null : null,
             'section' => $tree ? (string) $tree->dir : null, 'view' => $row['on'] ? $row['view']['code'] : null, 'is_active' => $row['on'], 'revision' => isset($drafts[$row['id']]) ? "draft-{$drafts[$row['id']]}" : PlaceStore::revision($place)]
             + (isset($drafts[$row['id']]) ? ['is_draft' => true, 'published_view' => $place->is_active ? CmsSiteView::find()->select('code')->andWhere(['id' => $place->cms_site_view_id])->scalar() ?: null : null] : [])
             + ['changed_at' => $place->currentVersion?->created_at === null ? null : (int) $place->currentVersion->created_at, 'changed_by' => self::person($place->currentVersion?->created_by)];
@@ -93,7 +91,8 @@ final class PlaceService extends Service
             $set = $sets->find($setId);
 
             return ['state' => 'draft', 'changed' => $result['changed'], 'title' => PlaceStore::title($key), 'view' => $code, 'revision' => $result['item'] ? \skeeks\siteblocks\changes\PlaceKind::draftRevision($result['item']) : $revision, 'change_set' => ChangeSetService::brief($set)]
-                + self::effect($this->blocks(), $sets->after($set), $this->site()) + ['message' => $result['changed'] ? 'Изменён черновик набора, сайт прежний. Проверить — cms_change_set_validate, посмотреть на записи — cms_change_set_preview.' : 'Так и есть, ничего не изменено.'];
+                + $this->effect($this->blocks(), $sets->after($set), $set) + self::warn($code === null ? [] : $this->warnings($sets->after($set)->views()->places(), $key))
+                + ['message' => $result['changed'] ? 'Изменён черновик набора, сайт прежний. Проверить — cms_change_set_validate, посмотреть на страницах — cms_change_set_preview.' : 'Так и есть, ничего не изменено.'];
         }
         $view = $code === null ? null : ($this->blocks()->views()->find($code) ?? throw self::viewUnknown($code));
         // Посчитать «после» можно только до правки: черновиком, который тут же отменяется.
@@ -109,7 +108,7 @@ final class PlaceService extends Service
                 // Прежнее состояние одного этого места: запись истории перед новой; места не было или оно было выключено — 0.
                 $place = $places->find($key);
                 $before = $this->blocks()->withDrafts([], [(int) $place->id => $worked ? (int) $places->history($place, 1, 1)[0]->id : 0]);
-                $effect = self::effect($before, $this->blocks()->withDrafts([]), $this->site());
+                $effect = $this->effect($before, $this->blocks()->withDrafts([]));
             }
             $check ? $transaction->rollBack() : $transaction->commit();
         } catch (\Throwable $error) {
@@ -118,13 +117,10 @@ final class PlaceService extends Service
         } finally {
             $this->blocks()->views()->forget();
         }
-        $contentId = PlaceStore::contentOf($key);
-        $warnings = $view && $contentId !== null ? $places->pageWarnings((string) $contentId) : [];
-
-        return ['state' => $check ? 'check' : 'published', 'changed' => $changed && !$check, 'title' => PlaceStore::title($key), 'view' => $code, 'revision' => $check ? $revision : PlaceStore::revision($places->find($key))] + $effect + ($warnings ? ['warnings' => $warnings] : [])
+        return ['state' => $check ? 'check' : 'published', 'changed' => $changed && !$check, 'title' => PlaceStore::title($key), 'view' => $code, 'revision' => $check ? $revision : PlaceStore::revision($places->find($key))] + $effect + self::warn($view ? $this->warnings($places, $key) : [])
             + ['message' => match (true) {
                 !$changed => 'Так и есть, ничего не изменено.',
-                $check => 'Ничего не изменено: это проверка. Чтобы применить, повторите без check.',
+                $check => 'Ничего не изменено: это проверка. Чтобы применить, повторите без check.'.(PlaceStore::areaOf($key) === null ? '' : ' Посмотреть новое на страницах до публикации можно только набором: change_set_id, затем cms_change_set_preview.'),
                 default => 'Видно на сайте сразу. Вернуть — назначить прежний шаблон или выключить место с revision из этого ответа.',
             }];
     }
@@ -141,23 +137,23 @@ final class PlaceService extends Service
 
         return match ($kind) {
             'page' => $source !== null ? throw new UserException('source нужен месту блоков: place=block') : $places->pageKey($content ?? throw new UserException('Нужен content — вид содержимого, чьи страницы выводит шаблон'), $section),
+            'header', 'footer' => $content !== null || $source !== null ? throw new UserException("У place=$kind нет ни content, ни source: место — весь сайт или раздел (section)") : $places->areaKey($kind, $section),
             'block' => $places->blockKey($source ?? throw new UserException('Нужен source — источник блоков, например content'), $content, $section),
-            default => throw new UserException('place: page — страницы записей, block — блоки без view'),
+            default => throw new UserException('place: page — страницы записей, header — шапка, footer — подвал, block — блоки без view'),
         };
     }
 
-    /** Что увидят посетители: сколько записей поменяют вид и на чём это посмотреть. */
-    public static function effect(SiteBlocks $before, SiteBlocks $after, \skeeks\cms\models\CmsSite $site): array
+    /** Почему назначенный шаблон может не подействовать. @return list<string> */
+    private function warnings(PlaceStore $places, array $key): array
     {
-        $effect = PageEffect::of($before->views(), $after->views(), $site);
-        if (!$effect) {
-            return ['pages' => ['records' => 0]];
-        }
-        // Названия и адреса записей — их содержание: без права читать записи остаётся только число.
-        if (!\skeeks\siteblocks\changes\Access::current()->has('cms.content.read')) {
-            unset($effect['examples'], $effect['standard']['ids']);
-        }
+        $area = PlaceStore::areaOf($key);
+        $contentId = PlaceStore::contentOf($key);
 
-        return ['pages' => $effect];
+        return $area !== null ? $places->areaWarnings($area) : ($contentId !== null ? $places->pageWarnings((string) $contentId) : []);
+    }
+
+    private static function warn(array $warnings): array
+    {
+        return $warnings ? ['warnings' => $warnings] : [];
     }
 }

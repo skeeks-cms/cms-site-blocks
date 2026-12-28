@@ -47,9 +47,10 @@ test('api.draft', function () use ($card) {
 });
 test('api.draft.refusals', function () use ($card) {
     barred('cms.view.script', fn () => call('cms_view_draft_save', $card(['code' => 'js', 'parts' => ['item' => 'x', 'js' => 'alert(1)']])));
-    foreach (['header', 'footer'] as $purpose) {
-        denied('пока не задаются', fn () => call('cms_view_draft_save', $card(['code' => 'p', 'purpose' => $purpose])));
+    foreach (['header' => 'шапка', 'footer' => 'подвал'] as $purpose => $name) {
+        denied("«{$name}» нет источника данных", fn () => call('cms_view_draft_save', $card(['code' => 'p', 'purpose' => $purpose])));
     }
+    denied('purpose: card', fn () => call('cms_view_draft_save', $card(['code' => 'p', 'purpose' => 'shared'])));
     denied('Нет таких параметров: verson', fn () => call('cms_view_draft_save', $card(['verson' => 1])));
     denied('Нет такой части', fn () => call('cms_view_draft_save', $card(['code' => 'p', 'parts' => ['itme' => 'x']])));
     denied('больше', fn () => call('cms_view_draft_save', $card(['code' => 'p', 'parts' => ['item' => str_repeat('x', 65537)]])));

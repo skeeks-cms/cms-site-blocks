@@ -15,9 +15,11 @@ use skeeks\siteblocks\models\CmsSiteViewPlaceVersion;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\SiteBlocks;
+use skeeks\siteblocks\security\Executable;
 use skeeks\siteblocks\source\ContentTypes;
 use skeeks\siteblocks\source\Sections;
 use skeeks\siteblocks\source\SourceContext;
+use skeeks\siteblocks\theme\SiteTheme;
 use yii\base\Theme;
 use yii\caching\CacheInterface;
 use yii\db\Query;
@@ -40,6 +42,8 @@ final class PlaceStore
 
     /** Программа, которая меняет места: пишется в историю. */
     public string $client = '';
+    /** @var array<string, list<array>> места шапки и подвала для сравнения «до» и «после»; показ страницы читает их сам */
+    private array $areaRows = [];
 
     /** @param array<int, int> $drafts место => запись истории вместо действующей, 0 — будто места нет */
     public function __construct(private readonly SiteBlocks $blocks, private readonly ViewStore $views, private readonly int $siteId, private readonly array $drafts = []) {}
@@ -207,6 +211,7 @@ final class PlaceStore
         $place->current_version_id = $version?->id;
         $this->save($place);
         $place->populateRelation('currentVersion', $version);
+        $this->areaRows = [];
         $this->views->forget();
     }
 
@@ -397,6 +402,20 @@ final class PlaceStore
         return fn (array $treeIds) => self::nearest($rows, $treeIds);
     }
 
+    /** То же для шапки или подвала. @return \Closure(list<int>): ?array */
+    public function areaResolver(string $area): \Closure
+    {
+        $rows = $this->areaRows[$area] ??= $this->rows(['p.place' => $area]);
+
+        return fn (array $treeIds) => self::nearest($rows, $treeIds, $area);
+    }
+
+    /** Есть ли у самого раздела действующее место шапки или подвала. */
+    public function hasOwn(string $area, int $treeId): bool
+    {
+        return (bool) array_filter($this->areaRows[$area] ??= $this->rows(['p.place' => $area]), fn ($row) => $row['scope_type'] === 'tree' && $row['scope_id'] === $treeId);
+    }
+
     private static function nearest(array $rows, array $treeIds, string $purpose = 'page'): ?array
     {
         $order = array_flip($treeIds);
@@ -447,13 +466,16 @@ final class PlaceStore
 
     /**
      * Скрипты, которые видит посетитель в каждом месте: у шаблона, его фрагментов и карточек его блоков. Выключенное место отдаёт свои записи месту
-     * выше, поэтому и выключение может вывести скрипт там, где его не было.
+     * выше, поэтому и выключение может вывести скрипт там, где его не было. Где шаблона шапки нет, посетитель видит свой HTML из настроек темы, а в нём
+     * тоже бывает скрипт: пока стоял шаблон, он был скрыт.
      *
      * @param list<array> $also места, которых в базе ещё нет: у их записей сейчас то, что даёт место выше
+     * @param array<string, string> $texts header_custom_html и footer_custom_html, какими они станут; нет — как на сайте
      * @return array<string, list<string>>
      */
-    public function scripts(array $also = []): array
+    public function scripts(array $also = [], array $texts = []): array
     {
+        $custom = [];
         $result = [];
         foreach ([...(new Query)->select(['place', 'scope_type', 'scope_id'])->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $this->siteId])->all(CmsSiteView::getDb()), ...$also] as $key) {
             $content = self::contentOf($key);
@@ -465,10 +487,31 @@ final class PlaceStore
             } else {
                 $code = $this->placed((string) self::sourceOf($key), $key['scope_type'] === '' ? [] : [[$key['scope_type'], (int) $key['scope_id']]]);
             }
-            $result[implode('|', [$key['place'], $key['scope_type'], $key['scope_id']])] = $code === null ? [] : array_values(array_filter(array_map(fn ($pair) => (string) $pair[1]->js, $this->views->reach([$code])), fn ($js) => trim($js) !== ''));
+            $result[implode('|', [$key['place'], $key['scope_type'], $key['scope_id']])] = match (true) {
+                $code !== null => $this->scriptsOf([$code]),
+                $area !== null => $custom[$area] ??= $this->customScripts($area, $texts["{$area}_custom_html"] ?? null),
+                default => [],
+            };
         }
 
         return $result;
+    }
+
+    /** @param list<string> $codes @return list<string> */
+    private function scriptsOf(array $codes): array
+    {
+        return array_values(array_filter(array_map(fn ($pair) => (string) $pair[1]->js, $this->views->reach($codes)), fn ($js) => trim($js) !== ''));
+    }
+
+    /** Что выполняет код в своём HTML темы, если шапку выводит он: сам текст и карточки его блоков. @return list<string> */
+    private function customScripts(string $area, ?string $html): array
+    {
+        $theme = SiteTheme::of($this->siteId);
+        if ($theme->value($area) !== 'custom' || ($html ??= (string) $theme->value("{$area}_custom_html")) === '') {
+            return [];
+        }
+
+        return [...Executable::added('', $html), ...$this->scriptsOf($this->views->cards(SiteBlocks::tagsOf($html)))];
     }
 
     /** @return list<string> скрипты, которых в своём месте не было */
@@ -539,6 +582,29 @@ final class PlaceStore
         }
 
         return 'Страницу записей выводит '.($all ?? 'тема').($sections ? ', '.implode(', ', $sections) : '').'.';
+    }
+
+    /** Одна строка у выбора шапки или подвала в настройках темы (Skeeks::$siteAreaNotes); null — их выводит тема. */
+    public static function areaNote(string $area): ?string
+    {
+        if (!isset(self::AREAS[$area]) || !\Yii::$app->skeeks->site || !SiteBlocks::areAreasEnabled()) {
+            return null;
+        }
+        $places = \Yii::$app->get('siteBlocks')->views()->places();
+        $all = null;
+        $sections = [];
+        foreach ($places->rows(['p.place' => $area]) as $row) {
+            $name = CmsSiteView::find()->select('name')->andWhere(['id' => $row['view']['id']])->scalar();
+            $name = $places->whyIdle($row) === null ? "шаблон сайта «{$name}»" : "тема (шаблон «{$name}» не работает)";
+            $row['scope_type'] === '' ? $all = $name : $sections[] = 'в разделе «'.(CmsTree::findOne($row['scope_id'])->name ?? '#'.$row['scope_id'])."» — $name";
+        }
+        if ($all === null && !$sections) {
+            return null;
+        }
+        $file = $places->projectFile($area);
+
+        return $file !== null ? "Назначен шаблон сайта, но ".($area === 'header' ? 'шапку' : 'подвал')." выводит файл проекта $file."
+            : ($area === 'header' ? 'Шапку' : 'Подвал').' выводит '.($all ?? 'тема').($sections ? ', '.implode(', ', $sections) : '').'.';
     }
 
     /**

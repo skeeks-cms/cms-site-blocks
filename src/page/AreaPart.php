@@ -30,8 +30,8 @@ final class AreaPart
         'en' => ['search' => 'Search', 'find' => 'Find', 'login' => 'Log in', 'account' => 'My account', 'menu' => 'Menu', 'inside' => 'Subsections: '],
     ];
 
-    /** @param array<string, string> $args */
-    public function __construct(private readonly string $name, private readonly array $args, private readonly SourceContext $context, private readonly BlockCache $cache, private readonly string $address) {}
+    /** @param array<string, string> $args @param bool $asGuest предпросмотр: вход — всегда как у гостя */
+    public function __construct(private readonly string $name, private readonly array $args, private readonly SourceContext $context, private readonly BlockCache $cache, private readonly string $address, private readonly bool $asGuest = false) {}
 
     /** Пустая строка — такой части на сайте нет: причина в замечаниях контекста. */
     public function html(): string
@@ -105,7 +105,7 @@ final class AreaPart
     /** У каждого посетителя своя, поэтому не кешируется нигде. Имени, почты и телефона здесь нет. */
     private function login(): string
     {
-        $isGuest = !\Yii::$app->has('user') || \Yii::$app->user->isGuest;
+        $isGuest = $this->asGuest || !\Yii::$app->has('user') || \Yii::$app->user->isGuest;
         $url = self::url($isGuest ? (string) UrlHelper::construct('/cms/auth/login') : (string) \Yii::$app->cms->afterAuthUrl);
 
         return '<a'.$this->attributes($isGuest ? 'sx-part-login--guest' : 'sx-part-login--user').' href="'.($url ?? '/').'" rel="nofollow">'.self::encode($this->args['label'] ?? self::word($isGuest ? 'login' : 'account')).'</a>';

@@ -5,6 +5,7 @@ use skeeks\siteblocks\changes\ChangeSets;
 use skeeks\siteblocks\changes\Diff;
 use skeeks\siteblocks\models\CmsSiteChangeSet;
 use skeeks\siteblocks\models\CmsSiteChangeSetItem;
+use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\Period;
 use skeeks\siteblocks\preview\PreviewLink;
 use yii\base\UserException;
@@ -162,17 +163,17 @@ final class ChangeSetService extends Service
             + ['message' => $valid ? 'Набор можно публиковать.'.($result['warnings'] ? ' Прочитайте warnings: там то, что посетитель увидит не так, как задумано.' : '') : 'Набор не опубликуется, пока есть conflicts или errors.'];
     }
 
-    /** Записи, страницы которых изменит набор; пусто — ни шаблонов, ни мест страниц в нём нет. */
+    /** Записи, страницы которых изменит набор, шапка и подвал; пусто — ни шаблонов, ни мест в нём нет. */
     private function pages(ChangeSets $sets, CmsSiteChangeSet $set): array
     {
         $kinds = array_column($set->items, 'kind');
 
-        return $set->status === CmsSiteChangeSet::OPEN && (in_array('view', $kinds, true) || in_array('view_place', $kinds, true)) ? PlaceService::effect($this->blocks(), $sets->after($set), $this->site()) : [];
+        return $set->status === CmsSiteChangeSet::OPEN && (in_array('view', $kinds, true) || in_array('view_place', $kinds, true)) ? $this->effect($this->blocks(), $sets->after($set), $set) : [];
     }
 
     public function preview(array $arguments): array
     {
-        $this->only($arguments, ['change_set_id', 'object', 'id', 'at', 'cms_site_id']);
+        $this->only($arguments, ['change_set_id', 'object', 'id', 'url', 'at', 'cms_site_id']);
         $site = $this->site($arguments);
         $sets = $this->sets();
         $set = $sets->find($this->number($arguments, 'change_set_id', true));
@@ -185,7 +186,12 @@ final class ChangeSetService extends Service
         $at = $this->text($arguments, 'at');
         $moment = $at === null ? null : Period::moment('at', $at);
         $pages = [];
-        if (($object = $this->text($arguments, 'object')) !== null) {
+        $links = [];
+        $object = $this->text($arguments, 'object');
+        if (($url = $this->text($arguments, 'url')) !== null) {
+            $object === null && !isset($arguments['id']) || throw new UserException('Или url, или object и id');
+            $links[] = ['title' => $url, 'url' => PreviewLink::sign($set, self::address($url, (string) $site->url), $moment)];
+        } elseif ($object !== null) {
             if (!$this->access()->has($object === 'cms_content_element' ? 'cms.content.read' : 'cms.tree.read')) {
                 throw new ForbiddenHttpException("Нет права читать $object");
             }
@@ -198,24 +204,49 @@ final class ChangeSetService extends Service
                 }
             }
             // Страницу записи смотрят на записи: самой длинной, без картинки и обычной.
-            $effect = count($pages) < self::MAX_LINKS && $this->access()->has('cms.content.read') ? $this->pages($sets, $set) : [];
+            $effect = count($pages) < self::MAX_LINKS ? $this->pages($sets, $set) : [];
             foreach (array_slice($effect['pages']['examples'] ?? [], 0, self::MAX_LINKS - count($pages)) as $example) {
                 $pages['cms_content_element:'.$example['id']] ??= $this->record('cms_content_element', $example['id']);
             }
-            if (!$pages && $site->rootCmsTree) {
+            // Шапка стоит везде: её смотрят на главной, на внутренней странице, на записи и там, где раздела нет.
+            foreach ($effect['look'] ?? [] as $page) {
+                if (count($pages) + count($links) >= self::MAX_LINKS) {
+                    break;
+                }
+                if ($page['object'] === null) {
+                    $links[] = ['title' => $page['why'], 'url' => PreviewLink::sign($set, $page['url'], $moment)];
+                } else {
+                    $pages["{$page['object']}:{$page['id']}"] ??= $this->record($page['object'], $page['id']);
+                }
+            }
+            if (!$pages && !$links && $site->rootCmsTree) {
                 $pages[] = $site->rootCmsTree;
             }
         }
-        $links = [];
-        foreach ($pages as $page) {
-            $links[] = ['title' => (string) $page->name, 'url' => PreviewLink::sign($set, (string) $page->getUrl(true), $moment)] + ($page->active === 'Y' ? [] : ['warning' => 'Страница выключена: посетителю она не открывается, запись не откроется и здесь']);
-        }
+        // Страницы без раздела — после остальных.
+        $links = [...array_values(array_map(fn ($page) => ['title' => (string) $page->name, 'url' => PreviewLink::sign($set, (string) $page->getUrl(true), $moment)] + ($page->active === 'Y' ? [] : ['warning' => 'Страница выключена: посетителю она не открывается, запись не откроется и здесь']), $pages)), ...$links];
 
         $scripts = $sets->hasNewScripts($set);
         $warnings = $sets->assetWarnings($set);
 
         return ['state' => 'draft', 'change_set' => self::brief($set), 'links' => $links, 'expires_at' => time() + PreviewLink::SECONDS] + ($warnings ? ['warnings' => $warnings] : []) + ['sandbox' => $scripts,
             'message' => ($scripts ? 'В наборе есть новый скрипт, поэтому страница открывается в песочнице: скрипт работает, но шрифты и значки с самого сайта не загрузятся, а формы не отправятся. ' : '').'Ссылки открываются без входа 30 минут, показывают сайт с черновиками набора и ничего не меняют. Ссылки внутри страницы ведут на обычный сайт.'];
+    }
+
+    /** Адрес страницы этого сайта, полный или от корня; чужой — отказ. */
+    private static function address(string $url, string $site): string
+    {
+        $path = str_starts_with($url, "$site/") ? substr($url, strlen($site)) : $url;
+        // «//» и «/\» браузер читает как другой сайт.
+        if (strlen($path) > 2000 || !mb_check_encoding($path, 'UTF-8') || !Pcre::match('~^/(?![/\\\\])[^\x00-\x20\x7F\\\\]*$~D', $path)) {
+            throw new UserException('url — страница этого сайта от корня, например /~search?q=окна');
+        }
+        parse_str((string) parse_url($path, PHP_URL_QUERY), $query);
+        if (isset($query[PreviewLink::PARAM])) {
+            throw new UserException('url — обычный адрес страницы, а не ссылка просмотра');
+        }
+
+        return $site.$path;
     }
 
     public function publish(array $arguments): array

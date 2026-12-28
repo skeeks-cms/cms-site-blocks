@@ -23,9 +23,6 @@ final class PageEffect
     private const TEXTS = 3000;
     private const EXAMPLES = 5;
 
-    /** @var array<string, string> код шаблона => отпечаток всего, что с ним выводится */
-    private array $prints = [];
-
     private function __construct(private readonly ViewStore $before, private readonly ViewStore $after, private readonly SourceContext $context) {}
 
     /**
@@ -67,7 +64,7 @@ final class PageEffect
         foreach ($counts as $row) {
             $above = PlaceStore::above($trees[(int) $row['tree']] ?? null);
             [$old, $new] = [$was($above), $will($above)];
-            if ($this->print($this->before, $old) === $this->print($this->after, $new)) {
+            if ($this->before->fingerprint($old) === $this->after->fingerprint($new)) {
                 continue;
             }
             $changed[] = $row['tree'] === null ? null : (int) $row['tree'];
@@ -84,21 +81,6 @@ final class PageEffect
         foreach ($views as $code => $treeIds) {
             $code === '' or $this->standard((int) $content->id, (string) $code, $treeIds, $result, $deadline);
         }
-    }
-
-    /** Всё, из чего выйдет страница; пусто — штатная. */
-    private function print(ViewStore $store, ?array $view): string
-    {
-        if (!$view || !$view['active'] || !$view['version']) {
-            return '';
-        }
-
-        return $this->prints[($store === $this->before ? 'b:' : 'a:').$view['code']] ??= (function () use ($store, $view) {
-            $versions = array_map(fn ($pair) => (int) $pair[1]->id, $store->reach([$view['code']]));
-            ksort($versions);
-
-            return $view['code'].serialize($versions);
-        })();
     }
 
     private static function in(array $treeIds): array

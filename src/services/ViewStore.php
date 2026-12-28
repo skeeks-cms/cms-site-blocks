@@ -21,6 +21,8 @@ final class ViewStore
     /** @var array<string, array{id: int, version: int}>|null */
     private ?array $fragments = null;
     private ?PlaceStore $places = null;
+    /** @var array<string, string> код шаблона => fingerprint() */
+    private array $prints = [];
 
     /**
      * @param array<int, int> $drafts номер шаблона => номер редакции вместо опубликованной, 0 — не опубликован
@@ -574,19 +576,33 @@ final class ViewStore
             }
             [$view, $version] = $result[$code] = $shown[$code];
             array_push($codes, ...$this->fragmentsOf($view, $version));
-            foreach ($view->purpose === 'fragment' ? [] : $this->blocks->templateTags($version->parts()) as $tag) {
-                if (isset($tag->attributes['view'])) {
-                    $codes[] = $tag->attributes['view'];
-                    continue;
-                }
-                // Какое из мест подойдёт блоку без view, решит страница: считаются все.
-                foreach ($placed ??= $this->places()->all() as $row) {
-                    $row['on'] && PlaceStore::sourceOf($row) === ($tag->attributes['type'] ?? null) and $codes[] = $row['view']['code'];
-                }
-            }
+            array_push($codes, ...$this->cards($view->purpose === 'fragment' ? [] : $this->blocks->templateTags($version->parts()), $placed));
         }
 
         return $result;
+    }
+
+    /**
+     * Карточки, которые могут вывести эти блоки. Какое из мест подойдёт блоку без view, решит страница: считаются все.
+     *
+     * @param list<\skeeks\siteblocks\html\BlockTag> $tags
+     * @param list<array>|null $placed места сайта, прочитанные раньше
+     * @return list<string>
+     */
+    public function cards(array $tags, ?array &$placed = null): array
+    {
+        $codes = [];
+        foreach ($tags as $tag) {
+            if (isset($tag->attributes['view'])) {
+                $codes[] = $tag->attributes['view'];
+                continue;
+            }
+            foreach ($placed ??= $this->places()->all() as $row) {
+                $row['on'] && PlaceStore::sourceOf($row) === ($tag->attributes['type'] ?? null) and $codes[] = $row['view']['code'];
+            }
+        }
+
+        return $codes;
     }
 
     /** @return list<string> готовые части страницы, стоящие в этой редакции */
@@ -646,8 +662,24 @@ final class ViewStore
         return $result;
     }
 
+    /** Отпечаток всего, что выводится вместе с этим шаблоном: его редакция, фрагменты, карточки его блоков. Пусто — шаблон не действует. @param array|null $view строка места */
+    public function fingerprint(?array $view): string
+    {
+        if (!$view || !$view['active'] || !$view['version']) {
+            return '';
+        }
+
+        return $this->prints[$view['code']] ??= (function () use ($view) {
+            $versions = array_map(fn ($pair) => (int) $pair[1]->id, $this->reach([$view['code']]));
+            ksort($versions);
+
+            return $view['code'].serialize($versions);
+        })();
+    }
+
     public function forget(): void
     {
+        $this->prints = [];
         $this->published = [];
         $this->fragments = null;
         $this->blocks->forgetTemplates();

@@ -53,6 +53,7 @@ $mutations = [
     'адрес уходит дальше' => [$P, "\$response->headers->set('Referrer-Policy', 'no-referrer');", '', 'rest.scenario'],
     'токен в адресах страницы' => [$P, '$request->setUrl($path.($query', '($path.($query', 'rest.isolation'],
     'тема без черновика' => [$P, '$drafts->themes() and self::theme($app, $drafts->themes());', '', 'rest.scenario'],
+    'каталог магазина падает' => [$P, '$now === false || !class_exists(CanUrl::class) ? false : new SilentCanUrl', 'false', 'whole.gvozd.localhost', 'whole'],
     'момент из ссылки не действует' => [$P, "'at' => \$link->at", "'at' => null", 'rest.date'],
 ];
 $bad = 0;
@@ -64,7 +65,8 @@ $serve = function (): void { // без opcache: он две секунды по�
 };
 $serve();
 try {
-    foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => [$file, $from, $to, $test]) {
+    foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => $mutation) {
+        [$file, $from, $to, $test] = $mutation;
         $code = file_get_contents($src.$file);
         if (substr_count($code, $from) !== 1) {
             echo "НЕТ МЕСТА  $name: в $file искомое встречается ".substr_count($code, $from)." раз\n";
@@ -73,7 +75,7 @@ try {
         }
         file_put_contents($src.$file, str_replace($from, $to, $code));
         try {
-            $log = (string) shell_exec('cd '.escapeshellarg(dirname(__DIR__, 2)).' && php -l '.escapeshellarg($src.$file).' && SX_ONLY='.$test.' timeout 40 php tests/stand/rest.php 2>&1');
+            $log = (string) shell_exec('cd '.escapeshellarg(dirname(__DIR__, 2)).' && php -l '.escapeshellarg($src.$file).' && SX_ONLY='.$test.' timeout 40 php tests/stand/'.($mutation[4] ?? 'rest').'.php 2>&1');
         } finally {
             file_put_contents($src.$file, $code);
         }

@@ -32,6 +32,8 @@ final class DataTags
     public static function site(): string { return self::PREFIX.'site'; }
     /** Шаблоны и места сайта: по ней общие CSS и JS узнают о публикации, а точка шапки — о назначенном месте. */
     public static function views(int $siteId): string { return self::PREFIX."views:$siteId"; }
+    /** Темы сайта: логотип из их настроек. */
+    public static function theme(int $siteId): string { return self::PREFIX."theme:$siteId"; }
     /** Виды содержимого, поля и списки значений. */
     public static function schema(): string { return self::PREFIX.'schema'; }
     public static function files(): string { return self::PREFIX.'files'; }
@@ -157,6 +159,8 @@ final class DataTags
             case 'cms_site_view':
             case 'cms_site_view_place':
                 return [self::views((int) $record->cms_site_id)];
+            case 'cms_theme':
+                return [self::theme((int) $record->cms_site_id)];
             case 'cms_site':
                 return [self::site(), self::contacts((int) $record->id)];
             case 'cms_site_domain':

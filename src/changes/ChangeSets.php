@@ -20,6 +20,7 @@ use skeeks\siteblocks\services\PlaceStore;
 use skeeks\siteblocks\SiteBlocks;
 use skeeks\siteblocks\theme\Palette;
 use skeeks\siteblocks\theme\SharedAssets;
+use skeeks\siteblocks\theme\SiteTheme;
 use skeeks\siteblocks\template\Issue;
 use yii\caching\TagDependency;
 use yii\db\Connection;
@@ -168,7 +169,7 @@ final class ChangeSets
     /**
      * Черновик места: назначить, заменить или выключить.
      *
-     * @param array $key PlaceStore::pageKey() или blockKey()
+     * @param array $key PlaceStore::pageKey(), blockKey() или areaKey()
      * @param string|null $code шаблон; null — выключить
      * @param string $revision состояние места, которое читали: сайта или черновика этого набора
      * @return array{set: CmsSiteChangeSet, item: CmsSiteChangeSetItem|null, changed: bool}
@@ -620,7 +621,21 @@ final class ChangeSets
     {
         [$views, $places] = $this->pointers($items, $return);
 
-        return $views || $places ? PlaceStore::added($this->blocks->views($this->siteId)->places()->scripts(), $this->blocks->withDrafts($views, $places)->views($this->siteId)->places()->scripts()) : [];
+        return $views || $places ? PlaceStore::added($this->blocks->views($this->siteId)->places()->scripts(), $this->blocks->withDrafts($views, $places)->views($this->siteId)->places()->scripts([], $this->areaTexts($items, $return))) : [];
+    }
+
+    /** Свой HTML шапки и подвала темы, каким он станет вместе с набором: его мог поменять этот же набор. @param CmsSiteChangeSetItem[] $items @return array<string, string> */
+    private function areaTexts(array $items, bool $return): array
+    {
+        $themeId = (int) SiteTheme::of($this->siteId)->record?->id;
+        $result = [];
+        foreach ($items as $item) {
+            if ($item->kind === 'text' && $item->object_type === Revisions::THEME && (int) $item->object_id === $themeId && in_array($item->field, ['header_custom_html', 'footer_custom_html'], true) && (!$return || !$this->kind($item)->isReturned($item))) {
+                $result[$item->field] = $return ? $this->texts()->former($item) : (string) $item->content;
+            }
+        }
+
+        return $result;
     }
 
     /**
@@ -877,11 +892,17 @@ final class ChangeSets
             if ($item->kind === 'view_place') {
                 $place = $this->kind($item)->place($item);
                 $content = PlaceStore::contentOf($place);
-                array_push($result, ...($content !== null && $this->kind($item)->draft($item)->is_active ? $views->places()->pageWarnings((string) $content) : []));
+                $area = PlaceStore::areaOf($place);
+                if ($this->kind($item)->draft($item)->is_active) {
+                    array_push($result, ...($area !== null ? $views->areaWarnings($area) : ($content !== null ? $views->pageWarnings((string) $content) : [])));
+                }
             } elseif ($item->kind === 'view') {
                 $view = $this->kind($item)->view($item);
                 foreach ($views->advice($view, $this->kind($item)->draft($item)) as $issue) {
                     $result[] = "«{$view->code}» — {$issue->message}";
+                }
+                if (isset(PlaceStore::AREAS[$view->purpose]) && !array_filter($views->places()->all(), fn ($row) => $row['on'] && $row['view']['id'] === (int) $view->id)) {
+                    $result[] = "«{$view->code}» никуда не назначен, поэтому на сайте его не будет: cms_view_place_set с place={$view->purpose} и этим же набором";
                 }
             }
         }
@@ -1037,7 +1058,7 @@ final class ChangeSets
         $gone = array_keys(array_filter($drafts, fn ($version) => $version === 0));
         // Места, которые этот возврат оставит без страницы; те, что стоят так и сейчас, предупреждения не требуют.
         $idle = $drafts || $places ? array_diff_key($this->blocks->withDrafts($drafts, $places)->views($this->siteId)->places()->idle(), $this->blocks->views($this->siteId)->places()->idle()) : [];
-        $result = $this->access->has('cms.view.read') ? array_values($idle) : array_map(fn () => 'у записей одного из мест останется штатная страница: его название видно с правом cms.view.read', array_values($idle));
+        $result = $this->access->has('cms.view.read') ? array_values($idle) : array_map(fn () => 'одно из мест останется без своего шаблона, там будет то, что выводит тема: название места видно с правом cms.view.read', array_values($idle));
         foreach ($gone ? CmsSiteView::find()->andWhere(['id' => $gone, 'purpose' => 'card'])->all() : [] as $view) {
             foreach ((new Usage($this->blocks, $this->siteId))->texts([$view]) as $place) {
                 $inside = array_filter($items, fn ($item) => $item->kind !== 'view' && [$item->object_type, (int) $item->object_id, $item->kind === 'section' ? 'html' : $item->field] === [$place['object'], $place['id'], $place['field']]);

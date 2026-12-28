@@ -17,6 +17,7 @@ return [
             'elementPages' => ['site-blocks' => [\skeeks\siteblocks\SiteBlocks::class, 'elementPage']],
             // Своя шапка и свой подвал по шаблонам сайта; без места — те, что выводит тема.
             'siteAreas' => ['site-blocks' => [\skeeks\siteblocks\SiteBlocks::class, 'siteArea']],
+            'siteAreaNotes' => ['site-blocks' => [\skeeks\siteblocks\services\PlaceStore::class, 'areaNote']],
             'contentPageNotes' => ['site-blocks' => [\skeeks\siteblocks\services\PlaceStore::class, 'note']],
             // Вид страницы раздела даёт пакет: он работает с любой темой.
             'treeViews' => [\skeeks\siteblocks\section\PageState::VIEW => ['name' => 'Страница из секций', 'description' => 'Секции по порядку, на всю ширину: каждую можно переставить, скрыть и поправить отдельно',

@@ -3,6 +3,7 @@ namespace skeeks\siteblocks\preview;
 
 use skeeks\siteblocks\Pcre;
 use skeeks\cms\models\CmsTheme;
+use skeeks\cms\seo\vendor\CanUrl;
 use skeeks\siteblocks\changes\Access;
 use skeeks\siteblocks\changes\ChangeSets;
 use skeeks\siteblocks\SiteBlocks;
@@ -109,7 +110,7 @@ final class PagePreview
         // Счётчики из настроек сайта. Код в HTML-блоке head остаётся без скриптов: в нём же бывают шрифты и стили.
         if ($app->has('seo')) {
             $seo = $app->seo;
-            foreach (['countersContent' => fn () => '', 'header_content' => fn ($html) => Pcre::replace('~<(script|noscript)\b.*?</\1\s*>~is', '', (string) $html), 'canUrl' => fn () => false] as $name => $value) {
+            foreach (['countersContent' => fn () => '', 'header_content' => fn ($html) => Pcre::replace('~<(script|noscript)\b.*?</\1\s*>~is', '', (string) $html), 'canUrl' => fn ($now) => $now === false || !class_exists(CanUrl::class) ? false : new SilentCanUrl] as $name => $value) {
                 $seo->hasProperty($name) and $seo->$name = $value($seo->hasProperty($name) ? $seo->$name : null);
             }
         }

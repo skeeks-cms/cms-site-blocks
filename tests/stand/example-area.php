@@ -3,12 +3,15 @@
  * Два типовых клиентских сайта с шапкой и подвалом по шаблонам сайта: сайт вымышленной компании на стандартной теме и магазин на теме магазина.
  *   docker exec <стенд>-php php /app/new/vendor/skeeks/cms-site-blocks/tests/stand/example-area.php 8154
  * Печатает адреса. Имена *.localhost браузер сам ведёт на этот компьютер. Повторный запуск собирает оба сайта заново.
+ * С третьим параметром — имя файла: сами сайты без единого шаблона, а их шаблоны и места — в этот файл: whole.php собирает их через API.
  */
 require __DIR__.'/boot.php';
 use skeeks\cms\models\{CmsSite, CmsTree, CmsContentElement};
 use skeeks\siteblocks\cache\DataTags;
 
 $port = (int) ($argv[1] ?? 8154);
+$planFile = $argv[2] ?? null;
+$plan = [];
 $db = Yii::$app->db;
 $add = function (string $table, array $row) use ($db): int {
     $db->createCommand()->insert("{{%$table}}", $row)->execute();
@@ -16,7 +19,7 @@ $add = function (string $table, array $row) use ($db): int {
     return (int) $db->lastInsertID;
 };
 /** Логотип: настоящий файл хранилища, как после загрузки в админке. */
-$logo = function (int $siteId, string $text, array $rgb) use ($add): int {
+$logo = function (int $siteId, string $text, array $rgb, array $ink = [40, 40, 40]) use ($add): int {
     $image = imagecreatetruecolor(480, 120);
     imagesavealpha($image, true);
     imagefill($image, 0, 0, imagecolorallocatealpha($image, 0, 0, 0, 127));
@@ -25,7 +28,7 @@ $logo = function (int $siteId, string $text, array $rgb) use ($add): int {
     $small = imagecreatetruecolor(9 * strlen($text), 16);
     imagesavealpha($small, true);
     imagefill($small, 0, 0, imagecolorallocatealpha($small, 0, 0, 0, 127));
-    imagestring($small, 5, 0, 0, $text, imagecolorallocate($small, 40, 40, 40));
+    imagestring($small, 5, 0, 0, $text, imagecolorallocate($small, ...$ink));
     imagecopyresized($image, $small, 130, 28, 0, 0, min(340, 36 * strlen($text)), 64, imagesx($small), 16);
     $name = strtolower($text).'-'.bin2hex(random_bytes(4)).'.png';
     @mkdir(ROOT_DIR.'/frontend/web/uploads/all/stand', 0777, true);
@@ -60,7 +63,12 @@ $types = $db->createCommand('SELECT code, id FROM {{%cms_tree_type}}')->queryAll
 $tree = function (?CmsTree $parent, string $code, string $name, int $order = 1, array $more = []) use ($types): CmsTree {
     return Fixture::tree(Fixture::$site, $parent, $code, $name, $more + ['priority' => $order, 'tree_type_id' => $types['text'], 'description_full' => "<p>$name — обычная внутренняя страница сайта. Здесь текст, который пишет сотрудник компании.</p>"]);
 };
-$put = function (string $code, string $source, string $purpose, array $parts, ?array $params = null): skeeks\siteblocks\models\CmsSiteView {
+$put = function (string $code, string $source, string $purpose, array $parts, ?array $params = null) use (&$plan, $planFile): string {
+    if ($planFile) {
+        $plan[Fixture::$site->id]['views'][] = compact('code', 'source', 'purpose', 'parts');
+
+        return $code;
+    }
     $store = Fixture::page()->views();
     $view = $store->create($code, $code, $source, $purpose);
     $version = $store->addVersion($view, $parts, '', $params);
@@ -69,11 +77,24 @@ $put = function (string $code, string $source, string $purpose, array $parts, ?a
     }
     $store->publish($view, $version);
 
-    return $view;
+    return $code;
+};
+/** Место шапки или подвала: всего сайта или раздела. */
+$assign = function (string $code, string $area, ?string $section = null) use (&$plan, $planFile): void {
+    if ($planFile) {
+        $plan[Fixture::$site->id]['places'][] = compact('code', 'area', 'section');
+
+        return;
+    }
+    $store = Fixture::page()->views();
+    $store->setAreaPlace($store->find($code), $section);
 };
 
 // ---------- сайт компании ----------
 Fixture::enter($site('Ромашка', 'romashka.localhost', 'unify', ['Romashka', [226, 160, 40]], '+7 (495) 000-11-22', 'hello@example.test', 'Москва, ул. Примерная, 5'));
+// Логотип — как у большинства клиентов, в настройках темы, и отдельный светлый для тёмного подвала.
+$src = fn (array $rgb, array $ink) => skeeks\cms\models\CmsStorageFile::findOne($logo((int) Fixture::$site->id, 'Romashka', $rgb, $ink))->src;
+$db->createCommand()->update('{{%cms_theme}}', ['config' => serialize(['logo' => $src([226, 120, 40], [40, 40, 40]), 'footer_logo' => $src([226, 160, 40], [255, 255, 255]), 'is_header_auth' => 1, 'is_show_search_block' => 1])], ['cms_site_id' => Fixture::$site->id])->execute();
 $root = $tree(null, '', 'Главная', 1, ['tree_type_id' => $types['main'], 'view_file' => 'html-content', 'description_full' => '<main class="rm-page"><h1>Уборка квартир и офисов</h1><p>Приезжаем в день обращения, работаем со своими средствами.</p><p><a href="#sx-callback" data-toggle="modal">Рассчитать стоимость</a></p></main>']);
 $services = $tree($root, 'uslugi', 'Услуги', 1);
 $flat = $tree($services, 'kvartiry', 'Уборка квартир', 1);
@@ -107,6 +128,7 @@ $css = <<<'CSS'
 .rm-search .sx-part-search__button{height:40px;padding:0 12px;border:0;background:#eceff1;color:inherit}
 .rm-burger{display:none}
 @media(max-width:1199px){.rm-menu{display:none}.rm-burger{display:inline-block}}
+@media(max-width:899px){.rm-head__row{gap:12px}.rm-tools{gap:10px;min-width:0}.rm-search{min-width:0}.rm-search .sx-part-search__input{width:90px}}
 @media(max-width:599px){.rm-head__row{flex-wrap:wrap;gap:8px 12px}.rm-logo img{height:28px}.rm-tools{gap:8px}.rm-search{order:9;width:100%}.rm-search .sx-part-search__field{flex:1}.rm-search .sx-part-search__input{width:100%}.rm-login{display:none}.rm-tools{display:contents}.rm-phone{margin-left:auto}.rm-burger .sx-part-menu__label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 .rm-page{max-width:1200px;margin:0 auto;padding:48px 16px}
 CSS;
@@ -120,12 +142,12 @@ $header = $put('rm-header', '', 'header', ['css' => $css, 'item' => "<header cla
 $short = $put('rm-header-short', '', 'header', ['css' => $css, 'item' => "<header class=\"rm-head rm-head--short\"><div class=\"rm-head__row\">$logoTag<div class=\"rm-tools\">$phone</div></div></header>"]);
 $put('rm-contacts', 'contacts', 'card', ['item' => '<address class="rm-foot__contacts">{% for p in item.phones %}<a href="{{ p.url }}">{{ p.value }}</a>{% endfor %}{% for m in item.emails %}<a href="{{ m.url }}">{{ m.value }}</a>{% endfor %}{% for a in item.addresses %}<span>{{ a.value }}</span>{% endfor %}{% for s in item.schedule %}<span>{{ s.days }} {{ s.from }}–{{ s.to }}</span>{% endfor %}{% for s in item.socials %}<a href="{{ s.url }}" rel="noopener">{{ s.name }}</a>{% endfor %}</address>']);
 $put('rm-foot-menu', 'menu', 'card', ['wrapper' => '<ul class="rm-foot__menu">{{ items }}</ul>', 'item' => '<li><a href="{{ item.url }}">{{ item.name }}</a></li>']);
-$footer = $put('rm-footer', '', 'footer', ['css' => '.rm-foot{background:#263238;color:#eceff1;font-size:16px}.rm-foot__row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:32px;max-width:1200px;margin:0 auto;padding:40px 16px;box-sizing:border-box}.rm-foot a{color:inherit}.rm-foot__menu{margin:0;padding:0;list-style:none}.rm-foot__menu a,.rm-foot__contacts>*{display:block;padding:6px 0}.rm-foot__contacts{margin:0;font-style:normal}',
-    'item' => '<footer class="rm-foot"><div class="rm-foot__row"><div><p><b>{{ site.name }}</b></p><p>Уборка квартир и офисов.</p><p><a href="#sx-callback" data-toggle="modal">Заказать звонок</a></p></div><sx-block type="menu" root="uslugi" view="rm-foot-menu"></sx-block><sx-block type="contacts" view="rm-contacts"></sx-block></div></footer>']);
+$footer = $put('rm-footer', '', 'footer', ['css' => '.rm-foot{background:#263238;color:#eceff1;font-size:16px}.rm-foot__legal{max-width:1200px;margin:0 auto;padding:16px;font-size:14px;opacity:.85}.rm-foot__row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:32px;max-width:1200px;margin:0 auto;padding:40px 16px;box-sizing:border-box}.rm-foot a{color:inherit}.rm-foot__menu{margin:0;padding:0;list-style:none}.rm-foot__menu a,.rm-foot__contacts>*{display:block;padding:6px 0}.rm-foot__contacts{margin:0;font-style:normal}',
+    'item' => '<footer class="rm-foot"><div class="rm-foot__row"><div><p><img src="{{ site.footer_logo | thumb: 480, 120 }}" alt="{{ site.name }}" height="40"></p><p>Уборка квартир и офисов.</p><p><a href="#sx-callback" data-toggle="modal">Заказать звонок</a></p></div><sx-block type="menu" root="uslugi" view="rm-foot-menu"></sx-block><sx-block type="contacts" view="rm-contacts"></sx-block></div><p class="rm-foot__legal">© {{ site.year }} {{ site.name }} · <a href="/~legal-privacy-policy">Политика конфиденциальности</a> · <a href="/~legal-personal-data">Обработка персональных данных</a></p></footer>']);
+$assign($header, 'header');
+$assign($footer, 'footer');
+$assign($short, 'header', 'akciya');
 $store = Fixture::page()->views();
-$store->setAreaPlace($header);
-$store->setAreaPlace($footer);
-$store->setAreaPlace($short, 'akciya');
 echo 'Мешает ли проект: '.(implode('; ', [...$store->areaWarnings('header'), ...$store->areaWarnings('footer')]) ?: 'нет')."\n";
 $urls = ['главная' => '/', 'внутренняя' => '/uslugi/kvartiry', 'статья' => "/kak-myt-okna-$post", 'короткая шапка' => '/akciya', 'раздел-ссылка' => '/uslugi/o-nas', 'поиск' => '/~search?q=окна', 'вход' => '/~login', 'нет такой' => '/net-takoy'];
 echo "Сайт компании:\n";
@@ -157,10 +179,10 @@ $put('gv-contacts', 'contacts', 'card', ['item' => '<a class="gv-phone" href="{{
 $css = strtr($css, ['.rm-' => '.gv-', '#b86e00' => '#1f5f9c']).'.gv-foot{background:#17324d;color:#fff;padding:32px 16px}.gv-foot a{color:inherit}.gv-foot__row{max-width:1200px;margin:0 auto;display:flex;flex-wrap:wrap;gap:24px;justify-content:space-between}';
 $store = Fixture::page()->views();
 $gvHeader = $put('gv-header', '', 'header', ['css' => $css, 'item' => strtr("<header class=\"gv-head\"><div class=\"gv-head__row\">$logoTag<sx-block type=\"menu\" view=\"gv-menu\"></sx-block><div class=\"gv-tools\">{% part \"search\", class: \"gv-search\", label: \"Поиск товаров\" %}<sx-block type=\"contacts\" view=\"gv-contacts\"></sx-block><a href=\"/shop/cart\">Корзина</a>{% part \"login\", class: \"gv-login\" %}{% part \"mobile-menu\", class: \"gv-burger\", root: \"catalog\", label: \"Каталог\" %}</div></div></header>", ['rm-' => 'gv-'])]);
-$gvFooter = $put('gv-footer', '', 'footer', ['item' => '<footer class="gv-foot"><div class="gv-foot__row"><b>{{ site.name }}</b><sx-block type="contacts" view="gv-contacts"></sx-block></div></footer>']);
-$store = Fixture::page()->views();
-$store->setAreaPlace($gvHeader);
-$store->setAreaPlace($gvFooter);
+$gvFooter = $put('gv-footer', '', 'footer', ['item' => '<footer class="gv-foot"><div class="gv-foot__row"><b>© {{ site.year }} {{ site.name }}</b><sx-block type="contacts" view="gv-contacts"></sx-block><a href="/~legal-privacy-policy">Политика конфиденциальности</a></div></footer>']);
+$assign($gvHeader, 'header');
+$assign($gvFooter, 'footer');
+$planFile and file_put_contents($planFile, json_encode($plan, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
 DataTags::invalidate([DataTags::site(), DataTags::schema()]);
 exec('rm -rf '.ROOT_DIR.'/frontend/runtime/cache');
 echo "Магазин:\n";

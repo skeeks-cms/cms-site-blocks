@@ -54,6 +54,7 @@ use skeeks\siteblocks\template\TemplateError;
 use skeeks\siteblocks\template\Type;
 use skeeks\siteblocks\theme\Palette;
 use skeeks\siteblocks\theme\SharedAssets;
+use skeeks\siteblocks\theme\SiteLogos;
 use yii\base\Component;
 use yii\caching\ArrayCache;
 use yii\caching\CacheInterface;
@@ -378,9 +379,7 @@ class SiteBlocks extends Component
         $facts = $this->pageFacts($view, $parts, $blocks->source, $contentId, $site, $cache, $page);
         $context = new SourceContext($site, $cache, $facts['uses'], $page, new LinkLimits($this->maxLinksInField, $this->maxLinks, $this->pageLinks));
         $variables = $this->variables($facts, $page, $context);
-        if (isset($variables['site'])) {
-            $variables['site']['logo'] = $context->image($site->image, (string) $site->name);
-        }
+        $variables = self::withLogos($variables, $facts, $context);
         $item = ContentRecords::rows([$model], $contentId, $context, '')[(int) $model->id];
         $item['faq'] = $context->uses('faq') ? ContentRecords::faq($model, $context) : [];
 
@@ -531,6 +530,18 @@ class SiteBlocks extends Component
         return $this->areas[$area.(self::isErrorPage() ? ' error' : '')] ?? null;
     }
 
+    /**
+     * Шапка или подвал по этому шаблону, где бы он ни был назначен: предпросмотр. Страницу задаёт opened, без неё — страница без раздела.
+     *
+     * @param array{id: int, code: string, source: string, purpose: string, version: int, active: bool} $view
+     */
+    public function areaPreview(string $area, array $view): BlockResult
+    {
+        $this->opened ??= CurrentPage::none();
+
+        return $this->showArea($area, $view);
+    }
+
     public function hasArea(): bool
     {
         return (bool) array_filter($this->areas, fn (BlockResult $result) => $result->status === 'ok');
@@ -541,7 +552,7 @@ class SiteBlocks extends Component
         return \Yii::$app->has('errorHandler') && \Yii::$app->errorHandler->exception !== null;
     }
 
-    private function showArea(string $area): BlockResult
+    private function showArea(string $area, ?array $shown = null): BlockResult
     {
         $view = $before = null;
         $page = [$this->page, $this->pageLinks, $this->count, $this->blockLimit, $this->opened, $this->isAssembling];
@@ -551,7 +562,7 @@ class SiteBlocks extends Component
             $opened = $this->opened ?? (self::isErrorPage() ? CurrentPage::none() : CurrentPage::detect((int) $site->id));
             $tree = $opened->element ? $opened->element->cmsTree : $opened->section;
             $above = $tree && (int) $tree->cms_site_id === (int) $site->id ? PlaceStore::above($tree) : [];
-            $view = ($this->areaViews[implode('/', $above)] ??= $this->views($site)->places()->areasFor($above))[$area];
+            $view = $shown ?? ($this->areaViews[implode('/', $above)] ??= $this->views($site)->places()->areasFor($above))[$area];
             if (!$view) {
                 return new BlockResult('', 'none');
             }
@@ -595,9 +606,7 @@ class SiteBlocks extends Component
             $facts = $this->areaFacts($view, $parts, $blocks->source, $site, $cache);
             $context = new SourceContext($site, $cache, $facts['uses'], $page, $this->pageLinks);
             $variables = $this->variables($facts, $page, $context);
-            if ($facts['logo']) {
-                $variables['site']['logo'] = $context->image($site->image, (string) $site->name);
-            }
+            $variables = self::withLogos($variables, $facts, $context);
             $host = new PageHost(new BlockHost($context), $this->mark);
             $result = $this->areaEngine($site, $parts)->render(self::areaTemplate($view['code'], $blocks->source), $variables, $host, $this->page);
             if ($result->error) {
@@ -641,7 +650,7 @@ class SiteBlocks extends Component
             }
             foreach ($host->split($piece) as $inner) {
                 if ($inner instanceof PagePart) {
-                    $inner = (new AreaPart($inner->name, $inner->args, $context, $cache, self::address()))->html();
+                    $inner = (new AreaPart($inner->name, $inner->args, $context, $cache, self::address(), $this->isolated))->html();
                     $this->page->bytes(strlen($inner));
                 }
                 $pieces[] = $inner;
@@ -932,16 +941,17 @@ class SiteBlocks extends Component
             if ($rule) {
                 ksort($params);
                 $key = ['block', (int) $site->id, $view['version'], $facts['fragments'], $type, $params, $rule->variant, $pageMatters ? $page->key() : '',
-                    // Данные страницы, а не её номер: переименовали раздел — кусок другой, а страницам с одним разделом он общий.
-                    array_diff_key($variables, ['site' => 1]), \Yii::$app->language, self::address(), self::imaging()];
+                    // Данные страницы, а не её номер: переименовали раздел — кусок другой, а страницам с одним разделом он общий. Год — потому что со сменой года
+                    // прежний кусок уже неверен.
+                    array_diff_key($variables, ['site' => 1]), $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()];
                 $entry = $cache->get($key);
             }
             $cached = $entry !== false;
             if ($cached) {
                 $this->page->bytes(array_sum(array_map(fn ($part) => is_string($part) ? strlen($part) : 0, $entry['parts'])));
             } else {
-                $dependency = $rule ? $cache->depend([...$rule->tags, ...$tags, ...($facts['logo'] ? [DataTags::files()] : [])]) : null;
-                [$entry, $until] = $this->build($view, $source, $params, $minItems, $variables, $context);
+                $dependency = $rule ? $cache->depend([...$rule->tags, ...$tags, ...($facts['logo'] ? [DataTags::files(), DataTags::theme((int) $site->id)] : [])]) : null;
+                [$entry, $until] = $this->build($view, $source, $params, $minItems, $variables, $facts, $context);
                 // Из-за предела страницы блок вышел неполным: другим страницам такой не годится.
                 if ($dependency && !$context->incomplete) {
                     $cache->set($key, $entry, $dependency, $until);
@@ -971,7 +981,7 @@ class SiteBlocks extends Component
      * Что нужно шаблону: поля, фрагменты, данные страницы. Зависит только от редакций и описания полей, поэтому хранится отдельно
      * от готового HTML и известно ещё до загрузки данных.
      *
-     * @return array{uses: list<string>, page: bool, section: bool, site: bool, logo: bool, fragments: array<string, int>, notices: list<array{0: string, 1: string}>}
+     * @return array{uses: list<string>, page: bool, section: bool, site: bool, logo: bool, year: bool, fragments: array<string, int>, notices: list<array{0: string, 1: string}>}
      */
     private function facts(array $view, SourceInterface $source, CmsSite $site, BlockCache $cache, CurrentPage $page): array
     {
@@ -1002,12 +1012,12 @@ class SiteBlocks extends Component
         });
     }
 
-    /** @param list<string> $uses @return array{uses: list<string>, page: bool, section: bool, site: bool, logo: bool} какие данные страницы названы в шаблоне */
+    /** @param list<string> $uses @return array{uses: list<string>, page: bool, section: bool, site: bool, logo: bool, year: bool} какие данные страницы названы в шаблоне */
     private static function named(array $uses): array
     {
         $about = fn (string $name) => (bool) array_filter($uses, fn ($use) => $use === $name || str_starts_with($use, "$name."));
 
-        return ['uses' => $uses, 'page' => $about('page'), 'section' => $about('section'), 'site' => $about('site'), 'logo' => $about('site.logo')];
+        return ['uses' => $uses, 'page' => $about('page'), 'section' => $about('section'), 'site' => $about('site'), 'logo' => (bool) array_filter(SiteLogos::NAMES, fn ($name) => $about("site.$name")), 'year' => $about('site.year')];
     }
 
     /** page, section и site — только названные в шаблоне: от них зависит, сколько разных кусков ляжет в кеш. */
@@ -1016,20 +1026,24 @@ class SiteBlocks extends Component
         $site = $context->site;
 
         return ($facts['page'] ? ['page' => $page->page()] : []) + ($facts['section'] ? ['section' => $page->section()] : [])
-            + ($facts['site'] ? ['site' => ['name' => (string) $site->name, 'url' => (string) $site->url]] : []);
+            + ($facts['site'] ? ['site' => ['name' => (string) $site->name, 'url' => (string) $site->url] + ($facts['year'] ? ['year' => (int) Period::now($this->at)] : [])] : []);
+    }
+
+    /** Логотипы ищутся, только если шаблон их назвал. */
+    private static function withLogos(array $variables, array $facts, SourceContext $context): array
+    {
+        return $facts['logo'] ? array_replace_recursive($variables, ['site' => SiteLogos::of($context)]) : $variables;
     }
 
     /** @return array{0: array{parts: list<string|BlockTag>, empty: bool, notices: list<array{0: string, 1: string}>, css: list<array>, js: list<array>, questions: array<string, array>}, 1: int|null} */
-    private function build(array $view, SourceInterface $source, array $params, int $minItems, array $variables, SourceContext $context): array
+    private function build(array $view, SourceInterface $source, array $params, int $minItems, array $variables, array $facts, SourceContext $context): array
     {
         $site = $context->site;
         $parts = $this->text($view, $site);
         $engine = $this->engine($site, $parts);
         $itemBlocks = TemplateBlocks::extract($parts['item'], $this->mark);
         $itemTemplate = self::template($view['code'], $itemBlocks->source, 'item', $source->type($params, $context));
-        if (isset($variables['site'])) {
-            $variables['site']['logo'] = $context->image($site->image, (string) $site->name);
-        }
+        $variables = self::withLogos($variables, $facts, $context);
 
         $list = $source->load($params, $context);
         $count = count($list->items);
@@ -1289,7 +1303,7 @@ class SiteBlocks extends Component
             return []; // об ошибке скажет проверка
         }
 
-        return $check->parsed ? (new AreaAdvice($area, $check, $blocks->blocks, $this->views(), \Yii::$app->skeeks->site))->issues() : [];
+        return $check->parsed ? (new AreaAdvice($area, (string) $parts['item'], $check, $blocks->blocks, $this->views(), $this->plainContext()))->issues() : [];
     }
 
     /** @param callable(string): list<CheckResult> $checks получает текст, в котором вместо блоков стоят метки @param list<int|null> $contentIds @return list<Issue> */
@@ -1690,7 +1704,7 @@ class SiteBlocks extends Component
         return $types ??= [
             'page' => Type::object('page', ['name' => Type::string(), 'url' => Type::url(), 'kind' => Type::string()]),
             'section' => Type::object('current-section', ['id' => Type::int(), 'code' => Type::string(), 'name' => Type::string(), 'url' => Type::url()]),
-            'site' => Type::object('site', ['name' => Type::string(), 'url' => Type::url(), 'logo' => Type::image()]),
+            'site' => Type::object('site', ['name' => Type::string(), 'url' => Type::url(), 'logo' => Type::image(), 'footer_logo' => Type::image(), 'mobile_logo' => Type::image(), 'year' => Type::int()]),
         ];
     }
 

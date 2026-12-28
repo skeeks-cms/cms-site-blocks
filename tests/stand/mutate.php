@@ -42,7 +42,7 @@ $mutations = [
     'правка чужого шаблона' => ['services/ViewStore.php', '(int) $view->cms_site_id !== $this->siteId || ', '', 'show', 'views.publish'],
     'редакция чужого шаблона' => ['services/ViewStore.php', '$version && (int) $version->cms_site_view_id !== (int) $view->id', 'false', 'show', 'views.publish'],
     'редакция меняется' => ['models/CmsSiteViewVersion.php', 'if (!$insert) {', 'if (false) {', 'show', 'views.versions'],
-    'кеш без языка' => ['SiteBlocks.php', "array_diff_key(\$variables, ['site' => 1]), \\Yii::\$app->language,", "array_diff_key(\$variables, ['site' => 1]),", 'cache', 'cache.key'],
+    'кеш без языка' => ['SiteBlocks.php', "array_diff_key(\$variables, ['site' => 1]), \$facts['year'] ? \$variables['site']['year'] : 0, \\Yii::\$app->language,", "array_diff_key(\$variables, ['site' => 1]),", 'cache', 'cache.key'],
     'кеш без адреса сайта' => ['SiteBlocks.php', ', self::address(), self::imaging()]', ', self::imaging()]', 'cache', 'cache.key'],
     'кеш без вида картинок' => ['SiteBlocks.php', ', self::address(), self::imaging()]', ', self::address()]', 'cache', 'cache.key'],
     'кеш без редакции' => ['SiteBlocks.php', "['block', (int) \$site->id, \$view['version'],", "['block', (int) \$site->id, \$view['id'],", 'cache', 'cache.key'],
@@ -128,10 +128,10 @@ $mutations = [
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
 // php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
-$isRace = fn ($mutation) => $mutation[3] === 'race' || str_ends_with($mutation[4], '.race');
+$isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
-    'race' => array_filter(require __DIR__.'/mutations-sets.php', $isRace),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };
 $queue = [];

@@ -18,6 +18,7 @@ use skeeks\siteblocks\source\ContentRecords;
 use skeeks\siteblocks\source\CurrentPage;
 use skeeks\siteblocks\source\SectionRecords;
 use skeeks\siteblocks\source\SourceContext;
+use skeeks\siteblocks\template\liquid\element\AreaPartTag;
 use skeeks\siteblocks\template\liquid\element\PartTag;
 use skeeks\siteblocks\template\liquid\LiquidEngine;
 use skeeks\siteblocks\template\liquid\SiteExtension;
@@ -28,8 +29,10 @@ use yii\base\UserException;
 /** Инструменты cms_view_*: параметры, права и ответы. Правила — в ViewStore и SiteBlocks. */
 final class ViewService extends Service
 {
-    /** Остальные назначения (шапка, подвал) — следующие шаги. */
-    private const PURPOSES = ['card', 'page', 'fragment'];
+    private const PURPOSES = ['card', 'page', 'header', 'footer', 'fragment'];
+
+    /** Данные страницы и сайта, которые есть в любом шаблоне. */
+    private const COMMON = ['page.name', 'page.url', 'page.kind', 'section.id', 'section.code', 'section.name', 'section.url', 'site.name', 'site.url', 'site.logo', 'site.footer_logo', 'site.mobile_logo', 'site.year'];
 
     public function sources(array $arguments): array
     {
@@ -37,6 +40,10 @@ final class ViewService extends Service
         $this->site($arguments);
 
         return ['items' => array_map(fn ($code) => ['source' => $code, 'title' => $this->blocks()->source($code)->title()], $this->blocks()->sourceCodes()),
+            // У шапки и подвала источника нет, поэтому всё о них — здесь.
+            'areas' => SiteBlocks::areAreasEnabled() ? ['message' => 'Шапка и подвал сайта — шаблоны с purpose=header и purpose=footer: одна часть item, источника нет. Меню и контакты ставятся блоками, HTML законченный. Назначаются местом: cms_view_place_set с place=header или footer.',
+                'fields' => self::COMMON, 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => AreaPartTag::PARTS,
+                'example' => ['item' => '<header class="head"><a href="{{ site.url }}">{% if site.logo %}<img src="{{ site.logo | thumb: 400, 100 }}" alt="{{ site.name }}">{% else %}{{ site.name }}{% endif %}</a><sx-block type="menu" view="КОД"></sx-block>{% part "search" %}{% part "login" %}{% part "mobile-menu" %}</header>']] : null,
             'message' => 'Параметры и поля источника — cms_view_source_get'];
     }
 
@@ -51,7 +58,7 @@ final class ViewService extends Service
         }
 
         return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + [
-            'common' => ['page.name', 'page.url', 'page.kind', 'section.id', 'section.code', 'section.name', 'section.url', 'site.name', 'site.url', 'site.logo', 'loop.index', 'loop.first', 'loop.last', 'loop.count'],
+            'common' => [...self::COMMON, 'loop.index', 'loop.first', 'loop.last', 'loop.count'],
             'tags' => ['if', 'unless', 'case', 'for', 'tablerow', 'break', 'continue', 'assign', 'render', 'raw', 'comment'],
             'functions' => $functions,
             'example' => ['item' => '<article class="card"><a href="{{ item.url }}">{{ item.name }}</a></article>', 'wrapper' => '<div class="cards">{{ items }}</div>',
@@ -135,7 +142,11 @@ final class ViewService extends Service
                 if ($this->number($arguments, 'version')) {
                     throw self::viewUnknown($code);
                 }
-                $view = $store->create($code, $this->text($arguments, 'name') ?? $code, $purpose === 'fragment' ? '' : ($this->text($arguments, 'source') ?? ($purpose === 'page' ? 'content' : $this->text($arguments, 'source', true))), $purpose);
+                $view = $store->create($code, $this->text($arguments, 'name') ?? $code, match (true) {
+                    $purpose === 'fragment' => '',
+                    $purpose === 'page' => $this->text($arguments, 'source') ?? 'content',
+                    default => (string) $this->text($arguments, 'source', !isset(PlaceStore::AREAS[$purpose])),
+                }, $purpose);
                 $created = true;
             } elseif (($source = $this->text($arguments, 'source')) !== null && $source !== $view->source) {
                 throw new BlockError('view.source', "Шаблон «{$code}» уже есть, его источник — {$view->source}. Для другого источника нужен шаблон с другим кодом");
@@ -181,19 +192,21 @@ final class ViewService extends Service
 
             return ['valid' => !$issues, 'code' => $view->code, 'version' => (int) $version->version, 'issues' => self::issues($issues)] + ($advice ? ['advice' => self::issues($advice)] : [])
                 // Что увидят посетители, если эту редакцию поставить на сайт.
-                + ($issues || $version->id == $view->current_version_id ? [] : PlaceService::effect($this->blocks(), $blocks->withDrafts([(int) $view->id => (int) $version->id] + $blocks->drafts), $this->site()));
+                + ($issues || $version->id == $view->current_version_id ? [] : $this->effect($this->blocks(), $blocks->withDrafts([(int) $view->id => (int) $version->id] + $blocks->drafts)));
         }
         if ($unknown = array_diff_key($parts, CmsSiteViewVersion::PARTS)) {
             throw new BlockError('view.part', 'Нет такой части шаблона: '.implode(', ', array_keys($unknown)).'. Есть: '.implode(', ', array_keys(CmsSiteViewVersion::PARTS)));
         }
         $purpose = $this->purpose($arguments, null);
-        if ($purpose === 'page') {
+        $area = isset(PlaceStore::AREAS[$purpose]);
+        if ($purpose === 'page' || $area) {
             $this->map($arguments, 'params') and throw new BlockError('view.part', 'Параметры бывают только у фрагмента');
             if (array_filter([$parts['wrapper'] ?? '', $parts['empty'] ?? ''])) {
-                throw new BlockError('view.part', 'У страницы записи один текст — item, обёртки и пустого списка нет');
+                throw new BlockError('view.part', ($area ? 'У шапки и подвала' : 'У страницы записи').' один текст — item, обёртки и пустого списка нет');
             }
-            $issues = $blocks->checkPage($parts, [isset($with['content']) ? $blocks->views()->places()->contentId($with['content']) : null]);
-            $advice = $blocks->pageAdvice($parts);
+            $area && $this->text($arguments, 'source') !== null and throw new BlockError('view.source', 'У шапки и подвала нет источника данных: меню и контакты ставятся блоками');
+            $issues = $area ? $blocks->checkArea($purpose, $parts) : $blocks->checkPage($parts, [isset($with['content']) ? $blocks->views()->places()->contentId($with['content']) : null]);
+            $advice = $area ? $blocks->areaAdvice($purpose, $parts) : $blocks->pageAdvice($parts);
 
             return ['valid' => !$issues, 'issues' => self::issues($issues)] + ($advice ? ['advice' => self::issues($advice)] : []);
         }
@@ -228,6 +241,9 @@ final class ViewService extends Service
         }
         if ($view->purpose === 'page') {
             return $data + $this->recordPreview($blocks, $site, $view, $version, $with = $this->map($arguments, 'with') ?? []);
+        }
+        if (isset(PlaceStore::AREAS[$view->purpose])) {
+            return $data + $this->areaPreview($blocks, $view, $version);
         }
         $with = array_diff_key($this->map($arguments, 'with') ?? [], ['type' => 1, 'view' => 1]);
         $result = $blocks->render(new BlockTag(['type' => $view->source, 'view' => $view->code] + $with, '', "<sx-block type=\"{$view->source}\" view=\"{$view->code}\">"));
@@ -281,6 +297,19 @@ final class ViewService extends Service
             'html' => self::slice((string) $html, 0), 'css' => self::slice($blocks->takeCss(), 0), 'js' => self::slice(PageScript::compose($blocks->views()->scripts([$view->code])), 0)];
     }
 
+    /** Шапка или подвал на названной странице; страница не названа — будто у неё нет раздела (поиск, вход). Посетитель — гость. */
+    private function areaPreview(SiteBlocks $blocks, CmsSiteView $view, CmsSiteViewVersion $version): array
+    {
+        $blocks->views()->places()->assertKind($blocks->views()->places()->areaKey($view->purpose), $view);
+        $result = $blocks->areaPreview($view->purpose, ['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true]);
+        $page = $blocks->opened?->page();
+
+        return ['page' => $page && $page['url'] !== null ? $page : null, 'status' => $result->status, 'reason' => $result->code,
+            'message' => $result->status === 'ok' ? 'Показано так, как видит гость. Вместе со страницей — ссылкой набора: cms_change_set_preview' : 'На сайте осталось бы то, что выводит тема. '.$result->message,
+            'issues' => self::issues($blocks->views()->check($view, $version)), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices),
+            'html' => self::slice($result->html, 0), 'css' => self::slice($blocks->takeCss(), 0), 'js' => self::slice(PageScript::compose($blocks->views()->scripts([$view->code])), 0)];
+    }
+
     /** Фрагмент сам по себе: значения передают прямо, записи и картинки ему даёт шаблон. */
     private function fragment(SiteBlocks $blocks, \skeeks\cms\models\CmsSite $site, CmsSiteView $view, CmsSiteViewVersion $version, mixed $values): array
     {
@@ -316,7 +345,7 @@ final class ViewService extends Service
         $before = $this->blocks()->withDrafts([(int) $view->id => (int) $view->current_version_id]);
         $changed = $this->blocks()->views()->publish($view, $version, $this->map($arguments, 'with') ?? [], $this->number($arguments, 'current_version', true), $this->scriptGuard());
 
-        return ['state' => 'published', 'changed' => $changed, 'code' => $view->code, 'version' => (int) $version->version, 'previous_version' => $changed ? $was : null] + ($changed ? PlaceService::effect($before, $this->blocks()->withDrafts([]), $this->site()) : []) + [
+        return ['state' => 'published', 'changed' => $changed, 'code' => $view->code, 'version' => (int) $version->version, 'previous_version' => $changed ? $was : null] + ($changed ? $this->effect($before, $this->blocks()->withDrafts([])) : []) + [
             'message' => $changed ? 'На сайте редакция '.$version->version.'.'.($was ? " Вернуть прежнюю — cms_view_publish с version=$was и current_version={$version->version}." : '') : 'Эта редакция уже на сайте, ничего не изменилось.'];
     }
 
@@ -342,7 +371,7 @@ final class ViewService extends Service
     {
         $purpose = $this->text($arguments, 'purpose') ?? $view?->purpose ?? 'card';
         if (!in_array($purpose, self::PURPOSES, true)) {
-            throw new BlockError('view.purpose', 'purpose: card — вид элемента списка, page — страница записи, fragment — повторяемый кусок. Шапка и подвал шаблоном пока не задаются');
+            throw new BlockError('view.purpose', 'purpose: card — вид элемента списка, page — страница записи, header — шапка сайта, footer — подвал, fragment — повторяемый кусок');
         }
         if ($view && $view->purpose !== $purpose) {
             throw new BlockError('view.purpose', "«{$view->code}» уже есть, его назначение — {$view->purpose}, оно не меняется");

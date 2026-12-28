@@ -482,7 +482,7 @@ test('area.advice', function () {
     view('m', 'menu', '<i>{{ item.name }}</i>');
     $good = '<header class="my-head"><a href="{{ site.url }}">{{ site.name }}</a><sx-block type="menu" view="m"></sx-block>{% part "mobile-menu" %}</header>';
     same([], $codes($good));
-    same([], $codes('<footer class="foot">{{ site.name }}</footer>', 'footer'), 'подвалу ссылка на главную и меню не нужны');
+    same([], $codes('<footer class="foot">{{ site.name }}<a href="/privacy">x</a></footer>', 'footer'), 'подвалу ссылка на главную и меню не нужны');
     same(['area.h1'], $codes(str_replace('header', 'h1', $good)));
     same(['area.home'], $codes('<header>{{ site.name }}</header>'));
     same([], $codes('<header><a href="/">x</a></header>'), 'короткой шапке меню не нужно');
