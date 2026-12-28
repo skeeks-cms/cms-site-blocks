@@ -203,6 +203,56 @@ test('areas.leak', function () use ($places, $enter, $flush) {
         }
     }
 });
+test('areas.kept', function () use ($places, $enter, $flush) {
+    // Собранная шапка в кеше сайта: гость, вошедший, компьютер, телефон, два сайта и просмотр адреса с запросом — вперемешку и разом, на одном кеше.
+    // Каждый показ сверяется с показом на пустом кеше.
+    $places(true);
+    $jar = $enter('client', [8094]);
+    $cut = function (string $html): string {
+        $piece = fn (string $tag, string $class) => ($at = strpos($html, "class=\"$class\"")) === false && ($at = strpos($html, "class=\"$class ")) === false ? '' : substr($html, $at, strpos($html, "</$tag>", $at) - $at);
+        return implode("\n", [$piece('header', 'rm-head'), $piece('header', 'gv-head'), $piece('footer', 'rm-foot'), $piece('footer', 'gv-foot')]);
+    };
+    $cases = [];
+    foreach (['/', '/uslugi/kvartiry', '/uslugi', '/ceny', '/net-takoy', '/uslugi/net-takoy', '/~search?q=okna', '/~search?q=dveri'] as $page) {
+        foreach ([[PC, ''], [PHONE, ''], [PC, $jar]] as [$agent, $cookie]) {
+            $cases[] = [COMPANY, $page, $agent, $cookie];
+        }
+    }
+    $cases[] = [SHOP, '/', PC, ''];
+    $cases[] = [SHOP, '/net-takoy', PHONE, ''];
+    $right = [];
+    foreach ($cases as $i => [$host, $page, $agent, $cookie]) {
+        $flush();
+        $right[$i] = $cut(fetch($host, [[8094, $page]], $agent, $cookie)[0][1]);
+        ok(strlen($right[$i]) > 500, "$page: своей шапки нет");
+    }
+    ok($right[0] !== $right[2] && $right[18] !== $right[21], 'вход и запрос у шапок разные');
+    $flush();
+    mt_srand(11);
+    for ($round = 0; $round < 6; $round++) {
+        $order = array_keys($cases);
+        shuffle($order);
+        foreach (array_chunk($order, 6) as $few) { // шесть запросов разом: на пустом кеше шапку собирают сразу несколько процессов
+            $multi = curl_multi_init();
+            $handles = [];
+            foreach ($few as $i) {
+                [$host, $page, $agent, $cookie] = $cases[$i];
+                $handles[$i] = $curl = curl_init("http://127.0.0.1:8094$page");
+                curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Host: $host"], CURLOPT_USERAGENT => $agent, CURLOPT_TIMEOUT => 40] + ($cookie === '' ? [] : [CURLOPT_COOKIEFILE => "$cookie-8094"]));
+                curl_multi_add_handle($multi, $curl);
+            }
+            do {
+                curl_multi_exec($multi, $active);
+                curl_multi_select($multi, 0.2);
+            } while ($active);
+            foreach ($handles as $i => $curl) {
+                $html = $cut((string) curl_multi_getcontent($curl));
+                $at = strspn($html ^ $right[$i], "\0");
+                ok($html === $right[$i], "круг $round, ".implode(' ', array_slice($cases[$i], 0, 2)).($cases[$i][3] === '' ? ' гость' : ' вошедший')."\n   ".substr($right[$i], max(0, $at - 80), 200)."\n   ".substr($html, max(0, $at - 80), 200));
+            }
+        }
+    }
+});
 test('areas.cabinet', function () use ($places, $theme, $company, $enter, $own, $flush) {
     $places(true);
     $theme($company, 'unify', ['upa_layout' => 'site']); // кабинет в оформлении сайта; отдельная оболочка кабинета шапку сайта не выводит
