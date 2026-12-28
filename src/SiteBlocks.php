@@ -197,6 +197,8 @@ class SiteBlocks extends Component
     private ?AreaTrace $trace = null;
     /** Прочитанное блоками того текста, который показывается сейчас. */
     private ?BlockCache $textCache = null;
+    /** То же у заголовка и описания страницы: они показываются подряд, а сразу за ними — её текст. */
+    private ?BlockCache $metaCache = null;
     /** @var array<string, SourceInterface|HtmlSourceInterface> */
     private array $created = [];
     /** @var array<int, ViewStore> */
@@ -892,6 +894,7 @@ class SiteBlocks extends Component
         $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl, $this->isolated || $this->drafts);
         $this->script = new PageScript;
         $this->count = 0;
+        $this->metaCache = null;
         $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = $this->named = [];
     }
 
@@ -920,7 +923,7 @@ class SiteBlocks extends Component
         $this->isAssembling = true;
         $this->trace = $this->blockLimit = null;
         $this->inForm = false;
-        $this->textCache = new BlockCache($this->cache(), $this->cacheDuration);
+        $this->textCache = $this->metaCache ??= new BlockCache($this->cache(), $this->cacheDuration);
         $line = $fallback = '';
         $blocks = 0;
         try {
@@ -1030,7 +1033,9 @@ class SiteBlocks extends Component
         }
         // Описания видов и полей у блоков одного текста общие: читаются один раз, а не каждым блоком заново.
         $outer = $this->textCache;
-        $this->textCache ??= new BlockCache($this->cache(), $this->cacheDuration);
+        // Прочитанное заголовком и описанием этой же страницы — ему же, но один раз: дальше данные могли и поменяться.
+        $this->textCache ??= $this->metaCache ?? new BlockCache($this->cache(), $this->cacheDuration);
+        $this->metaCache = null;
         try {
             $html = $this->join($parts, 1);
         } finally {
