@@ -153,6 +153,53 @@ test('menu.open', function () {
     same('<nav><ul><li class="open"><a>Услуги</a><b class="open">Ссылка</b><b class="">Дизайн</b></li> <li class="open"><a>Блог</a><b class="open">Советы</b></li></ul></nav>', $shown('blog/tips'), 'открыт раздел, на который ведёт ссылка');
     same('<nav><ul><li class=""><a>Дизайн</a></li></ul></nav>', preg_replace(['~ href="[^"]*"~', '~<li class="[^"]*"><a>Ссылка</a></li> ~'], '', show(block('type="menu" root="uslugi" view="menu"'))));
 });
+test('contacts.phone', function () {
+    foreach (['+7 495 789-02-52' => '+7 (495) 789-02-52', '+7 495 789-02-52 ext. 12' => '+7 (495) 789-02-52 доб. 12', '+7 (495) 111-22-33' => '+7 (495) 111-22-33', '+74957890252' => '+7 (495) 789-02-52', '+7 (495) 789-02-52, доб.: 7' => '+7 (495) 789-02-52 доб. 7',
+        '+7 800 555-35-35' => '+7 (800) 555-35-35', '+7 8352 12-34-56' => '+7 (8352) 12-34-56', '+7 (81378) 2-34-56' => '+7 (81378) 2-34-56', '+7 495 789 02 52 #101' => '+7 (495) 789-02-52 доб. 101',
+        // иностранные и неразобранные — знак в знак
+        '+375 17 123-45-67' => null, '+7 701 123-45-67' => null, '+7 7172 12-34-56' => null, '+44 20 7946 0958 ext. 3' => null, '8 (495) 789-02-52' => null, '+7 495 789-02' => null, '+7 495 789-02-52-1' => null,
+        '+7 495 789-02-52 спросить Анну' => null, '+7 999 НЕЛЬЗЯ' => null, '' => null, "+7 495 789-02-52\n<b>" => null, '02' => null] as $value => $text) {
+        same($text ?? (string) $value, skeeks\siteblocks\source\ContactText::phone((string) $value), $value);
+    }
+    Yii::$app->language = 'en';
+    same('+7 (495) 789-02-52 ext. 12', skeeks\siteblocks\source\ContactText::phone('+7 495 789-02-52 ext. 12'));
+    Yii::$app->language = 'ru';
+});
+test('contacts.hours', function () {
+    $db = Yii::$app->db;
+    view('hours', 'contacts', '{{ item.hours }}|{{ item.hours_full }}{% for a in item.addresses %}|{{ a.hours }}|{{ a.hours_full }}{% endfor %}{% for p in item.phones %}|{{ p.value }}|{{ p.text }}|{{ p.url }}{% endfor %}');
+    $see = fn () => show(block('type="contacts" view="hours"'));
+    $row = fn (string $days, ?string $from, ?string $to) => ['day' => str_split($days)] + ($from === null ? [] : ['startHour' => explode(':', $from)[0], 'startMinutes' => explode(':', $from)[1]]) + ($to === null ? [] : ['endHour' => explode(':', $to)[0], 'endMinutes' => explode(':', $to)[1]]);
+    $set = function (string $table, ?array $time, array $more = []) use ($db) { $db->createCommand()->update("{{%$table}}", ['work_time' => $time === null ? null : json_encode($time)] + $more, [$table === 'cms_site' ? 'id' : 'cms_site_id' => Fixture::$site->id])->execute(); skeeks\siteblocks\cache\DataTags::invalidate([skeeks\siteblocks\cache\DataTags::contacts((int) Fixture::$site->id)]); };
+    $site = $db->createCommand('SELECT work_time FROM {{%cms_site}} WHERE id='.Fixture::$site->id)->queryScalar();
+    $phone = '|+7 (495) 111-22-33|+7 (495) 111-22-33|tel:+74951112233';
+    foreach ([
+        [[$row('12345', '09:00', '18:00')], 'Пн–пт, 9:00–18:00', 'Понедельник–пятница, 9:00–18:00'],
+        [[$row('12345', '09:00', '18:00'), $row('67', '10:30', '15:05')], 'Пн–пт, 9:00–18:00; сб, вс, 10:30–15:05', 'Понедельник–пятница, 9:00–18:00; суббота, воскресенье, 10:30–15:05'],
+        [[$row('1356', '00:00', '23:59')], 'Пн, ср, пт, сб, 0:00–23:59', 'Понедельник, среда, пятница, суббота, 0:00–23:59'],
+        [[$row('7', null, null)], 'Вс', 'Воскресенье'], [[$row('1', '09:00', null)], 'Пн, с 9:00', 'Понедельник, с 9:00'], [[$row('1', null, '12:00')], 'Пн, до 12:00', 'Понедельник, до 12:00'],
+        [null, '', ''], [[], '', ''], [[['day' => ['9']]], '', ''],
+    ] as [$time, $short, $full]) {
+        $set('cms_site', $time);
+        same("$short|$full|$short|$full$phone", $see(), $short);
+    }
+    // У адреса свой режим, у сайта свой.
+    $set('cms_site', [$row('12345', '09:00', '18:00')]);
+    $set('cms_site_address', [$row('6', '10:00', '14:00')]);
+    same("Пн–пт, 9:00–18:00|Понедельник–пятница, 9:00–18:00|Сб, 10:00–14:00|Суббота, 10:00–14:00$phone", $see());
+    foreach (['en-US', 'de'] as $language) { // своего перевода нет — английский, как у готовых частей
+        Yii::$app->language = $language;
+        same("Mon–Fri, 9:00–18:00|Monday–Friday, 9:00–18:00|Sat, 10:00–14:00|Saturday, 10:00–14:00$phone", $see(), $language);
+    }
+    Yii::$app->language = 'ru';
+    same("Пн–пт, 9:00–18:00|Понедельник–пятница, 9:00–18:00|Сб, 10:00–14:00|Суббота, 10:00–14:00$phone", $see(), 'язык — в ключе кеша');
+    // Нужно одно время — телефон для этого не нужен.
+    view('only', 'contacts', '{{ item.hours }}');
+    same('Пн–пт, 9:00–18:00', show(block('type="contacts" view="only"')));
+    $set('cms_site_address', null);
+    $db->createCommand()->update('{{%cms_site}}', ['work_time' => $site], ['id' => Fixture::$site->id])->execute();
+    skeeks\siteblocks\cache\DataTags::invalidate([skeeks\siteblocks\cache\DataTags::contacts((int) Fixture::$site->id)]);
+});
 test('contacts.fields', function () {
     view('contacts', 'contacts', '{% for x in item.phones %}<a href="{{ x.url }}">{{ x.value }}</a>{{ x.name }}{% endfor %}|{% for x in item.emails %}<a href="{{ x.url }}">{{ x.value }}</a>{% endfor %}|{% for x in item.addresses %}{{ x.value }}, {{ x.lat }}{% for s in x.schedule %}{{ s.days }}{% endfor %}{% endfor %}|{% for x in item.schedule %}{{ x.days }} {{ x.from }}–{{ x.to }};{% endfor %}|{% for x in item.socials %}{{ x.type }} {{ x.name }} {{ x.url }}{% endfor %}');
     $site = Fixture::$site->id;

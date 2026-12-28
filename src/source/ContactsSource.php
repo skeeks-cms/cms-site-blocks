@@ -25,7 +25,9 @@ final class ContactsSource implements SourceInterface
 
     public function type(?array $params, SourceContext $context): Type
     {
-        $contact = fn (string $kind) => Type::list(Type::object($kind, ['value' => Type::string(), 'name' => Type::string(), 'url' => Type::url()]));
+        $contact = fn (string $kind) => Type::list(Type::object($kind, ['value' => Type::string()->about('Как хранится')] + ($kind === 'phone' ? ['text' => Type::string()->about('Для людей: +7 (495) 000-00-00 доб. 12')] : [])
+            + ['name' => Type::string(), 'url' => Type::url()]));
+        $hours = ['hours' => Type::string()->about('Режим работы строкой: Пн–пт, 9:00–18:00'), 'hours_full' => Type::string()->about('Режим работы полностью: Понедельник–пятница, 9:00–18:00')];
         $schedule = Type::list(Type::object('schedule', ['days' => Type::string(), 'from' => Type::string(), 'to' => Type::string()]));
 
         return Type::object('contacts', [
@@ -34,8 +36,9 @@ final class ContactsSource implements SourceInterface
             'addresses' => Type::list(Type::object('address', [
                 'value' => Type::string(), 'name' => Type::string(), 'lat' => Type::float(), 'lng' => Type::float(), 'image' => Type::image(),
                 'phones' => $contact('phone'), 'emails' => $contact('email'), 'schedule' => $schedule,
-            ]))->about('Адреса; без своего режима работы — режим сайта'),
+            ] + $hours))->about('Адреса; без своего режима работы — режим сайта'),
             'schedule' => $schedule->about('Режим работы: дни, часы'),
+        ] + $hours + [
             'socials' => Type::list(Type::object('social', ['type' => Type::string(), 'name' => Type::string(), 'url' => Type::url()]))->about('Соцсети и мессенджеры'),
         ])->about('Контакты');
     }
@@ -45,11 +48,12 @@ final class ContactsSource implements SourceInterface
         $siteId = (int) $context->site->id;
         $rows = fn (string $table, array $where = []) => (new Query)->from($table)->andWhere($where ?: ['cms_site_id' => $siteId])
             ->orderBy(['priority' => SORT_ASC, 'id' => SORT_ASC])->limit(200)->all(\Yii::$app->db);
-        $phone = fn (array $row) => ['value' => $row['value'], 'name' => $row['name'], 'url' => self::tel((string) $row['value'])];
+        $phone = fn (array $row) => ['value' => $row['value'], 'text' => ContactText::phone((string) $row['value']), 'name' => $row['name'], 'url' => self::tel((string) $row['value'])];
         $email = fn (array $row) => ['value' => $row['value'], 'name' => $row['name'], 'url' => 'mailto:'.$row['value']];
 
         // Режим сайта читается из базы, а не из записи сайта в памяти: она живёт в кеше отдельно.
-        $schedule = self::schedule((new Query)->select('work_time')->from('{{%cms_site}}')->where(['id' => $siteId])->scalar(\Yii::$app->db));
+        $work = self::rows((new Query)->select('work_time')->from('{{%cms_site}}')->where(['id' => $siteId])->scalar(\Yii::$app->db));
+        $schedule = self::schedule($work);
         $addresses = [];
         if ($context->uses('addresses')) {
             $list = $rows(CmsSiteAddress::tableName());
@@ -64,12 +68,13 @@ final class ContactsSource implements SourceInterface
             }
             $files = $context->uses('addresses[].image') ? Files::load(array_column($list, 'cms_image_id')) : [];
             foreach ($list as $row) {
+                $times = self::rows($row['work_time']) ?: $work;
                 $addresses[] = [
                     'value' => $row['value'], 'name' => $row['name'], 'lat' => (float) $row['latitude'] ?: null, 'lng' => (float) $row['longitude'] ?: null,
                     'image' => $context->image($files[(int) $row['cms_image_id']] ?? null, (string) ($row['name'] ?: $row['value'])),
                     'phones' => $own[$row['id']]['phones'] ?? [], 'emails' => $own[$row['id']]['emails'] ?? [],
-                    'schedule' => self::schedule($row['work_time']) ?: $schedule,
-                ];
+                    'schedule' => self::schedule($times),
+                ] + self::hours($times);
             }
         }
         $types = CmsSiteSocial::getSocialTypes();
@@ -80,7 +85,7 @@ final class ContactsSource implements SourceInterface
             'schedule' => $schedule,
             'socials' => $context->uses('socials') ? array_map(fn ($row) => ['type' => $row['social_type'], 'name' => $row['name'] ?: ($types[$row['social_type']] ?? null), 'url' => $row['url']],
                 $rows('{{%cms_site_social}}')) : [],
-        ];
+        ] + self::hours($work);
 
         // Режим работы без единого контакта — ещё не контакты; нужен он один — шаблон других полей не называет.
         $filled = $item['phones'] || $item['emails'] || $item['addresses'] || $item['socials']
@@ -107,32 +112,44 @@ final class ContactsSource implements SourceInterface
         return strlen($number) > 2 ? 'tel:'.$number : null;
     }
 
-    /** Дни подряд — диапазоном: «Пн–Пт». */
-    private static function schedule(mixed $json): array
+    /** @return array{hours: ?string, hours_full: ?string} */
+    private static function hours(array $rows): array
+    {
+        return ['hours' => ContactText::hours($rows, false), 'hours_full' => ContactText::hours($rows, true)];
+    }
+
+    /** @return list<array{ranges: list<array{0: int, 1: int}>, from: ?string, to: ?string}> дни подряд — парой «первый, последний» */
+    private static function rows(mixed $json): array
     {
         $rows = is_string($json) && $json !== '' ? json_decode($json, true) : null;
         $result = [];
         foreach (is_array($rows) ? $rows : [] as $row) {
             $days = array_values(array_unique(array_filter(array_map('intval', (array) ($row['day'] ?? [])), fn ($day) => isset(self::DAYS[$day]))));
             sort($days);
-            $parts = [];
+            $ranges = [];
             foreach ($days as $i => $day) {
                 if ($i > 0 && $days[$i - 1] === $day - 1) {
-                    $parts[array_key_last($parts)][1] = $day;
+                    $ranges[array_key_last($ranges)][1] = $day;
                 } else {
-                    $parts[] = [$day, $day];
+                    $ranges[] = [$day, $day];
                 }
             }
             $time = fn (string $name) => is_scalar($row[$name.'Hour'] ?? null) && $row[$name.'Hour'] !== ''
                 ? sprintf('%02d:%02d', (int) $row[$name.'Hour'], (int) (is_scalar($row[$name.'Minutes'] ?? null) ? $row[$name.'Minutes'] : 0)) : null;
-            if ($parts) {
-                $result[] = [
-                    'days' => implode(', ', array_map(fn ($part) => $part[0] === $part[1] ? self::DAYS[$part[0]] : self::DAYS[$part[0]].($part[1] - $part[0] > 1 ? '–' : ', ').self::DAYS[$part[1]], $parts)),
-                    'from' => $time('start'), 'to' => $time('end'),
-                ];
+            if ($ranges) {
+                $result[] = ['ranges' => $ranges, 'from' => $time('start'), 'to' => $time('end')];
             }
         }
 
         return $result;
+    }
+
+    /** Дни подряд — диапазоном: «Пн–Пт». */
+    private static function schedule(array $rows): array
+    {
+        return array_map(fn ($row) => [
+            'days' => implode(', ', array_map(fn ($part) => $part[0] === $part[1] ? self::DAYS[$part[0]] : self::DAYS[$part[0]].($part[1] - $part[0] > 1 ? '–' : ', ').self::DAYS[$part[1]], $row['ranges'])),
+            'from' => $row['from'], 'to' => $row['to'],
+        ], $rows);
     }
 }
