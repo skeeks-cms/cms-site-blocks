@@ -32,7 +32,7 @@ final class SiteExtension extends Extension
         'decrement' => 'используйте forloop.rindex',
         'include' => 'используйте render',
         'doc' => 'используйте comment',
-        'part' => 'готовые части ставятся только в шаблоне страницы записи, шапки и подвала',
+        'part' => 'готовые части ставятся в шаблоне страницы записи, шапки и подвала, а map и choices — в обёртке (wrapper) шаблона блока',
     ];
 
     /** @param list<class-string<element\ElementTag>> $elements рабочие элементы пакетов: корзина, избранное */

@@ -8,8 +8,9 @@ for s in show attack links current fragments cache load processes api sets asset
 # Второй волной: рядом со всеми сразу соседи мешают друг другу — общая папка стилей, замки базы.
 timeout 110 php tests/stand/run.php logos > /tmp/r_logos 2>&1 & p_logos=$!
 timeout 110 php tests/stand/run.php form > /tmp/r_form 2>&1 & p_form=$!
+timeout 110 php tests/stand/run.php lists > /tmp/r_lists 2>&1 & p_lists=$!
 timeout 110 php tests/stand/run.php sarea > /tmp/r_sarea 2>&1 || code=1
-wait $p_logos || code=1; wait $p_form || code=1
+wait $p_logos || code=1; wait $p_form || code=1; wait $p_lists || code=1
 # Гонки — отдельно: им нужны свободные процессоры, иначе одновременности не выйдет.
 timeout 60 php tests/stand/run.php race > /tmp/r_race 2>&1 || code=1
 timeout 60 php tests/stand/run.php srace > /tmp/r_srace 2>&1 || code=1
@@ -26,6 +27,8 @@ timeout 100 php tests/stand/prest.php > /tmp/r_prest 2>&1 || code=1
 timeout 110 php tests/stand/whole.php > /tmp/r_whole 2>&1 || code=1
 timeout 110 php tests/stand/areas.php > /tmp/r_areas 2>&1 || code=1
 timeout 110 php tests/stand/forms.php > /tmp/r_forms 2>&1 || code=1
+timeout 110 php tests/stand/dealers.php > /tmp/r_dealers 2>&1 || code=1
+timeout 60 php tests/stand/bench-list.php > /tmp/r_bench_list 2>&1 || code=1
 timeout 60 php tests/stand/bench.php > /tmp/r_bench 2>&1 || code=1
 timeout 60 php tests/stand/bench-record.php > /tmp/r_bench_record 2>&1 || code=1
 timeout 60 php tests/stand/bench-area.php > /tmp/r_bench_area 2>&1 || code=1
@@ -38,7 +41,8 @@ timeout 200 env SX_JOBS=10 php tests/stand/mutate.php admin > /tmp/r_mutate_admi
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php area > /tmp/r_mutate_area 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php sarea > /tmp/r_mutate_sarea 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php form > /tmp/r_mutate_form 2>&1 || code=1
+timeout 200 env SX_JOBS=10 php tests/stand/mutate.php list > /tmp/r_mutate_list 2>&1 || code=1
 timeout 200 env SX_JOBS=1 php tests/stand/mutate.php race > /tmp/r_mutate_race 2>&1 || code=1
 timeout 400 php tests/stand/mutate-preview.php > /tmp/r_mutate_preview 2>&1 || code=1
-for s in show attack links current fragments cache load processes api sets race assets crop core edges sections ssets admin search record same places area form logos sarea srace prace migration neighbors composer pages records rest srest arest prest areas whole forms bench bench_record bench_area mutate mutate_sets mutate_record mutate_sections mutate_admin mutate_area mutate_sarea mutate_form mutate_race mutate_preview; do echo "=== $s"; cat /tmp/r_$s; done
+for s in show attack links current fragments cache load processes api sets race assets crop core edges sections ssets admin search record same places area form lists logos sarea srace prace migration neighbors composer pages records rest srest arest prest areas whole forms dealers bench bench_list bench_record bench_area mutate mutate_sets mutate_record mutate_sections mutate_admin mutate_area mutate_sarea mutate_form mutate_list mutate_race mutate_preview; do echo "=== $s"; cat /tmp/r_$s; done
 exit $code

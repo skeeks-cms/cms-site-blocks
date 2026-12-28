@@ -50,7 +50,7 @@ for s in new off base; do
 done
 rm -rf /app/new/vendor/skeeks/cms-site-blocks
 mkdir -p /app/new/vendor/skeeks/cms-site-blocks
-(cd /wt/cms-site-blocks && tar c composer.json src tests) | tar x -C /app/new/vendor/skeeks/cms-site-blocks
+(cd /wt/cms-site-blocks && tar c composer.json src tests examples) | tar x -C /app/new/vendor/skeeks/cms-site-blocks
 cp -r /app/new/vendor/skeeks/cms-site-blocks/tests/vendor/keepsuit/. /app/new/vendor/keepsuit/
 cp -r /app/new/vendor/skeeks/cms-site-blocks/tests/vendor/brick/. /app/new/vendor/brick/
 cd /app/new && php yii migrate/up --interactive=0 > /tmp/migrate.log 2>&1 || { tail -20 /tmp/migrate.log; exit 1; }

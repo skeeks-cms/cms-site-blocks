@@ -1,0 +1,11 @@
+/* Сколько карточек видно, решает --cards-visible: её можно задать и на странице вокруг блока. */
+.cards-slider { --cards-gap: 24px; position: relative; }
+.cards-slider__track { display: flex; gap: var(--cards-gap); overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 12px; }
+.cards-slider__track > * { flex: 0 0 calc((100% - var(--cards-gap) * (var(--cards-visible, 3) - 1)) / var(--cards-visible, 3)); min-width: 0; scroll-snap-align: start; }
+.cards-slider__track:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.cards-slider__buttons { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+.cards-slider__buttons[hidden] { display: none; }
+.cards-slider__button { width: 44px; height: 44px; border: 1px solid currentColor; border-radius: 50%; background: none; color: inherit; font: inherit; cursor: pointer; }
+.cards-slider__button:disabled { opacity: .35; cursor: default; }
+@media (max-width: 991px) { .cards-slider { --cards-visible: 2; } }
+@media (max-width: 599px) { .cards-slider { --cards-visible: 1.15; --cards-gap: 16px; } }

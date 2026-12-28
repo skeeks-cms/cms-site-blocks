@@ -6,6 +6,15 @@ use yii\db\ActiveQuery;
 /** Отбор и порядок, одинаковые у всех списков. */
 trait ListTrait
 {
+    /** Записей у шаблона с картой или выбором: посетитель отбирает из них сам, без запроса. */
+    private const WIDE = 200;
+
+    /** Сколько записей подходит под параметры блока, без предела limit. */
+    public function total(array $params, SourceContext $context): int
+    {
+        return (int) $this->select($params, $context)->limit(null)->orderBy([])->count();
+    }
+
     /** @param list<string> $sorts */
     private function listParams(array $sorts, int $limit = 12, bool $same = false): array
     {
@@ -14,7 +23,7 @@ trait ListTrait
             'exclude' => Param::ids('Кроме этих номеров; current — кроме открытой страницы', 60, true),
             'has' => Param::enum('Только элементы с картинкой', ['image']),
             'sort' => Param::enum('Порядок: own — свой, date и popular — сначала новые и популярные', $sorts),
-            'limit' => Param::int('Сколько вывести', $limit, 60),
+            'limit' => Param::int('Сколько вывести, до 60; если в обёртке шаблона есть часть map или choices — до '.self::WIDE, $limit, 60, self::WIDE),
             'filter-*' => Param::values('Значение дополнительного поля, несколько — через «|»; у поля-ссылки — номер, код или current'.($same ? '. same — то же значение, что у открытой записи' : ''), $same),
         ];
     }

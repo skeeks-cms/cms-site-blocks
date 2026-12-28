@@ -36,17 +36,15 @@ final class SectionSource implements SourceInterface
         return Type::object('section', $fields(1))->about('Раздел');
     }
 
-    public function load(array $params, SourceContext $context): ItemList
+    private function select(array $params, SourceContext $context): \skeeks\cms\query\CmsActiveQuery
     {
         $siteId = (int) $context->site->id;
         $table = CmsTree::tableName();
         $query = SectionRecords::visible($context);
         if (isset($params['parent']) || !isset($params['ids'])) {
             $parent = isset($params['parent']) ? Sections::find($params['parent'], $siteId) : self::root($siteId);
-            if (!$parent) {
-                return new ItemList([]);
-            }
-            $query->andWhere(["$table.id" => array_keys(Sections::below($parent, $params['subsections'] ? 100 : 1))]);
+            // Нет ни одного раздела — нет и списка.
+            $query->andWhere(["$table.id" => $parent ? array_keys(Sections::below($parent, $params['subsections'] ? 100 : 1)) : []]);
         }
         $this->filterList($query, $params, $table, Properties::tree($context), $context, $context->page->section?->id);
         $this->sortList($query, $params, $table, [
@@ -54,10 +52,17 @@ final class SectionSource implements SourceInterface
             'name' => ["$table.name" => SORT_ASC, "$table.id" => SORT_ASC],
             'name-desc' => ["$table.name" => SORT_DESC, "$table.id" => SORT_DESC],
         ]);
+
+        return $query;
+    }
+
+    public function load(array $params, SourceContext $context): ItemList
+    {
+        $table = CmsTree::tableName();
         // Одно поле на всех уровнях: item.intro и item.items[].intro читаются вместе.
         $paths = ['', 'items[]', 'items[].items[]'];
         $columns = SectionRecords::columns($context, $paths);
-        $top = $query->select($columns)->limit($params['limit'])->all();
+        $top = $this->select($params, $context)->select($columns)->limit($params['limit'])->all();
 
         // Уровни вложенности — по одному запросу на каждый названный в шаблоне.
         $all = $children = [];

@@ -1,0 +1,41 @@
+<?php
+namespace skeeks\siteblocks\mcp;
+
+use skeeks\siteblocks\BlockError;
+
+/** Примеры шаблонов из папки examples. Пакет их на сайт не ставит и не обновляет: сохранённая копия принадлежит сайту. */
+final class Examples
+{
+    private const LIST = [
+        'cards-slider' => ['title' => 'Слайдер карточек: листается пальцем и без скрипта, часть js добавляет кнопки и требует права cms.view.script', 'source' => 'content', 'fragments' => ['card']],
+        'cards-grid' => ['title' => 'Сетка карточек с тем же фрагментом', 'source' => 'content', 'fragments' => ['card']],
+    ];
+    private const FILES = ['wrapper' => 'wrapper.liquid', 'item' => 'item.liquid', 'empty' => 'empty.liquid', 'css' => 'style.css', 'js' => 'script.js'];
+
+    /** @return array<string, string> код => что это */
+    public static function of(string $source): array
+    {
+        return array_map(fn ($example) => $example['title'], array_filter(self::LIST, fn ($example) => $example['source'] === $source));
+    }
+
+    /** Текст примера в том виде, в каком его принимает cms_view_draft_save. */
+    public static function get(string $source, string $code): array
+    {
+        $example = isset(self::of($source)[$code]) ? self::LIST[$code] : throw new BlockError('example.unknown', "Примера «{$code}» у источника {$source} нет, есть: ".(implode(', ', array_keys(self::of($source))) ?: 'ни одного'));
+
+        return ['code' => $code, 'title' => $example['title'], 'source' => $source, 'parts' => self::parts($code),
+            'fragments' => array_combine($example['fragments'], array_map(fn ($fragment) => ['purpose' => 'fragment', 'params' => json_decode((string) file_get_contents(self::folder($fragment).'/params.json'), true, 4, JSON_THROW_ON_ERROR), 'parts' => self::parts($fragment)], $example['fragments']))];
+    }
+
+    private static function parts(string $code): array
+    {
+        $parts = array_map(fn ($file) => is_file(self::folder($code)."/$file") ? (string) file_get_contents(self::folder($code)."/$file") : '', self::FILES);
+
+        return array_filter($parts, fn ($text) => $text !== '');
+    }
+
+    private static function folder(string $code): string
+    {
+        return dirname(__DIR__, 2)."/examples/$code";
+    }
+}

@@ -32,7 +32,7 @@ final class LiquidEngine implements TemplateEngine
     /** @var array<string, ParsedTemplate> */
     private array $parsed = [];
 
-    /** @param list<class-string<element\ElementTag|element\PartTag>> $elements рабочие элементы пакетов; PartTag — только движку страниц и AreaPartTag — движку шапки: в карточке такого тега нет */
+    /** @param list<class-string<element\ElementTag|element\PartTag>> $elements рабочие элементы пакетов; PartTag — только движку страниц, AreaPartTag — движку шапки, BlockPartTag — движку обёрток: в карточке такого тега нет */
     public function __construct(
         private readonly FragmentSource $source,
         private readonly Limits $limits = new Limits,

@@ -1,0 +1,5 @@
+<article class="card">
+  {% if item.image %}<img class="card__image" src="{{ item.image | thumb: 640, 400, "crop" }}" alt="{{ item.name }}" width="640" height="400" loading="lazy">{% endif %}
+  <h3 class="card__title">{% if item.url %}<a href="{{ item.url }}">{{ item.name }}</a>{% else %}{{ item.name }}{% endif %}</h3>
+  {% if item.intro %}<p class="card__text">{{ item.intro | strip_html | truncate: 160 }}</p>{% endif %}
+</article>

@@ -20,7 +20,7 @@ $mutations = [
     'разделы чужого сайта карточками' => [$S.'SectionRecords.php', "\"\$table.cms_site_id\" => (int) \$context->site->id, \"\$table.active\" => 'Y'", "\"\$table.active\" => 'Y'", 'show', 'section.list'],
     'контакты чужого сайта' => [$S.'ContactsSource.php', "\$where ?: ['cms_site_id' => \$siteId]", '$where', 'attack', 'attack.foreign'],
     'неизвестный параметр' => ['SiteBlocks.php', 'if (!$param) {', "if (!\$param && \$name === 'x') {", 'show', 'error.fallback'],
-    'предел элементов' => [$S.'Param.php', '(int) $text > $this->max', 'false', 'show', 'error.fallback'],
+    'предел элементов' => [$S.'Param.php', '(int) $text > max($this->max, $this->wide)', 'false', 'lists', 'lists.wide'],
     'предел перечня' => [$S.'Param.php', 'count($ids) > $this->max', 'false', 'show', 'error.fallback'],
     'поля записи без чистки' => [$S.'SourceContext.php', '$clean = HtmlCleaner::clean($html, $simple);', '[$clean, $simple] = [$html, false];', 'attack', 'attack.html-field'],
     'простой текст поля молча' => [$S.'SourceContext.php', "\$simple and \$this->notice(", "false and \$this->notice(", 'edges', 'edges.hostile'],
@@ -126,11 +126,11 @@ $mutations = [
 
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
-// php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
+// php mutate.php list — карта и выбор, php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };

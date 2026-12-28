@@ -26,7 +26,7 @@ return [
     'готовый HTML: принимает view' => [$SB, "if (\$isHtml && isset(\$attributes['view'])) {", 'if (false) {', 'form', 'form.refusals'],
     'готовый HTML: принимает min-items' => [$SB, "(\$isHtml ? [] : [self::MIN_ITEMS =>", "(false ? [] : [self::MIN_ITEMS =>", 'form', 'form.refusals'],
     'готовый HTML: шаблон для него создаётся' => [$SB, "return \$source instanceof SourceInterface ? \$source : throw new BlockError('source.html'", "return true ? \$source : throw new BlockError('source.html'", 'form', 'form.refusals'],
-    'готовый HTML: не проверяется заранее' => [$SB, '$source instanceof HtmlSourceInterface and $source->check(', 'false and $source->check(', 'form', 'form.refusals'],
+    'готовый HTML: не проверяется заранее' => [$SB, "                \$source->check(\$params, \$this->plainContext());\n", '', 'form', 'form.refusals'],
     'готовый HTML: можно в карточку' => [$SB, "\$isHtml && \$part === 'item' =>", 'false =>', 'form', 'form.places'],
     'готовый HTML: можно в пустой список' => [$SB, "\$isHtml && \$part === 'empty' =>", 'false =>', 'form', 'form.places'],
     'готовый HTML: признаки источника целы' => [$SB, "['data-sx-block' => \"\$type:\"]", '[]', 'form', 'form.show'],

@@ -21,12 +21,15 @@ class PartTag extends Tag
     protected const TEXT = 'text';
     /** Раздел сайта: код, путь или номер. */
     protected const SECTION = 'section';
+    /** Дополнительное поле записи: код. */
+    protected const FIELD = 'field';
     private const LABEL = 60;
 
-    /** Имя => параметр => допустимые значения; null — класс CSS, TEXT, SECTION. Первое из перечисленных значений действует, если параметр не указан. */
+    /** Имя => параметр => допустимые значения; null — класс CSS, TEXT, SECTION, FIELD. Первое из перечисленных значений действует, если параметр не указан. */
     public const PARTS = ['text' => [], 'breadcrumbs' => ['class' => null], 'schema' => ['type' => ['article', 'news']]];
     /** @var array<string, string> части, которые здесь не ставятся => почему */
-    protected const ELSEWHERE = ['search' => self::AREA, 'login' => self::AREA, 'mobile-menu' => self::AREA];
+    protected const ELSEWHERE = ['search' => self::AREA, 'login' => self::AREA, 'mobile-menu' => self::AREA, 'map' => self::WRAPPER, 'choices' => self::WRAPPER];
+    protected const WRAPPER = 'ставится только в обёртке (wrapper) шаблона блока';
     private const AREA = 'ставится только в шаблоне шапки или подвала';
 
     public string $part = '';
@@ -66,6 +69,7 @@ class PartTag extends Tag
                     null => 'класс CSS в кавычках, без вывода значений',
                     self::TEXT => 'простой текст в кавычках, от 1 до '.self::LABEL.' знаков, без HTML и вывода значений',
                     self::SECTION => 'код, путь или номер раздела в кавычках. Открытый раздел (current) здесь не годится: шапка одна на все страницы',
+                    self::FIELD => 'код дополнительного поля в кавычках, без props',
                     default => 'одно из '.implode(', ', $values).', в кавычках',
                 });
             }
@@ -84,6 +88,7 @@ class PartTag extends Tag
             null => strlen($value) <= 200 && Pcre::match('~^[\w\- ]*$~D', $value),
             self::TEXT => trim($value) !== '' && mb_strlen($value) <= self::LABEL && !Pcre::match('~[<>\p{Cc}]~u', $value),
             self::SECTION => strlen($value) <= 255 && $value !== 'current' && Pcre::match('~^[\w-][\w.-]*(/[\w-][\w.-]*)*$~Du', $value),
+            self::FIELD => strlen($value) <= 100 && Pcre::match('~^[a-zA-Z]\w*$~D', $value),
             default => in_array($value, $values, true),
         };
     }

@@ -76,7 +76,7 @@ final class ContentSource implements SourceInterface, PageParams
         }
     }
 
-    public function load(array $params, SourceContext $context): ItemList
+    private function select(array $params, SourceContext $context): CmsContentElementActiveQuery
     {
         $contentId = ContentTypes::get($params['content'], $context)['id'];
         $table = CmsContentElement::tableName();
@@ -93,7 +93,14 @@ final class ContentSource implements SourceInterface, PageParams
             'date-asc' => ["$table.published_at" => SORT_ASC, "$table.id" => SORT_ASC],
             'popular' => ["$table.show_counter" => SORT_DESC, "$table.id" => SORT_DESC],
         ]);
-        $rows = ContentRecords::rows($query->select(ContentRecords::columns($context, ''))->limit($params['limit'])->all(), $contentId, $context, '');
+
+        return $query;
+    }
+
+    public function load(array $params, SourceContext $context): ItemList
+    {
+        $contentId = ContentTypes::get($params['content'], $context)['id'];
+        $rows = ContentRecords::rows($this->select($params, $context)->select(ContentRecords::columns($context, ''))->limit($params['limit'])->all(), $contentId, $context, '');
 
         return new ItemList(array_values($rows), array_map(fn ($id) => "content_element:$id", array_keys($rows)), ContentRecords::nextChange($context),
             isset($params['schema']) ? $this->questions($rows, $context) : []);

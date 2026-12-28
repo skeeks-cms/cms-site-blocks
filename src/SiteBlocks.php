@@ -26,7 +26,9 @@ use skeeks\siteblocks\models\CmsSiteSectionVersion;
 use skeeks\siteblocks\page\AreaAdvice;
 use skeeks\siteblocks\page\AreaPart;
 use skeeks\siteblocks\page\ClosedText;
+use skeeks\siteblocks\page\ListParts;
 use skeeks\siteblocks\page\PageHost;
+use skeeks\siteblocks\page\PartHtml;
 use skeeks\siteblocks\page\PagePart;
 use skeeks\siteblocks\section\PageState;
 use skeeks\siteblocks\section\SectionSplit;
@@ -35,11 +37,14 @@ use skeeks\siteblocks\services\PlaceStore;
 use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
 use skeeks\siteblocks\source\ContentRecords;
+use skeeks\siteblocks\source\ContentSource;
 use skeeks\siteblocks\source\CurrentPage;
 use skeeks\siteblocks\source\HtmlSourceInterface;
+use skeeks\siteblocks\source\ItemList;
 use skeeks\siteblocks\source\LinkLimits;
 use skeeks\siteblocks\source\PageParams;
 use skeeks\siteblocks\source\Param;
+use skeeks\siteblocks\source\SectionSource;
 use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\source\SourceInterface;
 use skeeks\siteblocks\template\Budget;
@@ -47,6 +52,7 @@ use skeeks\siteblocks\template\CheckResult;
 use skeeks\siteblocks\template\Issue;
 use skeeks\siteblocks\template\Limits;
 use skeeks\siteblocks\template\liquid\element\AreaPartTag;
+use skeeks\siteblocks\template\liquid\element\BlockPartTag;
 use skeeks\siteblocks\template\liquid\element\PartTag;
 use skeeks\siteblocks\template\liquid\HtmlSamples;
 use skeeks\siteblocks\template\liquid\LiquidEngine;
@@ -159,6 +165,8 @@ class SiteBlocks extends Component
     private ?TemplateEngine $pageEngine = null;
     /** Движок шапки и подвала: у них свои готовые части и свои пределы. */
     private ?TemplateEngine $areaEngine = null;
+    /** Движок обёрток, в которых стоит готовая часть. Остальным хватает общего. */
+    private ?TemplateEngine $wrapperEngine = null;
     /** Своя страница записи, шапка или подвал ещё собираются: им может не хватить чего-то в самом конце, и тогда стилей и скриптов от них не остаётся. */
     private bool $isAssembling = false;
     private ?BlockResult $recordPage = null;
@@ -956,8 +964,13 @@ class SiteBlocks extends Component
         $tags = [DataTags::site(), $site->getCacheTag()];
         try {
             $facts = $this->facts($view, $source, $site, $cache, $page);
+            self::assertWide($source, $params, (bool) ($facts['parts'] ?? []));
             $variables = $this->variables($facts, $page, $context);
-            $context = new SourceContext($site, $cache, $facts['uses'], $page, new LinkLimits($this->maxLinksInField, $this->maxLinks, $this->pageLinks));
+            $listParts = ($facts['parts'] ?? []) ? ListParts::plan($facts['parts'], $source, $params, $context) : null;
+            $context = new SourceContext($site, $cache, $listParts ? [...$facts['uses'], ...$listParts->uses] : $facts['uses'], $page, new LinkLimits($this->maxLinksInField, $this->maxLinks, $this->pageLinks));
+            foreach ($listParts->notices ?? [] as $notice) {
+                $context->notice(...$notice);
+            }
             $rule = $source->cache($params, $context);
             $key = null;
             $entry = false;
@@ -974,7 +987,7 @@ class SiteBlocks extends Component
                 $this->page->bytes(array_sum(array_map(fn ($part) => is_string($part) ? strlen($part) : 0, $entry['parts'])));
             } else {
                 $dependency = $rule ? $cache->depend([...$rule->tags, ...$tags, ...($facts['logo'] ? [DataTags::files(), DataTags::theme((int) $site->id)] : [])]) : null;
-                [$entry, $until] = $this->build($view, $source, $params, $minItems, $variables, $facts, $context);
+                [$entry, $until] = $this->build($view, $source, $params, $minItems, $variables, $facts, $context, $listParts);
                 // Из-за предела страницы блок вышел неполным: другим страницам такой не годится.
                 if ($dependency && !$context->incomplete) {
                     $cache->set($key, $entry, $dependency, $until);
@@ -988,7 +1001,8 @@ class SiteBlocks extends Component
             throw $error;
         }
 
-        $html = $this->join($entry['parts'], $depth + 1);
+        $notices = $entry['notices'];
+        $html = $this->join($listParts ? self::showParts($entry['parts'], $notices) : $entry['parts'], $depth + 1);
         if ($entry['parts']) {
             $this->addFiles($views, $entry['css'], $entry['js']);
             $this->questions += $entry['questions'];
@@ -997,7 +1011,37 @@ class SiteBlocks extends Component
             }
         }
 
-        return new BlockResult($html, $entry['empty'] ? 'empty' : 'ok', '', '', $entry['notices'], $cached);
+        return new BlockResult($html, $entry['empty'] ? 'empty' : 'ok', '', '', $notices, $cached);
+    }
+
+    /**
+     * Готовые части обёртки — на место, вместе со своими скриптами. Есть ли на сайте карта, решает этот показ, а не тот, что положил блок в кеш.
+     *
+     * @param list<string|BlockTag|PartHtml> $parts
+     * @param list<array{0: string, 1: string}> $notices
+     * @return list<string|BlockTag>
+     */
+    private static function showParts(array $parts, array &$notices): array
+    {
+        foreach ($parts as $i => $part) {
+            if ($part instanceof PartHtml) {
+                $problem = $part->name === 'map' ? ListParts::mapProblem() : null;
+                $problem ? $notices[] = $problem : ListParts::register($part->name);
+                $parts[$i] = $problem ? '' : $part->html;
+            }
+        }
+
+        return $parts;
+    }
+
+    /** Больше обычного — только шаблону с картой или выбором. */
+    private static function assertWide(SourceInterface $source, array $params, bool $hasParts): void
+    {
+        foreach ($hasParts ? [] : $source->params() as $name => $param) {
+            if ($param->wide && ($params[$name] ?? 0) > $param->max) {
+                throw new BlockError('limit.items', "Параметр $name: не больше {$param->max}, а до {$param->wide} — если в обёртке шаблона стоит часть map или choices");
+            }
+        }
     }
 
     /** Готовый HTML источника. Кеша здесь нет ни у него, ни у ошибки: то, что он выводит, у каждого посетителя своё. */
@@ -1027,7 +1071,7 @@ class SiteBlocks extends Component
      * Что нужно шаблону: поля, фрагменты, данные страницы. Зависит только от редакций и описания полей, поэтому хранится отдельно
      * от готового HTML и известно ещё до загрузки данных.
      *
-     * @return array{uses: list<string>, page: bool, section: bool, site: bool, logo: bool, year: bool, fragments: array<string, int>, notices: list<array{0: string, 1: string}>}
+     * @return array{uses: list<string>, page: bool, section: bool, site: bool, logo: bool, year: bool, fragments: array<string, int>, notices: list<array{0: string, 1: string}>, parts: array<string, array<string, string>>}
      */
     private function facts(array $view, SourceInterface $source, CmsSite $site, BlockCache $cache, CurrentPage $page): array
     {
@@ -1038,23 +1082,25 @@ class SiteBlocks extends Component
             if (trim($parts['item']) === '') {
                 throw new BlockError('view.item', "В шаблоне «{$view['code']}» нет вида элемента");
             }
-            $uses = $fragments = $notices = [];
+            $uses = $fragments = $notices = $listParts = [];
             foreach (['item', 'wrapper', 'empty'] as $part) {
                 if (trim($parts[$part]) === '') {
                     continue;
                 }
                 $blocks = TemplateBlocks::extract($parts[$part], $this->mark);
-                $check = $this->engine($site, $parts)->check(self::template($view['code'], $blocks->source, $part, $part === 'item' ? $source->type(null, new SourceContext($site, $cache, null, $page)) : null));
+                $engine = $part === 'wrapper' && ListParts::isIn($parts[$part]) ? $this->wrapperEngine($site, $parts) : $this->engine($site, $parts);
+                $check = $engine->check(self::template($view['code'], $blocks->source, $part, $part === 'item' ? $source->type(null, new SourceContext($site, $cache, null, $page)) : null));
                 if (!$check->parsed) {
                     throw self::error($check->issues[0]);
                 }
                 $uses += array_fill_keys($check->uses, true);
                 $fragments += array_fill_keys($check->fragments, true);
+                $listParts += array_map(fn ($places) => $places[0], $check->partArgs);
                 array_push($notices, ...array_map(fn (Issue $issue) => [$issue->code, (string) $issue], $check->issues));
             }
             ksort($fragments);
 
-            return self::named(array_keys($uses)) + ['fragments' => array_map(fn ($code) => $pointers[$code]['version'] ?? 0, array_combine(array_keys($fragments), array_keys($fragments))), 'notices' => $notices];
+            return self::named(array_keys($uses)) + ['fragments' => array_map(fn ($code) => $pointers[$code]['version'] ?? 0, array_combine(array_keys($fragments), array_keys($fragments))), 'notices' => $notices, 'parts' => $listParts];
         });
     }
 
@@ -1082,11 +1128,12 @@ class SiteBlocks extends Component
     }
 
     /** @return array{0: array{parts: list<string|BlockTag>, empty: bool, notices: list<array{0: string, 1: string}>, css: list<array>, js: list<array>, questions: array<string, array>}, 1: int|null} */
-    private function build(array $view, SourceInterface $source, array $params, int $minItems, array $variables, array $facts, SourceContext $context): array
+    private function build(array $view, SourceInterface $source, array $params, int $minItems, array $variables, array $facts, SourceContext $context, ?ListParts $listParts = null): array
     {
         $site = $context->site;
         $parts = $this->text($view, $site);
         $engine = $this->engine($site, $parts);
+        $listParts and $this->wrapperEngine($site, $parts);
         $itemBlocks = TemplateBlocks::extract($parts['item'], $this->mark);
         $itemTemplate = self::template($view['code'], $itemBlocks->source, 'item', $source->type($params, $context));
         $variables = self::withLogos($variables, $facts, $context);
@@ -1098,8 +1145,8 @@ class SiteBlocks extends Component
         $notices = $fragments = [];
         $host = new BlockHost($context);
         $budget = new Budget($this->limits, $this->page);
-        $run = function (Template $template, array $data) use ($engine, $host, $budget, $variables, &$notices, &$fragments): string {
-            $result = $engine->render($template, $data + $variables, $host, $budget);
+        $run = function (Template $template, array $data, ?PageHost $places = null) use ($engine, $host, $budget, $variables, &$notices, &$fragments): string {
+            $result = ($places ? $this->wrapperEngine : $engine)->render($template, $data + $variables, $places ?? $host, $budget);
             if ($result->error) {
                 throw self::error($result->error);
             }
@@ -1129,7 +1176,7 @@ class SiteBlocks extends Component
             $inner = trim($parts['empty']) === '' ? [] : $emptyBlocks->split(trim($run(self::template($view['code'], $emptyBlocks->source, 'empty'), [])));
         }
         // Нет элементов и нечего сказать о пустом списке — нет и обёртки с её заголовком и отступами.
-        $result = $inner ? $this->wrap($view, $parts['wrapper'], $inner, $empty ? 0 : $count, $run, $budget) : [];
+        $result = $inner ? $this->wrap($view, $parts['wrapper'], $inner, $empty ? 0 : $count, $run, $budget, $listParts ? new PageHost($host, $this->mark) : null, fn (string $name) => $listParts->html($name, $empty ? new ItemList([]) : $list)) : [];
         foreach ($context->notices as $notice) {
             $notices[$notice[0]] = $notice;
         }
@@ -1219,9 +1266,11 @@ class SiteBlocks extends Component
      * Обёртка вокруг элементов. Элементы на время показа обёртки заменяет метка: так видно, внутри какого тега они лежат.
      *
      * @param list<string|BlockTag> $inner
-     * @return list<string|BlockTag>
+     * @param PageHost|null $places в обёртке стоят готовые части
+     * @param callable(string): ?PartHtml $part
+     * @return list<string|BlockTag|PartHtml>
      */
-    private function wrap(array $view, string $wrapper, array $inner, int $count, callable $run, Budget $budget): array
+    private function wrap(array $view, string $wrapper, array $inner, int $count, callable $run, Budget $budget, ?PageHost $places, callable $part): array
     {
         $place = "<sx-{$this->mark}-items></sx-{$this->mark}-items>";
         $attributes = ['data-sx-block' => $view['source'].':'.$view['code']];
@@ -1230,7 +1279,7 @@ class SiteBlocks extends Component
             $blocks = TemplateBlocks::extract('', $this->mark);
         } else {
             $blocks = TemplateBlocks::extract($wrapper, $this->mark);
-            $html = trim($run(self::template($view['code'], $blocks->source, 'wrapper'), ['items' => $place, 'count' => $count]));
+            $html = trim($run(self::template($view['code'], $blocks->source, 'wrapper'), ['items' => $place, 'count' => $count], $places));
         }
         $times = substr_count($html, $place);
         $size = array_sum(array_map(fn ($part) => is_string($part) ? strlen($part) : 0, $inner));
@@ -1243,6 +1292,17 @@ class SiteBlocks extends Component
         $result = [];
         foreach (explode($place, $html) as $i => $piece) {
             array_push($result, ...($i ? $inner : []), ...$blocks->split($piece));
+        }
+        if ($places) {
+            $pieces = $result;
+            $result = [];
+            foreach ($pieces as $piece) {
+                foreach (is_string($piece) ? $places->split($piece) : [$piece] as $one) {
+                    $one = $one instanceof PagePart ? $part($one->name) : $one;
+                    $one instanceof PartHtml and $budget->bytes(strlen($one->html));
+                    $one === null || $one === '' or $result[] = $one;
+                }
+            }
         }
 
         return self::glue($result);
@@ -1270,12 +1330,21 @@ class SiteBlocks extends Component
             if (trim($parts[$part] ?? '') === '') {
                 continue;
             }
+            $hasParts = $part === 'wrapper' && ListParts::isIn($parts[$part]);
             try {
                 $blocks = TemplateBlocks::extract($parts[$part], $this->mark);
-                $check = $engine->check(self::template('', $blocks->source, $part, $part === 'item' ? $source->type($params, $context) : null));
+                $check = ($hasParts ? $this->checkEngine($parts, $drafts, BlockPartTag::class) : $engine)->check(self::template('', $blocks->source, $part, $part === 'item' ? $source->type($params, $context) : null));
                 array_push($issues, ...$check->issues);
                 if ($part === 'wrapper' && $check->ok() && !in_array('items', $check->uses, true)) {
                     $issues[] = new Issue('view.items', 'Обёртка не выводит элементы: {{ items }}', $part);
+                }
+                foreach ($hasParts ? ListParts::problems($check->partArgs, $source, $params, $context) : [] as $problem) {
+                    $issues[] = new Issue($problem[0], $problem[1], $part);
+                }
+                // Незакрытый тег обёртки увёл бы карту или кнопки в чужое место страницы. Обёртки без частей судят как раньше.
+                foreach ($hasParts && $check->ok() ? $check->samples : [] as $sample) {
+                    $error = (new SectionHtml($this->sampled($sample, $blocks), false))->error;
+                    $error and $issues[] = new Issue($error[0], $error[1], $part, $error[2]);
                 }
                 foreach ($blocks->blocks as $i => $tag) {
                     $error = $this->checkTag($tag) ?? $this->placeError($tag, $part, $blocks->inForm[$i]);
@@ -1368,8 +1437,7 @@ class SiteBlocks extends Component
                 $broken = $broken || !$check->parsed || array_filter($check->issues, fn (Issue $issue) => str_starts_with($issue->code, 'html.'));
                 foreach ($broken ? [] : $check->samples as $sample) {
                     // Ошибка та же, что у секций: тег закрывается там же, где открыт.
-                    $sample = Pcre::replaceCallback("~<sx-{$this->mark}-(\\d+)(\\s*)></sx-{$this->mark}-\\d+>~", fn ($m) => ($this->sampleOf($blocks->blocks[(int) $m[1]]) ?: HtmlSamples::PLACE).$m[2], $sample);
-                    $error = (new SectionHtml($sample))->error;
+                    $error = (new SectionHtml($this->sampled($sample, $blocks)))->error;
                     $error and $issues[] = new Issue($error[0], $error[1], 'item', $error[2]);
                 }
             }
@@ -1386,6 +1454,12 @@ class SiteBlocks extends Component
         }
 
         return array_values($unique);
+    }
+
+    /** Образец разметки, где на местах блоков — теги, которые они выведут. */
+    private function sampled(string $sample, TemplateBlocks $blocks): string
+    {
+        return Pcre::replaceCallback("~<sx-{$this->mark}-(\\d+)(\\s*)></sx-{$this->mark}-\\d+>~", fn ($m) => ($this->sampleOf($blocks->blocks[(int) $m[1]]) ?: HtmlSamples::PLACE).$m[2], $sample);
     }
 
     /** @return list<CheckResult> по одному на вид содержимого */
@@ -1444,12 +1518,58 @@ class SiteBlocks extends Component
                 $source->assertPage($params, $contentId, $this->plainContext());
             }
             Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, 0);
-            $source instanceof HtmlSourceInterface and $source->check($params, $this->plainContext());
+            if ($source instanceof HtmlSourceInterface) {
+                $source->check($params, $this->plainContext());
+            } elseif (($listParts = $this->listParts($tag, $source)) !== null) {
+                self::assertWide($source, $params, (bool) $listParts);
+                foreach ($listParts ? ListParts::problems(array_map(fn ($args) => [$args], $listParts), $source, $params, $this->plainContext()) : [] as $problem) {
+                    return $problem;
+                }
+            }
         } catch (BlockError $error) {
             return [$error->issueCode, $error->getMessage()];
         }
 
         return null;
+    }
+
+    /** Готовые части в обёртке шаблона этого блока; null — какой шаблон, неизвестно или с ним самим что-то не так. @return array<string, array<string, string>>|null */
+    private function listParts(BlockTag $tag, SourceInterface $source): ?array
+    {
+        if (!isset($tag->attributes['view'])) {
+            return null;
+        }
+        try {
+            $site = \Yii::$app->skeeks->site;
+            $context = $this->plainContext();
+
+            return $this->facts($this->views()->published($tag->attributes['view'], $tag->attributes['type']), $source, $site, $context->cache, $context->page)['parts'] ?? [];
+        } catch (BlockError|TemplateError) {
+            return null;
+        }
+    }
+
+    /**
+     * Советы к списку с картой или выбором: чего не хватает карте и все ли записи вошли.
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private function listAdvice(BlockTag $tag, SourceInterface $source): array
+    {
+        $listParts = $this->listParts($tag, $source);
+        if (!$listParts) {
+            return [];
+        }
+        $advice = isset($listParts['map']) ? array_filter([ListParts::mapProblem()]) : [];
+        $params = $this->params($source, $tag->attributes);
+        $values = array_merge(...array_map(fn ($value) => (array) $value, array_values($params)));
+        // Отбор по открытой странице до показа не сосчитать.
+        if (($source instanceof ContentSource || $source instanceof SectionSource) && !in_array('current', $values, true) && !in_array('same', $values, true)) {
+            $total = $source->total($params, $this->plainContext());
+            $total > $params['limit'] and $advice[] = ['part.more', "Подходит записей: $total, а выводится {$params['limit']}: посетитель выбирает только из выведенных. Увеличьте limit (до {$source->params()['limit']->wide}) или отберите записи параметрами блока"];
+        }
+
+        return array_values($advice);
     }
 
     /** Готовый HTML ставится в обёртку: в карточке он повторился бы у каждой записи. @return array{0: string, 1: string}|null */
@@ -1512,7 +1632,7 @@ class SiteBlocks extends Component
     }
 
     /**
-     * Советы источников к блокам с готовым HTML: публикации они не мешают.
+     * Советы к блокам с готовым HTML и к спискам с картой или выбором: публикации они не мешают.
      *
      * @param list<BlockTag> $tags
      * @return list<Issue>
@@ -1523,7 +1643,7 @@ class SiteBlocks extends Component
         foreach ($tags as $tag) {
             try {
                 $source = $this->anySource($tag->attributes['type'] ?? '');
-                foreach ($source instanceof HtmlSourceInterface ? $source->check($this->params($source, $tag->attributes), $this->plainContext()) : [] as [$code, $message]) {
+                foreach ($source instanceof HtmlSourceInterface ? $source->check($this->params($source, $tag->attributes), $this->plainContext()) : $this->listAdvice($tag, $source) as [$code, $message]) {
                     $advice[] = new Issue($code, $message, $name, self::lineOf($text, $tag->source));
                 }
             } catch (BlockError) {
@@ -1538,6 +1658,10 @@ class SiteBlocks extends Component
     public function blockAdvice(array $parts): array
     {
         $advice = [];
+        $wrapper = (string) ($parts['wrapper'] ?? '');
+        if (ListParts::isIn($wrapper) && Pcre::match('~\{%-?\s*part\s*["\']map~', $wrapper) && ($problem = ListParts::mapProblem())) {
+            $advice[] = new Issue($problem[0], $problem[1], 'wrapper');
+        }
         foreach (['item', 'wrapper'] as $part) {
             array_push($advice, ...$this->htmlAdvice($this->templateTags([$part => $parts[$part] ?? '']), $part, (string) ($parts[$part] ?? '')));
         }
@@ -1660,7 +1784,7 @@ class SiteBlocks extends Component
                 $template = $sourceCode === null
                     ? new Template('fragment', $text, SiteFragments::types($params, $this, $this->plainContext()))
                     : self::template('', TemplateBlocks::extract($text, $this->mark)->source, $part, $part === 'item' ? $this->source($sourceCode)->type(null, $this->plainContext()) : null);
-                $check = $this->checkEngine($parts, [])->check($template);
+                $check = $this->checkEngine($parts, [], $part === 'wrapper' && ListParts::isIn($text) ? BlockPartTag::class : null)->check($template);
                 $names = $check->parsed ? $check->fragments : null;
             } catch (TemplateError|BlockError) {
                 $names = null;
@@ -1692,7 +1816,7 @@ class SiteBlocks extends Component
         $fragments = new SiteFragments($this, $this->views()->fragments(), $this->plainContext(), $drafts);
         $fragments->preload($parts['item'] ?? '', $parts['wrapper'] ?? '', $parts['empty'] ?? '');
 
-        return new LiquidEngine($fragments, $partTag === null ? $this->limits : $this->whole($partTag === PartTag::class ? $this->pageLimits : $this->areaLimits), $partTag === null ? [] : [$partTag], collect: true);
+        return new LiquidEngine($fragments, in_array($partTag, [null, BlockPartTag::class], true) ? $this->limits : $this->whole($partTag === PartTag::class ? $this->pageLimits : $this->areaLimits), $partTag === null ? [] : [$partTag], collect: true);
     }
 
     private function plainContext(): SourceContext
@@ -1703,7 +1827,7 @@ class SiteBlocks extends Component
     /** Новая редакция опубликована: разобранное до неё больше не годится. */
     public function forgetTemplates(): void
     {
-        $this->engine = $this->pageEngine = $this->areaEngine = $this->fragments = null;
+        $this->engine = $this->pageEngine = $this->areaEngine = $this->wrapperEngine = $this->fragments = null;
     }
 
     /** Описание источника: параметры и поля с подписями. */
@@ -1807,7 +1931,7 @@ class SiteBlocks extends Component
             $this->engineSite = (int) $site->id;
             $this->fragments = new SiteFragments($this, $this->views($site)->fragments(), $this->plainContext());
             $this->engine = new LiquidEngine($this->fragments, $this->limits);
-            $this->pageEngine = $this->areaEngine = null;
+            $this->pageEngine = $this->areaEngine = $this->wrapperEngine = null;
         }
         $this->fragments->preload($parts['item'], $parts['wrapper'], $parts['empty']);
 
@@ -1820,6 +1944,14 @@ class SiteBlocks extends Component
         $this->engine($site, $parts);
 
         return $this->pageEngine ??= new LiquidEngine($this->fragments, $this->whole($this->pageLimits), [PartTag::class]);
+    }
+
+    /** Движок обёрток с готовыми частями: пределы у него — как у блока, фрагменты общие. */
+    private function wrapperEngine(CmsSite $site, array $parts): TemplateEngine
+    {
+        $this->engine($site, $parts);
+
+        return $this->wrapperEngine ??= new LiquidEngine($this->fragments, $this->limits, [BlockPartTag::class]);
     }
 
     private function areaEngine(CmsSite $site, array $parts): TemplateEngine

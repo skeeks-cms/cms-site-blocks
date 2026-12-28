@@ -3,7 +3,7 @@
 use skeeks\siteblocks\html\SectionHtml;
 use skeeks\siteblocks\page\{ClosedText, PageHost, PagePart};
 use skeeks\siteblocks\template\{ArrayFragments, Budget, CheckResult, Limits, RenderResult, Template, Type};
-use skeeks\siteblocks\template\liquid\element\{AreaPartTag, PartTag};
+use skeeks\siteblocks\template\liquid\element\{AreaPartTag, BlockPartTag, PartTag};
 use skeeks\siteblocks\template\liquid\LiquidEngine;
 
 function pageEngine(array $fragments = [], bool $collect = false): LiquidEngine
@@ -195,4 +195,24 @@ test('area.samples', function () {
     foreach (['<form>{% part "search" %}</form>', '<a href="/">{% part "login" %}</a>', '<header>{% part "search" %}'] as $bad) {
         ok($error($bad) !== null, $bad);
     }
+});
+
+test('part.wrapper', function () {
+    // Обёртка блока: свой закрытый перечень, образцы разметки, метки на местах частей.
+    $engine = fn (bool $collect) => new LiquidEngine(new ArrayFragments, new Limits, [BlockPartTag::class], $collect);
+    $wrapper = fn (string $source) => new Template('t', $source, ['items' => Type::markup(), 'count' => Type::int()]);
+    $check = fn (string $source) => $engine(true)->check($wrapper($source));
+    $result = $check('<div>{% part "map", point: "coords", class: "a b" %}{%- if count > 1 -%}{% part "choices", field: "city", label: "Все & города" %}{% endif %}{{ items }}</div>');
+    same([[], ['map' => [['point' => 'coords', 'class' => 'a b']], 'choices' => [['field' => 'city', 'label' => 'Все & города']]]], [$result->issues, $result->partArgs]);
+    foreach ($result->samples as $sample) {
+        same(null, (new SectionHtml($sample, false))->error, $sample);
+    }
+    ok(str_contains($result->samples[0], '<div></div><div><button>x</button></div>'), $result->samples[0]);
+    foreach (['{% part "text" %}' => 'part.unknown', '{% part "login" %}' => 'part.unknown', '{% part "Map" %}' => 'part.unknown', '{% part "map", label: "x" %}' => 'part.argument', '{% part "map", point: "1a" %}' => 'part.argument', '{% part "map", point: "a.b" %}' => 'part.argument', '{% part "map", point: "" %}' => 'part.argument',
+        '{% part "map", class: count %}' => 'part.argument', '{% part "choices" %}' => 'part.argument', '{% part "choices", field: "a", label: "" %}' => 'part.argument', '{% part "map" %}{% part "map" %}' => 'part.twice', '{% for i in (1..2) %}{% part "map" %}{% endfor %}' => 'part.twice', '<b {% part "map" %}>' => 'html.place'] as $source => $code) {
+        ok(in_array($code, array_map(fn ($issue) => $issue->code, $check($source)->issues), true), "$source: ".implode('; ', $check($source)->issues));
+        same($code, $engine(false)->render($wrapper($source), ['items' => 'x', 'count' => 1], new PageHost(new TestHost, 'abc'))->error?->code, "показ $source");
+    }
+    refused('tag.forbidden', '{% part "map" %}');
+    pageRefused('part.unknown', '{% part "map" %}');
 });

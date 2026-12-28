@@ -39,7 +39,7 @@ $api('form2_form_create_full', ['form' => ['name' => 'Вопрос', 'code' => '
 $root = (int) $db->createCommand('SELECT id FROM {{%cms_tree}} WHERE level=0 AND cms_site_id=:s', [':s' => $siteId])->queryScalar();
 $page = function (string $code, string $name, string $view, string $html) use ($api, $root): void {
     $id = $api('cms_tree_create', ['parent_id' => $root, 'name' => $name, 'code' => $code, 'view_file' => $view, 'description_full' => $html])['id'];
-    $api('cms_tree_update', ['id' => $id, 'published' => true]);
+    $api('cms_tree_update', ['id' => $id, 'publish' => true]);
 };
 $set = $api('cms_change_set_save', ['name' => 'Формы'])['change_set']['id'];
 $api('cms_view_draft_save', ['change_set_id' => $set, 'code' => 'fm-services', 'name' => 'Услуги и заявка', 'source' => 'section', 'parts' => [

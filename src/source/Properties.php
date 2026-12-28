@@ -117,6 +117,24 @@ final class Properties
         };
     }
 
+    /** Поля этих видов: код => название. @param list<string> $kinds @return array<string, string> */
+    public function ofKinds(array $kinds): array
+    {
+        return array_map(fn ($field) => $field['name'], array_filter($this->fields, fn ($field) => in_array($field['kind'], $kinds, true)));
+    }
+
+    /** @return array{kind: string, multiple: bool, name: string}|null */
+    public function about(string $code): ?array
+    {
+        return $this->fields[$code] ?? null;
+    }
+
+    /** Варианты поля-списка в том порядке, в каком их расставили. @return list<string> */
+    public function options(string $code): array
+    {
+        return array_map('strval', (new Query)->select('value')->from($this->enumTable)->andWhere(['property_id' => $this->fields[$code]['ids']])->orderBy(['priority' => SORT_ASC, 'id' => SORT_ASC])->column(\Yii::$app->db));
+    }
+
     public function type(SourceContext $context): Type
     {
         $types = [];

@@ -20,6 +20,7 @@ use skeeks\siteblocks\source\HtmlSourceInterface;
 use skeeks\siteblocks\source\SectionRecords;
 use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\template\liquid\element\AreaPartTag;
+use skeeks\siteblocks\template\liquid\element\BlockPartTag;
 use skeeks\siteblocks\template\liquid\element\PartTag;
 use skeeks\siteblocks\template\liquid\LiquidEngine;
 use skeeks\siteblocks\template\liquid\SiteExtension;
@@ -50,9 +51,14 @@ final class ViewService extends Service
 
     public function source(array $arguments): array
     {
-        $this->only($arguments, ['source', 'with', 'cms_site_id']);
+        $this->only($arguments, ['source', 'with', 'example', 'cms_site_id']);
         $this->site($arguments);
         $code = $this->text($arguments, 'source', true);
+        if (($example = $this->text($arguments, 'example')) !== null) {
+            $this->blocks()->anySource($code);
+
+            return ['source' => $code, 'example' => Examples::get($code, $example)];
+        }
         if ($this->blocks()->anySource($code) instanceof HtmlSourceInterface) {
             return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + ['message' => 'Готовый HTML: шаблона (view), полей и мест у этого источника нет. Блок ставится в текст страницы, секцию, шаблон страницы записи, шапки, подвала или в обёртку (wrapper) шаблона списка. В карточке, фрагменте и внутри другой <form> он не ставится.'];
         }
@@ -67,7 +73,8 @@ final class ViewService extends Service
             'functions' => $functions,
             'example' => ['item' => '<article class="card"><a href="{{ item.url }}">{{ item.name }}</a></article>', 'wrapper' => '<div class="cards">{{ items }}</div>',
                 'block' => "<sx-block type=\"$code\" view=\"КОД\"></sx-block>"],
-        ] + ($code !== 'content' ? [] : ['page' => ['message' => 'Шаблон с purpose=page выводит всю страницу записи между шапкой и подвалом: одна часть item, поля те же и ещё item.faq. Назначается местом: cms_view_place_set.',
+        ] + (Examples::of($code) ? ['examples' => Examples::of($code)] : []) + (in_array($code, ['content', 'section', 'contacts'], true) ? ['wrapper_parts' => ['message' => 'Готовые части ставятся в обёртку (wrapper), каждая — один раз. Скрипт у них свой, права cms.view.script не нужно. С ними limit — до 200.',
+            'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => $code === 'contacts' ? ['map' => ['class' => null]] : BlockPartTag::PARTS, 'example' => $code === 'contacts' ? '<div>{% part "map" %}{{ items }}</div>' : '<div>{% part "choices", field: "city" %}{% part "map", point: "coords" %}<div class="cards">{{ items }}</div></div>']] : []) + ($code !== 'content' ? [] : ['page' => ['message' => 'Шаблон с purpose=page выводит всю страницу записи между шапкой и подвалом: одна часть item, поля те же и ещё item.faq. Назначается местом: cms_view_place_set.',
             'fields' => array_map(fn ($type) => $type->label().' — '.$type->title, ContentRecords::ownFields()), 'faq' => ['question', 'answer'], 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => PartTag::PARTS,
             'example' => ['item' => '{% part "breadcrumbs", class: "crumbs" %}<h1>{{ item.name }}</h1><div>{% part "text" %}</div>{% part "schema", type: "article" %}']]]);
     }

@@ -7,6 +7,11 @@ return [
         // Типовые сайты примера (example-area.php): стенд снят с проекта skeeks.com, а он выключил canonical и поставил кабинету свою тему.
         'stand-typical' => static function ($app) {
             if (str_contains($_SERVER['HTTP_HOST'] ?? '', '.localhost')) {
+                // Служба карт — подменная: ни одна страница стенда к настоящей не обращается.
+                is_file($file = ROOT_DIR.'/frontend/web/stand-ymaps.js') || @copy('/wt/cms-site-blocks/tests/stand/ymaps.js', $file);
+                $app->response->on('afterPrepare', static function ($event) {
+                    is_string($event->sender->content) and $event->sender->content = preg_replace('~https://api-maps\.yandex\.ru/2\.1/~', '/stand-ymaps.js', $event->sender->content);
+                });
                 $app->has('seo') and $app->seo->canUrl = ['scheme' => 'http', 'host' => $_SERVER['HTTP_HOST']];
                 // Кабинет на типовом сайте по умолчанию открывается в оформлении сайта: так решает тема, а проект заменил её обработчик своим.
                 $app->upaBackend->themeClass = skeeks\cms\backend\themes\BackendTheme::class;
