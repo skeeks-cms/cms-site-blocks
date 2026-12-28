@@ -31,4 +31,5 @@ run theme-activate THEME_ACTIVATE_TEST=local php cms-mcp/tests/theme-activate.ph
 run page-templates PAGE_TEMPLATES_TEST=local php cms-mcp/tests/page-templates.php
 run content-properties CONTENT_PROPERTIES_TEST=local php cms-mcp/tests/content-properties.php
 run tree-properties TREE_PROPERTIES_TEST=local php cms-mcp/tests/tree-properties.php
+run list-pages LIST_PAGES_TEST=local php cms-mcp/tests/list-pages.php
 exit $code
