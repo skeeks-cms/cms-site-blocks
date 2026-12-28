@@ -29,13 +29,13 @@ final class AreaCache
         return $entry === false ? null : $entry;
     }
 
-    /** @param array{page: bool, section: bool, year: bool} $facts что назвал сам шаблон шапки */
+    /** @param array{page: bool, section: bool, site: bool, year: bool} $facts что назвал сам шаблон шапки */
     public function put(array $entry, AreaTrace $trace, array $facts, int $duration): void
     {
         if ($trace->isLive) {
             return;
         }
-        $needs = ['views' => $trace->views, 'menus' => $trace->menus, 'page' => $facts['page'], 'section' => $facts['section'], 'year' => $facts['year'] || $trace->year];
+        $needs = ['views' => $trace->views, 'menus' => $trace->menus, 'page' => $facts['page'], 'section' => $facts['section'], 'site' => $facts['site'], 'year' => $facts['year'] || $trace->year];
         // Страницы с разными данными выводят разные блоки. Перечень только растёт, иначе они вытесняли бы друг друга.
         $known = $this->cache->get(['area-needs', ...$this->base]);
         foreach ($needs as $name => $value) {
@@ -50,12 +50,15 @@ final class AreaCache
     private function key(array $needs): array
     {
         $page = $this->context->page;
+        $site = $this->context->site;
         $states = [];
         foreach ($needs['views'] as $code => $true) {
             $states[$code] = $this->views->state((string) $code);
         }
 
-        return ['area', ...$this->base, $needs, $states, array_map($this->branch(...), $needs['menus']), $needs['page'] ? $page->page() : 0, $needs['section'] ? $page->section() : 0, $needs['year'] ? $this->year : 0];
+        return ['area', ...$this->base, $needs, $states, array_map($this->branch(...), $needs['menus']), $needs['page'] ? $page->page() : 0, $needs['section'] ? $page->section() : 0,
+            // Запись сайта прочитана в начале запроса: соседний процесс мог её уже сменить, и сброс кеша этому показу не поможет.
+            $needs['site'] ? [(string) $site->name, (string) $site->url, (int) $site->image_id] : 0, $needs['year'] ? $this->year : 0];
     }
 
     /** Какая ветка меню открыта на этой странице. */

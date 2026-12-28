@@ -505,11 +505,18 @@ class SiteBlocks extends Component
             : new BlockError('page.html', "HTML страницы записи #{$model->id} не закончен: {$first[1]}");
     }
 
+    /** Куски подряд так, чтобы на стыке не вышло тега. @param list<string> $pieces */
+    private static function sealed(array $pieces): string
+    {
+        $last = array_pop($pieces);
+
+        return implode('', array_map(AuthorHtml::seal(...), $pieces)).$last;
+    }
+
     /** @param list<string> $pieces @return array{0: string, 1: array|null} страница и что в ней не закончено */
     private function closed(array $pieces): array
     {
-        $last = array_pop($pieces);
-        $html = implode('', array_map(AuthorHtml::seal(...), $pieces)).$last;
+        $html = self::sealed($pieces);
         if (strlen($html) < self::LONG_PAGE) {
             return [$html, (new SectionHtml($html, false))->error];
         }
@@ -659,9 +666,11 @@ class SiteBlocks extends Component
         $views = $this->views($site);
         $parts = $this->text($view, $site);
         $blocks = TemplateBlocks::extract($parts['item'], $this->mark);
-        $facts = $this->areaFacts($view, $parts, $blocks->source, $site, $cache);
+        // Метки — раньше всего, что от них зависит: сброс посреди сборки обязан застать готовую шапку.
         $trace = $kept ? new AreaTrace : null;
-        $trace?->depend($cache->depend([DataTags::schema(), DataTags::site(), $site->getCacheTag(), ...($facts['logo'] ? [DataTags::files(), DataTags::theme((int) $site->id)] : [])]));
+        $trace?->depend($cache->depend([DataTags::schema(), DataTags::site(), $site->getCacheTag()]));
+        $facts = $this->areaFacts($view, $parts, $blocks->source, $site, $cache);
+        $facts['logo'] and $trace?->depend($cache->depend([DataTags::files(), DataTags::theme((int) $site->id)]));
         $context = new SourceContext($site, $cache, $facts['uses'], $page, $this->pageLinks);
         $variables = $this->variables($facts, $page, $context);
         $variables = self::withLogos($variables, $facts, $context);
@@ -771,8 +780,7 @@ class SiteBlocks extends Component
             }
         } else {
             // Куски сошлись, когда шапку клали, а готовые части свои теги закрывают всегда.
-            $last = array_pop($pieces);
-            $html = implode('', array_map(AuthorHtml::seal(...), $pieces)).$last;
+            $html = self::sealed($pieces);
         }
         if (!$entry['filled'] && SectionHtml::isBlank($html)) {
             throw new BlockError('page.blank', 'Шаблон ничего не вывел');

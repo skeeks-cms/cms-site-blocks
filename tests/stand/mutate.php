@@ -28,7 +28,7 @@ $mutations = [
     'предел блоков' => ['SiteBlocks.php', '++$this->count > ($this->blockLimit ?? $this->maxBlocks)', 'false', 'show', 'limit.blocks'],
     'предел вложенности' => ['SiteBlocks.php', '$depth > $this->maxDepth', '$depth > 5', 'show', 'nested'],
     'расход страницы' => ['SiteBlocks.php', 'new Budget($this->limits, $this->page)', 'new Budget($this->limits)', 'show', 'limit.page'],
-    'расход из кеша' => ['SiteBlocks.php', "\$this->page->bytes(array_sum(", 'abs(array_sum(', 'show', 'limit.page'],
+    'расход из кеша' => ['SiteBlocks.php', "\$this->page->bytes(array_sum(array_map(fn (\$part)", 'abs(array_sum(array_map(fn ($part)', 'show', 'limit.page'],
     'признаки из шаблона' => ['SiteBlocks.php', 'return AuthorHtml::withoutReserved($result->html);', 'return $result->html;', 'show', 'markup.platform'],
     'ошибка уносит страницу' => ['SiteBlocks.php', "} catch (\\Throwable \$error) {\n            \$code = match", "} catch (BlockError \$error) {\n            \$code = match", 'show', 'error.source'],
     'стык перед блоком' => ['SiteBlocks.php', "\$i === \$last && !\$part instanceof BlockTag", "!\$part instanceof BlockTag", 'attack', 'attack.seams'],

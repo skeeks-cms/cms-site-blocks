@@ -355,7 +355,8 @@ test('area.limits', function () use ($store, $off) {
     visit('blog');
     $right = [area(), Yii::$app->skeeks->siteArea('footer')];
     ok(str_contains($right[0], '<i data-sx-item') && str_contains($right[1], '<i data-sx-item'), implode('', $right));
-    // Страница съела всё: блоки, шаги, время — у шапки своё.
+    // Страница съела всё: блоки, шаги, время — у шапки своё. Шапка собирается заново: из кеша она предела и не встретила бы.
+    Yii::$app->cache->flush();
     $page = Fixture::page(['maxBlocks' => 3, 'pageLimits' => ['steps' => 20, 'outputBytes' => 200, 'seconds' => 3.0], 'cacheDuration' => 0]);
     $page->prepare(str_repeat(block(news('view="mini"')), 6));
     ok((bool) array_filter($page->results(), fn ($result) => str_starts_with($result->code, 'limit.')), 'страница в своих пределах');

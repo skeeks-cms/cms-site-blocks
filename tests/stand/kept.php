@@ -220,12 +220,12 @@ test('kept.sites', function () use ($area, $see, $off, $tel, $menu) {
         $see();
         $html = (string) $see()[0];
         ok(str_contains($html, 'НЕЛЬЗЯ') && !str_contains($html, '111-22-33') && str_contains($html, 'Сайт other'), $html);
-        $area('head', '<header>{{ site.name }}</header>');
+        $area('head', '<header>СОСЕД</header>');
         Yii::$app->cache->flush();
         $see();
         Fixture::enter(Fixture::$site = $site);
-        $area('head', '<header>{{ site.name }}</header>');
-        same('<header>Сайт site</header>', $see()[0], 'шаблон без блоков, код тот же');
+        $area('head', '<header>СВОЯ</header>');
+        same('<header>СВОЯ</header>', $see()[0], 'шаблон без блоков, код тот же');
         Fixture::enter(Fixture::$site = Fixture::$other);
         $off();
     } finally {
@@ -488,6 +488,32 @@ test('kept.site', function () use ($area, $see, $off) {
     ok($site->save(false), 'сайт');
     Fixture::enter($site);
     same('<header>Другое имя</header>', $see()[0]);
+    // Показ начался до правки: запись сайта у него прежняя, а сброс кеша уже случился. Своё он выведет, но следующим не оставит.
+    $old = CmsSite::findOne(Fixture::$site->id);
+    $site->name = 'Ещё новее';
+    ok($site->save(false), 'сайт');
+    Fixture::enter($old);
+    same('<header>Другое имя</header>', $see()[0]);
+    Fixture::enter($site);
+    same('<header>Ещё новее</header>', $see()[0]);
+    $off();
+});
+test('kept.tags', function () use ($area, $see, $off, $isKept) {
+    // Шапка без блоков: её сбрасывают кнопка админки, настройки сайта, описание полей, а с логотипом — ещё тема и файлы.
+    $id = (int) Fixture::$site->id;
+    foreach (['<header>x</header>' => [true, true, true, false, false], '<header><img src="{{ site.logo | thumb: 50, 50 }}" alt="">x</header>' => [true, true, true, true, true]] as $item => $right) {
+        $area('head', $item);
+        visit('blog');
+        $see();
+        same($right, array_map(function (string $tag) use ($see, $isKept) {
+            $see();
+            usleep(1000);
+            DataTags::invalidate([$tag]);
+            $see();
+
+            return !$isKept();
+        }, [Fixture::$site->getCacheTag(), DataTags::site(), DataTags::schema(), DataTags::theme($id), DataTags::files()]), $item);
+    }
     $off();
 });
 test('kept.shown', function () use ($area, $see, $off, $store, $stored) {

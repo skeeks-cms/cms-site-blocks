@@ -69,6 +69,7 @@ final class ViewService extends Service
 
         return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + [
             'common' => [...self::COMMON, 'loop.index', 'loop.first', 'loop.last', 'loop.count'],
+            'wrapper' => ['items' => 'элементы', 'count' => 'сколько выведено', 'total' => 'сколько подходит всего, без limit; обёртка с одним числом, без items, записей не загружает'],
             'tags' => ['if', 'unless', 'case', 'for', 'tablerow', 'break', 'continue', 'assign', 'render', 'raw', 'comment'],
             'functions' => $functions,
             'example' => ['item' => '<article class="card"><a href="{{ item.url }}">{{ item.name }}</a></article>', 'wrapper' => '<div class="cards">{{ items }}</div>',

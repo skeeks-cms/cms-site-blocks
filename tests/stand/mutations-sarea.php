@@ -34,7 +34,7 @@ return [
     'логотип: адрес без файла уменьшить — ошибка' => ['BlockHost.php', "empty(\$image['file_id']) && ", 'false && ', 'logos', 'logo.address'],
     'логотип: белый фон вместо прозрачного' => ['BlockHost.php', "['ta' => 0]", '[]', 'logos', 'logo.thumb'],
     // год
-    'год: не по времени сайта' => [$SB, '(int) Period::now($this->at)', "(int) gmdate('Y', \$this->at ?? time())", 'logos', 'year'],
+    'год: не по времени сайта' => [$SB, "\$facts['year'] ? ['year' => (int) Period::now(\$this->at)]", "\$facts['year'] ? ['year' => (int) gmdate('Y', \$this->at ?? time())]", 'logos', 'year'],
     'год: кеш переживает новый год' => [$SB, "\$facts['year'] ? \$variables['site']['year'] : 0, ", '', 'logos', 'year'],
     // политика
     'политика: слова без ссылки' => [$AA, "if (\$token['type'] === 'text' && \$link !== null) {", "if (\$token['type'] === 'text') {\n                    if (self::isPolicy(substr(\$sample, \$token['start'], \$token['end'] - \$token['start']))) { return true; }", 'logos', 'policy'],
