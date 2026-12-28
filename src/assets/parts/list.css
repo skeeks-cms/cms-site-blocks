@@ -1,5 +1,4 @@
 /* Готовые части списка. Вид задаёт CSS автора: здесь только то, без чего они не работают. */
-[data-sx-hidden] { display: none !important; }
 [data-sx-marked] { outline: 3px solid var(--site-color-primary, #0185c8); outline-offset: 2px; }
 .sx-part-choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .sx-part-choices__button { box-sizing: border-box; min-height: 44px; padding: 8px 16px; border: 1px solid currentColor; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
