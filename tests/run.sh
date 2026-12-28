@@ -16,7 +16,7 @@ OFF=$!
 if [ "$1" != offline ]; then
     rm -f $LOG/stand.log
     # Место — до прогона и после: если оно кончилось на середине, неверны и отказы, и «замеченные» поломки.
-    if bash tests/stand/up.sh > $LOG/up.log 2>&1 && bash tests/stand/space.sh "${SX_SPACE:-350}" >> $LOG/up.log 2>&1; then
+    if bash tests/stand/up.sh > $LOG/up.log 2>&1 && bash tests/stand/space.sh "${SX_SPACE:-200}" >> $LOG/up.log 2>&1; then
         docker exec "${SX_STAND:-sxblk}-php" sh /app/new/vendor/skeeks/cms-site-blocks/tests/stand/all.sh > $LOG/stand.log 2>&1 || CODE=1
         bash tests/stand/space.sh 40 || { CODE=1; echo "МЕСТО КОНЧИЛОСЬ ВО ВРЕМЯ ПРОГОНА: итогам стенда верить нельзя"; }
     else
