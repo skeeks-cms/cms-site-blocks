@@ -189,7 +189,8 @@ test('menu.items', function () {
     $foreign = Fixture::$trees[Fixture::$other->id.'/blog']->id;
     same([['section.unknown'], [], ['section.unknown']], $check("items=\"$foreign\""), 'раздел чужого сайта');
     same('', $see("items=\"$foreign\""));
-    CmsTree::deleteAll(['id' => [$deep->id, Fixture::$trees["$site/blog/tips/one/two"]->id]]);
+    CmsTree::deleteAll(['id' => Fixture::$trees["$site/blog/tips/one/two"]->id]);
+    CmsTree::deleteAll(['id' => $deep->id]);
     visit(null);
     Yii::$app->cache->flush();
 });

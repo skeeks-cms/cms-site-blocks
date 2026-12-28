@@ -30,4 +30,5 @@ run content-create CONTENT_CREATE_TEST=local php cms-mcp/tests/content-create.ph
 run theme-activate THEME_ACTIVATE_TEST=local php cms-mcp/tests/theme-activate.php
 run page-templates PAGE_TEMPLATES_TEST=local php cms-mcp/tests/page-templates.php
 run content-properties CONTENT_PROPERTIES_TEST=local php cms-mcp/tests/content-properties.php
+run tree-properties TREE_PROPERTIES_TEST=local php cms-mcp/tests/tree-properties.php
 exit $code
