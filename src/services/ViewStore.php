@@ -514,6 +514,35 @@ final class ViewStore
         return $view;
     }
 
+    /** Опубликованные редакции этих шаблонов. @param list<string> $codes @return array<int, int> редакция => шаблон */
+    public function versions(array $codes): array
+    {
+        $this->load();
+        $result = [];
+        foreach (array_intersect_key($this->published, array_flip($codes)) as $view) {
+            $view['active'] && $view['version'] and $result[$view['version']] = $view['id'];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Тексты нескольких редакций одним запросом. Редакции, которой у шаблона нет, нет и в ответе.
+     *
+     * @param array<int, int> $versions редакция => шаблон
+     * @param list<int> $known эти уже прочитаны
+     * @return array<int, array<string, string>>
+     */
+    public function texts(array $versions, array $known = []): array
+    {
+        $result = [];
+        foreach (CmsSiteViewVersion::find()->andWhere(['id' => array_values(array_diff(array_keys($versions), $known))])->all() as $version) {
+            (int) $version->cms_site_view_id === (int) $versions[(int) $version->id] and $result[(int) $version->id] = $version->parts();
+        }
+
+        return $result;
+    }
+
     /** @return array<string, string> */
     public function parts(int $viewId, int $versionId): array
     {

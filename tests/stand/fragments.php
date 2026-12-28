@@ -130,7 +130,7 @@ test('fragment.queries', function () {
     $cold = queries(fn () => show(block(news('view="cards" limit="60"'))));
     $warm = queries(fn () => show(block(news('view="cards" limit="60"'))));
     echo '  | шаблон с фрагментом во фрагменте: '.count($cold).', из кеша — '.count($warm)."\n";
-    same(2, count(preg_grep('~cms_site_view_version` WHERE `id` IN|cms_site_view_version` WHERE `id`=~', $cold)), 'по запросу на уровень: '.implode("\n", $cold));
+    same(3, count(preg_grep('~cms_site_view_version` WHERE `id` IN|cms_site_view_version` WHERE `id`=~', $cold)), 'сам шаблон и по запросу на уровень: '.implode("\n", $cold));
     same(1, count($warm));
 });
 

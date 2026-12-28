@@ -118,8 +118,9 @@ final class AreaPart
         $params = ['limit' => 60] + array_intersect_key($this->args, ['root' => 1]);
         try {
             $rule = $source->cache($params, $this->context);
-            $html = $this->cache->remember(['part-menu', (int) $this->context->site->id, $rule->variant, $params, \Yii::$app->language, $this->address], [...$rule->tags, DataTags::site(), $this->context->site->getCacheTag()],
-                fn () => $this->items($source->load($params, $this->context)->items));
+            $branch = $source->branch($params, $this->context);
+            $html = $this->cache->remember(['part-menu', (int) $this->context->site->id, $branch, $params, \Yii::$app->language, $this->address], [...$rule->tags, DataTags::site(), $this->context->site->getCacheTag()],
+                fn () => $this->items($source->load($params, new SourceContext($this->context->site, $this->cache, ['item.name', 'item.url', 'item.open', 'item.active', 'item.items[].name'], $this->context->page))->items));
         } catch (BlockError $error) { // раздел выключили: шапка из-за этого не пропадает
             $this->context->notice('part.menu', 'Меню для телефона не выведено: '.$error->getMessage());
 

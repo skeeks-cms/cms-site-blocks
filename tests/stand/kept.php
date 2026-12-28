@@ -125,14 +125,14 @@ test('kept.hit', function () use ($store, $db, $area, $see, $fresh, $isKept, $st
         visit($dir);
         $see();
     }
-    same(10, count($stored()), 'меню и там и там: копий столько, сколько открытых веток');
+    same(6, count($stored()), 'подвал отметок не берёт — он один, шапок — по веткам');
     foreach ([null, null, null] as $n => $dir) { // случайные адреса: страница ошибки
         Yii::$app->errorHandler->exception = new yii\web\NotFoundHttpException("нет $n");
         $_SERVER['REQUEST_URI'] = '/x'.random_int(1, 1e9);
         $see();
         Yii::$app->errorHandler->exception = null;
     }
-    same(10, count($stored()), 'случайный адрес кеш не раздувает');
+    same(6, count($stored()), 'случайный адрес кеш не раздувает');
     $_SERVER['REQUEST_URI'] = '/';
     $off();
 });

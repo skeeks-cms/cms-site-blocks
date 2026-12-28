@@ -20,6 +20,9 @@ final class Sections
         return self::pick($rows, $ref) ?? throw new BlockError('section.unknown', "Действующего раздела «{$ref}» на сайте нет");
     }
 
+    /** Что нужно меню от раздела, кроме места в дереве. */
+    private const MENU = ['id', 'pid', 'pids', 'level', 'priority', 'code', 'dir', 'name', 'cms_site_id', 'active', 'redirect', 'redirect_tree_id'];
+
     /** Раздел среди прочитанных: сначала по пути, затем по коду и номеру. @param list<CmsTree> $rows */
     private static function pick(array $rows, string $ref): ?CmsTree
     {
@@ -44,7 +47,7 @@ final class Sections
      */
     public static function named(array $refs, int $siteId): array
     {
-        $rows = CmsTree::find()->select(['id', 'pid', 'pids', 'level', 'code', 'dir', 'name', 'cms_site_id', 'active'])->andWhere(['cms_site_id' => $siteId])
+        $rows = CmsTree::find()->select(self::MENU)->andWhere(['cms_site_id' => $siteId])
             ->andWhere(['or', ['dir' => $refs], ['code' => $refs], ['id' => array_map('intval', array_filter($refs, 'ctype_digit'))]])->limit(20 * count($refs))->all();
         $active = array_filter($rows, fn ($tree) => $tree->active === 'Y');
         $result = [];
@@ -66,24 +69,41 @@ final class Sections
      */
     public static function below(CmsTree $tree, int $levels = 100): array
     {
-        return self::belowAll([$tree], $levels);
+        $result = [];
+        foreach (self::open([$tree], self::inside([$tree], $levels)->select(['id', 'pid', 'level'])->asArray()->all()) as $id => $row) {
+            $result[$id] = ['id' => $id, 'pid' => (int) $row['pid'], 'level' => (int) $row['level']];
+        }
+
+        return $result;
     }
 
-    /** То же для нескольких разделов одного сайта одним запросом. @param list<CmsTree> $trees */
-    public static function belowAll(array $trees, int $levels): array
+    /**
+     * То же для нескольких разделов одного сайта, сразу моделями для меню: одним запросом.
+     *
+     * @param list<CmsTree> $trees @return array<int, CmsTree>
+     */
+    public static function treesBelow(array $trees, int $levels): array
     {
-        if (!$trees) {
-            return [];
-        }
-        $rows = CmsTree::find()->select(['id', 'pid', 'level'])->andWhere(['cms_site_id' => $trees[0]->cms_site_id, 'active' => 'Y'])
+        return $trees ? self::open($trees, self::inside($trees, $levels)->select(self::MENU)->all()) : [];
+    }
+
+    /** @param list<CmsTree> $trees */
+    private static function inside(array $trees, int $levels): \skeeks\cms\query\CmsActiveQuery
+    {
+        return CmsTree::find()->andWhere(['cms_site_id' => $trees[0]->cms_site_id, 'active' => 'Y'])
             ->andWhere(['or', ...array_map(fn ($tree) => ['and', ['like', 'pids', $tree->pids.'/%', false], ['<=', 'level', $tree->level + $levels]], $trees)])
-            ->orderBy(['level' => SORT_ASC, 'id' => SORT_ASC])->asArray()->all();
+            ->orderBy(['level' => SORT_ASC, 'id' => SORT_ASC]);
+    }
+
+    /** Только те, до которых ведут действующие. @param list<CmsTree> $trees @param list<array|CmsTree> $rows сначала верхние */
+    private static function open(array $trees, array $rows): array
+    {
         $open = array_fill_keys(array_map(fn ($tree) => (int) $tree->id, $trees), true);
         $result = [];
         foreach ($rows as $row) {
             if (isset($open[(int) $row['pid']])) {
                 $open[(int) $row['id']] = true;
-                $result[(int) $row['id']] = ['id' => (int) $row['id'], 'pid' => (int) $row['pid'], 'level' => (int) $row['level']];
+                $result[(int) $row['id']] = $row;
             }
         }
 

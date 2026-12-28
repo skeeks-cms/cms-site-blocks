@@ -127,7 +127,7 @@ final class AreaAdvice
                 $params[$name] = $source->params()[$name]->parse($name, $text);
             }
 
-            return self::nested($source->load($params, new SourceContext($this->context->site, $this->context->cache, [], $this->context->page))->items);
+            return self::nested($source->load($params, new SourceContext($this->context->site, $this->context->cache, ['item.items'], $this->context->page))->items);
         } catch (BlockError) {
             return true; // меню не выводится: об этом скажет проверка, а о ссылке судить не по чему
         }

@@ -51,7 +51,7 @@ final class MenuSource implements SourceInterface, CheckedParams, CountedSource
 
     public function load(array $params, SourceContext $context): ItemList
     {
-        ['nodes' => $nodes, 'top' => $top, 'missing' => $missing] = $this->tree($params, $context);
+        ['nodes' => $nodes, 'top' => $top, 'missing' => $missing] = $this->tree($params, $context, self::isDeep($context));
         // Одной строкой: у блока на каждый код — одно замечание.
         $missing and $context->notice('menu.item', 'Пунктов меню нет. '.implode('; ', $missing));
         if (count($nodes) >= self::TOTAL) {
@@ -112,19 +112,45 @@ final class MenuSource implements SourceInterface, CheckedParams, CountedSource
             }
         }
 
-        return new CacheRule($tags, $this->branch($params, $context));
+        return new CacheRule($tags, self::isMarked($context) ? $this->branch($params, $context) : '');
+    }
+
+    /** Берёт ли шаблон отметки открытого пункта. Не берёт — меню у всех страниц одно. */
+    public static function isMarked(SourceContext $context): bool
+    {
+        return self::usesAny($context, ['active', 'open']);
+    }
+
+    /** Нужны ли подразделы: их выводит шаблон или по ним видно, что открыта страница внутри. */
+    private static function isDeep(SourceContext $context): bool
+    {
+        return self::isMarked($context) || $context->uses('items');
+    }
+
+    /** @param list<string> $fields */
+    private static function usesAny(SourceContext $context, array $fields): bool
+    {
+        foreach (self::PATHS as $path) {
+            foreach ($fields as $field) {
+                if ($context->uses(ContentRecords::join($path, $field))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /** Пунктов первого уровня. */
     public function total(array $params, SourceContext $context): int
     {
-        return count($this->tree($params, $context)['top']);
+        return count($this->tree($params, $context, self::isDeep($context))['top']);
     }
 
     /** Какая ветка меню открыта: чем одна страница отличается для него от другой. */
     public function branch(array $params, SourceContext $context): string
     {
-        $marks = $this->marks($this->tree($params, $context)['nodes']);
+        $marks = $this->marks($this->tree($params, $context, true)['nodes']);
 
         return implode(',', array_map(fn ($id, $mark) => "$id:$mark", array_keys($marks), $marks));
     }
@@ -158,16 +184,17 @@ final class MenuSource implements SourceInterface, CheckedParams, CountedSource
     /**
      * Пункты без отметок: они одни для всех страниц.
      *
+     * @param bool $deep вместе с подразделами
      * @return array{nodes: array<int, array{pid: int, name: string, url: ?string, target: int}>, top: list<int>, missing: list<string>}
      *     nodes — в порядке меню, top — первый уровень, missing — почему нет названных разделов
      */
-    private function tree(array $params, SourceContext $context): array
+    private function tree(array $params, SourceContext $context, bool $deep): array
     {
         self::assertOne($params);
         $siteId = (int) $context->site->id;
-        $key = ['menu', $siteId, $params['root'] ?? '', $params['items'] ?? [], \Yii::$app->language, (string) \Yii::$app->urlManager->baseUrl, $context->site->url];
+        $key = ['menu', $siteId, $params['root'] ?? '', $params['items'] ?? [], $deep, \Yii::$app->language, (string) \Yii::$app->urlManager->baseUrl, $context->site->url];
 
-        return $context->cache->remember($key, [DataTags::tree($siteId), DataTags::site(), $context->site->getCacheTag()], function () use ($params, $siteId) {
+        return $context->cache->remember($key, [DataTags::tree($siteId), DataTags::site(), $context->site->getCacheTag()], function () use ($params, $siteId, $deep) {
             $missing = $top = [];
             if (isset($params['items'])) {
                 foreach (Sections::named($params['items'], $siteId) as $found) {
@@ -177,14 +204,19 @@ final class MenuSource implements SourceInterface, CheckedParams, CountedSource
                         $top[(int) $found->id] = $found;
                     }
                 }
-                $below = Sections::belowAll(array_values($top), self::LEVELS - 1);
+                $trees = $top;
+                $from = $deep ? array_values($top) : [];
+                $levels = self::LEVELS - 1;
             } else {
                 $root = isset($params['root']) ? Sections::find($params['root'], $siteId) : SectionSource::root($siteId);
-                $below = $root ? Sections::below($root, self::LEVELS) : [];
+                $trees = [];
+                $from = $root ? [$root] : [];
+                $levels = $deep ? self::LEVELS : 1;
             }
-            $ids = array_keys($top + $below);
-            $trees = $ids ? CmsTree::find()->select(['id', 'pid', 'name', 'code', 'dir', 'level', 'cms_site_id', 'redirect', 'redirect_tree_id'])
-                ->andWhere(['id' => $ids])->orderBy(['level' => SORT_ASC, 'priority' => SORT_ASC, 'id' => SORT_ASC])->limit(self::TOTAL)->all() : [];
+            // Порядок меню — уровень, «Сортировка», номер; раздел, который выбран и сам, и внутри другого, здесь один.
+            $trees += Sections::treesBelow($from, $levels);
+            uasort($trees, fn ($a, $b) => [(int) $a->level, (int) $a->priority, (int) $a->id] <=> [(int) $b->level, (int) $b->priority, (int) $b->id]);
+            $trees = array_slice($trees, 0, self::TOTAL, true);
             $urls = Sections::urls($trees);
             $nodes = [];
             foreach ($trees as $tree) {

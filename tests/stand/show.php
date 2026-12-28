@@ -255,7 +255,7 @@ test('menu.deep', function () {
         $made[] = $parent = Fixture::tree(Fixture::$site, $parent, $code, strtoupper($code));
     }
     Yii::$app->cache->flush();
-    $items = (new skeeks\siteblocks\source\MenuSource)->load(['items' => ['blog', 'blog/tips/a/b'], 'limit' => 60], new skeeks\siteblocks\source\SourceContext(Fixture::$site, new skeeks\siteblocks\cache\BlockCache(Yii::$app->cache, 60), []))->items;
+    $items = (new skeeks\siteblocks\source\MenuSource)->load(['items' => ['blog', 'blog/tips/a/b'], 'limit' => 60], new skeeks\siteblocks\source\SourceContext(Fixture::$site, new skeeks\siteblocks\cache\BlockCache(Yii::$app->cache, 60), ['item.items']))->items;
     $names = fn (array $items) => implode(' ', array_map(fn ($item) => $item['name'].($item['items'] ? '('.implode(' ', array_map(fn ($inner) => $inner['name'].($inner['items'] ? '['.implode(' ', array_map(fn ($last) => $last['name'].count($last['items']), $inner['items'])).']' : ''), $item['items'])).')' : ''), $items));
     same('Блог(Советы[A0]) B(C)', $names($items));
     foreach (array_reverse($made) as $tree) {
@@ -293,6 +293,11 @@ test('menu.props', function () {
     $rich = queries(fn () => show(block('type="menu" view="mp"')));
     $of = fn (array $list, string $piece) => count(array_filter($list, fn ($sql) => str_contains($sql, $piece)));
     same([0, 0, 2, 2], [$of($plain, 'FROM `cms_tree_property`'), $of($plain, 'description_short'), $of($rich, 'FROM `cms_tree_property`'), $of($rich, 'description_short')], 'только названное и по запросу на уровень');
+    // Отметок шаблон не берёт — меню у всех страниц одно; подразделов нет — о них не спрашивают.
+    view('mo', 'menu', '{{ item.name }};');
+    Yii::$app->cache->flush();
+    $one = queries(function () { foreach (['blog', 'uslugi', 'blog/tips'] as $i => $dir) { visit($dir); show(block('type="menu" items="blog|uslugi" view="mo"')); same($i > 0, Yii::$app->siteBlocks->results()[0]->cached, $dir); } visit(null); });
+    same([1, 0], [$of($one, 'FROM `cms_tree` WHERE (`cms_site_id`'), $of($one, 'LIKE')], implode("\n", $one));
     // Поле сменили — меню новое сразу.
     show(block('type="menu" items="uslugi" view="mp"'));
     $record = skeeks\cms\models\CmsTreeProperty::findOne(['element_id' => $ids[3], 'property_id' => $property]);
@@ -442,6 +447,22 @@ test('limit.page', function () {
 });
 
 // --- шаблоны
+test('views.texts', function () {
+    // Тексты шаблонов страницы — одним запросом; редакция, которая записана за другим шаблоном, чужого текста не отдаёт.
+    foreach (['t1', 't2', 't3'] as $code) {
+        view($code, 'content', "<b>$code</b>");
+    }
+    Yii::$app->cache->flush();
+    $html = block(news('view="t1" limit="1"')).block(news('view="t2" limit="1"')).block(news('view="t3" limit="1"'));
+    $sql = queries(function () use ($html) { same('<b>t1</b><b>t2</b><b>t3</b>', show($html)); });
+    same(1, count(preg_grep('~FROM `cms_site_view_version`~', $sql)), implode("\n", $sql));
+    $store = Fixture::page()->views();
+    [$one, $two] = [$store->find('t1'), $store->find('t2')];
+    same([(int) $one->current_version_id], array_keys($store->texts([(int) $one->current_version_id => (int) $one->id, (int) $two->current_version_id => (int) $one->id])));
+    same([], $store->texts([(int) $one->current_version_id => (int) $one->id], [(int) $one->current_version_id]), 'прочитанное второй раз не читается');
+    Yii::$app->db->createCommand()->update('{{%cms_site_view}}', ['current_version_id' => $two->current_version_id], ['id' => $one->id])->execute();
+    same('error:view.version', reason(block(news('view="t1"'))));
+});
 test('views.versions', function () {
     $store = Fixture::page()->views();
     $view = view('post', 'content', ['item' => '<b>1</b>', 'css' => 'b{}', 'js' => 'alert(1)']);

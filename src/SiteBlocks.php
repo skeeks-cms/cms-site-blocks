@@ -166,6 +166,8 @@ class SiteBlocks extends Component
     private int $engineSite = 0;
     /** @var array<int, array<string, string>> */
     private array $texts = [];
+    /** @var array<int, int> редакция => шаблон: блоки, которые стоят рядом и чьи тексты ещё могут понадобиться */
+    private array $named = [];
     private int $count = 0;
     private string $mark;
     private ?TemplateEngine $engine = null;
@@ -451,7 +453,10 @@ class SiteBlocks extends Component
         foreach ($template as $piece) {
             $piece instanceof BlockTag and $codes[] = $piece->attributes['view'] ?? '';
         }
-        $codes and $this->views()->preload($codes);
+        if ($codes) {
+            $this->views()->preload($codes);
+            $this->named += $this->views()->versions($codes);
+        }
 
         $pieces = $spare = [];
         $textAt = null;
@@ -676,6 +681,7 @@ class SiteBlocks extends Component
         }
         $notices = [...$facts['notices'], ...array_map(fn (Issue $issue) => [$issue->code, (string) $issue], $result->notices), ...$context->notices];
         $before = count($context->notices);
+        $this->named += $views->versions(array_map(fn (BlockTag $tag) => $tag->attributes['view'] ?? '', array_filter($template, fn ($piece) => $piece instanceof BlockTag)));
         [$pieces, $spare, $keep] = $this->areaPieces($template, $context, $cache, $trace);
         [$html, $problem] = $this->closed($pieces);
         if ($problem && $spare) {
@@ -873,7 +879,7 @@ class SiteBlocks extends Component
         $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl, $this->isolated || $this->drafts);
         $this->script = new PageScript;
         $this->count = 0;
-        $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = [];
+        $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = $this->named = [];
     }
 
     /** Доверенный HTML с выполненными блоками. Без блоков — тот же текст, байт в байт. */
@@ -993,6 +999,7 @@ class SiteBlocks extends Component
         if ($codes) {
             try {
                 $this->views()->preload($codes);
+                $this->named += $this->views()->versions($codes);
             } catch (\Throwable) {
                 // Та же ошибка вернётся у самого блока и попадёт в журнал с его тегом.
             }
@@ -1093,7 +1100,7 @@ class SiteBlocks extends Component
                     $this->trace->depend($dependency = $depend());
                     $this->trace->views += array_fill_keys(array_map('strval', [$code, ...array_keys($facts['fragments'])]), true);
                     $this->trace->year = $this->trace->year || $facts['year'];
-                    $source instanceof MenuSource and $this->trace->menus[isset($params['items']) ? 'items:'.implode('|', $params['items']) : 'root:'.($params['root'] ?? '')] = array_intersect_key($params, ['root' => 1, 'items' => 1]);
+                    $source instanceof MenuSource && MenuSource::isMarked($context) and $this->trace->menus[isset($params['items']) ? 'items:'.implode('|', $params['items']) : 'root:'.($params['root'] ?? '')] = array_intersect_key($params, ['root' => 1, 'items' => 1]);
                 }
             }
             if ($rule) {
@@ -1423,7 +1430,13 @@ class SiteBlocks extends Component
     /** @return array<string, string> текст редакции: за показ он нужен не один раз */
     private function text(array $view, CmsSite $site): array
     {
-        return $this->texts[$view['version']] ??= $this->views($site)->parts($view['id'], $view['version']);
+        if (!isset($this->texts[$view['version']])) {
+            // Не готов один блок — обычно не готовы и соседи: тексты всех названных шаблонов читаются одним запросом.
+            $this->texts += $this->views($site)->texts([$view['version'] => $view['id']] + $this->named, array_keys($this->texts));
+            $this->named = [];
+        }
+
+        return $this->texts[$view['version']] ?? throw new BlockError('view.version', 'Редакции шаблона нет');
     }
 
     /**

@@ -29,6 +29,10 @@ return [
     'меню: краткий текст грузится всегда' => [$MS, '$ids && $context->uses($intro) ?', '$ids ?', 'show', 'menu.props'],
     'меню: код в кратком тексте' => [$MS, '$context->html($texts[$id]->description_short)', '$texts[$id]->description_short', 'show', 'menu.props'],
     'шапка: ключ без выбранных разделов' => [$SB, "array_intersect_key(\$params, ['root' => 1, 'items' => 1]);\n                }", "array_intersect_key(\$params, ['root' => 1]);\n                }", 'kept', 'kept.items'],
+    'меню: копия на каждую ветку без нужды' => [$MS, "self::isMarked(\$context) ? \$this->branch(\$params, \$context) : ''", '$this->branch($params, $context)', 'show', 'menu.props'],
+    'меню: отметки не замечены' => [$MS, "return self::usesAny(\$context, ['active', 'open']);", 'return false;', 'kept', 'kept.oracle.plain'],
+    'меню для телефона: ветка не в ключе' => ['page/AreaPart.php', '(int) $this->context->site->id, $branch, $params,', '(int) $this->context->site->id, $params,', 'area', 'area.menu'],
+    'тексты: редакция чужого шаблона' => ['services/ViewStore.php', "(int) \$version->cms_site_view_id === (int) \$versions[(int) \$version->id] and ", '', 'show', 'views.texts'],
     // мелкие правки
     'SVG: самозакрытый тег открыт' => ['html/Markup.php', "\$token['selfClosing'] && (\$token['name'] === 'svg' || \$token['name'] === 'math' || SectionHtml::isForeign(\$stack))", 'false', 'show', 'markup.svg'],
     'SVG: обычный <div/> закрыт' => ['html/Markup.php', "(\$token['name'] === 'svg' || \$token['name'] === 'math' || SectionHtml::isForeign(\$stack))", 'true', 'show', 'markup.svg'],
