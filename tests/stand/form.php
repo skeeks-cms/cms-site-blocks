@@ -233,6 +233,33 @@ test('form.whole', function () use ($tag, $form) {
     same(['internal', []], [$page->results()[0]->code, Yii::$app->view->js]);
 });
 
+test('form.file', function () {
+    $folder = sys_get_temp_dir().'/sx-file-'.getmypid();
+    @mkdir($folder);
+    file_put_contents($path = "$folder/мой план.txt", 'plan');
+    $problem = function (array $rule, mixed $value) : ?string {
+        $model = new yii\base\DynamicModel(['file' => $value]);
+        (new skeeks\cms\validators\FileValidator($rule + ['attributes' => ['file'], 'skipOnEmpty' => false]))->validateAttributes($model);
+
+        return $model->getFirstError('file');
+    };
+    try {
+        foreach ([['minSize' => 100], ['maxSize' => 1], ['extensions' => ['png']], ['mimeTypes' => ['image/png']]] as $rule) {
+            foreach ([[$rule, $path], [$rule + ['maxFiles' => 3], [$path]]] as [$all, $value]) {
+                $text = (string) $problem($all, $value);
+                ok(!isset($rule['minSize']) && !isset($rule['maxSize']) || str_contains($text, '«мой план.txt»'), $text);
+                ok($text !== '' && !str_contains($text, $folder), json_encode($rule).": $text");
+            }
+        }
+        $text = (string) $problem(['maxFiles' => 2], [$path, $path, $path]);
+        ok($text !== '' && !str_contains($text, $folder), $text);
+        // Подходящий файл проходит, как и прежде: содержимое и расширение читаются у самого файла.
+        same([null, null], [$problem(['extensions' => ['txt'], 'maxSize' => 100, 'minSize' => 1], $path), $problem(['maxFiles' => 2, 'extensions' => ['txt']], [$path])]);
+    } finally {
+        unlink($path);
+        rmdir($folder);
+    }
+});
 test('favicon.action', function () {
     $folder = sys_get_temp_dir().'/sx-web-'.getmypid();
     @mkdir($folder);

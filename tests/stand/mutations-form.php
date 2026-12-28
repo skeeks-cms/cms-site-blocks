@@ -42,6 +42,7 @@ return [
     'форма в форме: обёртка шаблона' => ['html/TemplateBlocks.php', "\$form = \$token['type'] === 'open';", '$form = false;', 'form', 'form.places'],
     'форма в форме: шаблон страницы' => [$SB, '($this->sampleOf($blocks->blocks[(int) $m[1]]) ?: HtmlSamples::PLACE)', 'HtmlSamples::PLACE', 'form', 'form.places'],
     'форма в форме: внутри чужой обёртки' => [$SB, "if (!\$isInner && isset(\$tag->attributes['view'])) {", 'if (false) {', 'form', 'form.places'],
+    'файл: имя в сообщении проверки' => ['cms:validators/FileValidator.php', 'StringHelper::basename($value)', '$value', 'form', 'form.file'],
     'значок: вид по расширению' => ['cms:models/CmsSite.php', 'if (!in_array($type, $types, true)) {', 'if (true) {', 'form', 'favicon.action'],
     'значок: нет файла — ошибка' => ['cms:models/CmsSite.php', "if (\$path === '' || !is_file(\$path) || !is_readable(\$path)) {", 'if (false) {', 'form', 'favicon.action'],
     'значок: без метки' => ['cms:controllers/FaviconController.php', "=== 'ico',\n                'cacheControlHeader'", "=== 'x',\n                'cacheControlHeader'", 'form', 'favicon.action'],
