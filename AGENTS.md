@@ -174,11 +174,16 @@
 95. **Меню спрашивает только нужное шаблону**: нет `active` и `open` — отметка в ключ не входит (`MenuSource::isMarked()`), нет ни их, ни `items` — подразделы не читаются. Кто выводит отметки мимо шаблона (`AreaPart`), берёт `branch()` сам.
 96. Обёртка без `{{ items }}` (`facts()['bare']`) записей не загружает: их считает `CountedSource::total()`. У такого блока нет ни признаков элементов, ни разметки вопросов.
 97. `Markup` и `SectionHtml` судят о SVG одним правилом (`SectionHtml::isForeign()`): «/» закрывает тег только там.
+98. **Заголовок и описание** (`SiteBlocks::metaText()`) показываются в скобках `remembered()` и `restore()` с `isAssembling`: от показа на странице не остаётся ни стилей, ни счёта блоков (по нему страница получает палитру), ни вопросов.
+    Свой `Budget` у каждого поля: потраченное заголовком не должно сделать показ страницы «не свежим». Текст берёт `VisibleText`, и это уже не HTML. Из него убраны «<» перед `sx-` и «[» перед `sx`: название записи не должно дать ни блок, ни прежнюю разметку.
+99. `checkMeta()` показывает поле на той странице, чьё оно (`opened`), вместе с шаблонами набора. Ошибки блоков здесь мешают публикации, в тексте страницы они только предупреждения: испорченный заголовок увидит поисковик.
+100. Поля, входящие в набор, перечислены в `PageView::RECORD_TEXTS`: история ядра (`treeFields`, `elementFields`), `DraftTools`, `Usage`.
+101. Скрытые контакты (`is_active`) отсеивает сам `ContactsSource`: он читает таблицы мимо связей сайта. Метка та же, что у любой правки контакта, поэтому собранная шапка меняется сразу.
 
 ## Правила
 
 - `keepsuit/liquid` закреплён точно (0.14.1): `Peek` читает внутренние поля его узлов. Обновлять — только с полным набором.
-- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
+- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php`, `mutations-meta.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
 - Инструмент API лишний параметр не пропускает (`Service::only()`), а `change_set_id` принимает только тот, у кого он есть в схеме.
 - Новый источник ядра: `params()`, `type()` с подписями, метки в `DataTags::tags()`, испытания показа, чужого сайта, кеша и числа запросов.
 - Кнопка корзины и другие рабочие элементы — наследники `ElementTag`, их передают в `LiquidEngine` третьим параметром. Подключение от пакетов — Ш3.
