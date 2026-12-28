@@ -61,10 +61,20 @@ final class Fixture
         Yii::$app->controller = null;
         self::$key = 'b'.getmypid().dechex(random_int(4096, 65535));
         $db = Yii::$app->db;
+        // Замок шаблонов сайта, у которого их ещё нет, база ставит на весь пустой промежуток до соседнего сайта: у процессов, создавших сайты подряд, он был бы
+        // общим, и первые же шаблоны встретились бы во взаимной блокировке. Границы с шаблоном по краям оставляют каждому процессу свой промежуток.
+        $guard = function () use ($db): void {
+            $db->createCommand()->insert('{{%cms_site}}', ['name' => 'Граница', 'is_active' => 0, 'code' => null])->execute();
+            $db->createCommand()->insert('{{%cms_site_view}}', ['cms_site_id' => (int) $db->lastInsertID, 'code' => 'guard', 'name' => 'guard', 'source' => 'content', 'purpose' => 'card', 'is_active' => 0])->execute();
+        };
+        $db->createCommand("SELECT GET_LOCK('sx-fixture', 30)")->queryScalar();
+        $guard();
         foreach (['site', 'other'] as $name) {
             $db->createCommand()->insert('{{%cms_site}}', ['name' => "Сайт $name", 'is_active' => 1, 'code' => null, 'work_time' => '[{"day":["1","2","3","4","5"],"startHour":"09","startMinutes":"00","endHour":"18","endMinutes":"30"},{"day":["7"],"startHour":"10","startMinutes":"0","endHour":"15","endMinutes":"0"}]'])->execute();
             self::${$name} = CmsSite::findOne((int) $db->lastInsertID);
         }
+        $guard();
+        $db->createCommand("SELECT RELEASE_LOCK('sx-fixture')")->queryScalar();
         self::enter(self::$site);
         self::$image = (int) $db->createCommand("SELECT id FROM {{%cms_storage_file}} WHERE cluster_id='local' AND image_width > 700 AND extension IN ('jpg','png','webp') ORDER BY id LIMIT 1")->queryScalar();
 

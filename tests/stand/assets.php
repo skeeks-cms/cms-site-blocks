@@ -11,7 +11,16 @@ person();
 $theme = theme();
 $blog = Fixture::$trees[Fixture::$site->id.'/blog']->id;
 $first = Fixture::$ids['first'];
-$folder = Yii::getAlias('@webroot/uploads/site-blocks');
+// Папка файлов — своя: в общую в это же время пишут соседние наборы, а здесь важно, что не появилось ни одного лишнего файла. Для этого у процесса свой
+// корень сайта, где всё остальное — ссылки на настоящий; адреса на странице прежние.
+$real = Yii::getAlias('@webroot');
+$root = sys_get_temp_dir().'/sx-assets-'.getmypid();
+mkdir($folder = "$root/uploads/site-blocks", 0777, true);
+foreach ([...glob("$real/*"), ...glob("$real/uploads/*")] as $path) {
+    in_array($path, ["$real/uploads", "$real/uploads/site-blocks"], true) or symlink($path, $root.substr($path, strlen($real)));
+}
+Yii::setAlias('@webroot', $root);
+register_shutdown_function(fn () => exec('rm -rf '.escapeshellarg($root))); // ссылки убираются сами, а не то, на что они ведут
 
 /** Страница целиком, как её собирает макет: готовый HTML. $theme — настройки темы. */
 $page = function (string $html, array $settings = [], array $config = []): string {
