@@ -374,14 +374,15 @@ final class PlaceStore
 
     /**
      * Шаблоны шапки и подвала страницы: у каждого своё место ближайшего вверх раздела, затем место всего сайта. Место решает раньше состояния
-     * шаблона, как и у страниц записей. Запрос один на оба.
+     * шаблона, как и у страниц записей.
      *
      * @param list<int> $treeIds раздел страницы и все над ним, ближайший первым; пусто — у страницы раздела нет
      * @return array<string, array{id: int, code: string, source: string, purpose: string, version: int, active: bool}|null>
      */
     public function areasFor(array $treeIds): array
     {
-        $rows = $this->rows(['and', ['p.place' => array_keys(self::AREAS)], ['or', ['p.scope_type' => '', 'p.scope_id' => 0], ['p.scope_type' => 'tree', 'p.scope_id' => $treeIds]]]);
+        // Без черновиков они уже прочитаны вместе с шаблонами: своего запроса у шапки нет. Чужие разделы отбросит nearest().
+        $rows = $this->drafts ? $this->rows(['p.place' => array_keys(self::AREAS)]) : $this->views->areaRows();
         $result = [];
         foreach (self::AREAS as $area => $name) {
             $result[$area] = self::nearest(array_filter($rows, fn ($row) => $row['place'] === $area), $treeIds, $area);

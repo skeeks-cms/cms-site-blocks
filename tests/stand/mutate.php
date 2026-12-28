@@ -38,7 +38,7 @@ $mutations = [
     'чужой шаблон источника' => ['services/ViewStore.php', "\$view['source'] !== \$source || ", '', 'show', 'error.fallback'],
     'выключенный шаблон' => ['services/ViewStore.php', "if (!\$view['active']) {", 'if (false) {', 'show', 'views.publish'],
     'публикация без проверки' => ['services/ViewStore.php', 'if ($issues) {', 'if (false) {', 'show', 'views.publish'],
-    'шаблон чужого сайта' => ['services/ViewStore.php', "->andWhere(['cms_site_id' => \$this->siteId])->andWhere(\$where)->all(", "->andWhere(\$where)->orderBy(['id' => SORT_DESC])->all(", 'attack', 'attack.foreign'],
+    'шаблон чужого сайта' => ['services/ViewStore.php', "->andWhere(['v.cms_site_id' => \$this->siteId])->all(", "->orderBy(['v.id' => SORT_ASC])->all(", 'attack', 'attack.foreign'],
     'правка чужого шаблона' => ['services/ViewStore.php', '(int) $view->cms_site_id !== $this->siteId || ', '', 'show', 'views.publish'],
     'редакция чужого шаблона' => ['services/ViewStore.php', '$version && (int) $version->cms_site_view_id !== (int) $view->id', 'false', 'show', 'views.publish'],
     'редакция меняется' => ['models/CmsSiteViewVersion.php', 'if (!$insert) {', 'if (false) {', 'show', 'views.versions'],
@@ -126,11 +126,11 @@ $mutations = [
 
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
-// php mutate.php list — карта и выбор, php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
+// php mutate.php kept — собранная шапка в кеше, php mutate.php list — карта и выбор, php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };

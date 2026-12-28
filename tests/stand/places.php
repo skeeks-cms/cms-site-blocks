@@ -339,7 +339,7 @@ test('places.queries', function () use ($seen, $page, $place, $off, $revision) {
     $page('post', '<h1>{{ item.name }}</h1>');
     $place(['view' => 'post', 'revision' => $revision()]);
     $seen();
-    $list = array_filter(queries(fn () => $seen()), fn ($sql) => str_contains($sql, 'cms_site_view_place'));
+    $list = array_filter(queries(fn () => $seen()), fn ($sql) => (bool) preg_match('~FROM `cms_site_view_place`~', $sql));
     same(1, count($list), 'место — один запрос, истории в нём нет: '.implode("\n", $list));
     ok(!str_contains(implode('', $list), 'cms_site_view_place_version'), 'без чтения истории');
 });

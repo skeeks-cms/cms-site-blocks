@@ -16,10 +16,12 @@ use yii\db\Query;
  */
 final class ViewStore
 {
-    /** @var array<string, array|null> шаблоны, прочитанные в этом запросе */
+    /** @var array<string, array> шаблоны сайта, прочитанные в этом запросе: load() */
     private array $published = [];
     /** @var array<string, array{id: int, version: int}>|null */
     private ?array $fragments = null;
+    /** @var list<array> места шапки и подвала, прочитанные вместе с шаблонами */
+    private array $areaRows = [];
     private ?PlaceStore $places = null;
     /** @var array<string, string> код шаблона => fingerprint() */
     private array $prints = [];
@@ -435,45 +437,58 @@ final class ViewStore
         return $this->places()->placed($source, $scopes);
     }
 
-    /** Одним запросом читает шаблоны всех блоков текста, вместе с ними — указатели на фрагменты сайта. */
+    /** Шаблоны блоков текста. Читаются все разом (load()), поэтому шапка, подвал и текст страницы вместе стоят одного запроса. */
     public function preload(array $codes): void
     {
-        $codes = array_values(array_diff(array_unique(array_filter($codes, fn ($code) => Pcre::match('~^[a-z0-9][a-z0-9_-]{0,63}$~D', $code))), array_keys($this->published)));
-        if (!$codes) {
+        array_filter($codes) and $this->load();
+    }
+
+    /**
+     * Указатели всех шаблонов сайта и места его шапки и подвала — одним запросом, один раз за показ страницы. Текстов здесь нет: строки короткие.
+     */
+    private function load(): void
+    {
+        if ($this->fragments !== null) {
             return;
         }
-        $this->published += array_fill_keys($codes, null);
-        $where = ['code' => $codes];
-        if ($this->fragments === null) {
-            $this->fragments = [];
-            $where = ['or', $where, ['purpose' => 'fragment']];
-        }
-        $rows = (new Query)->select(['id', 'code', 'source', 'purpose', 'current_version_id', 'is_active'])->from(CmsSiteView::tableName())
-            ->andWhere(['cms_site_id' => $this->siteId])->andWhere($where)->all(CmsSiteView::getDb());
+        $rows = (new Query)->select(['v.id', 'v.code', 'v.source', 'v.purpose', 'v.current_version_id', 'v.is_active', 'place_id' => 'p.id', 'p.place', 'p.scope_type', 'p.scope_id'])
+            ->from(['v' => CmsSiteView::tableName()])
+            ->leftJoin(['p' => CmsSiteViewPlace::tableName()], ['and', 'p.cms_site_view_id = v.id', 'p.cms_site_id = v.cms_site_id', ['p.is_active' => 1, 'p.place' => array_keys(PlaceStore::AREAS)]])
+            ->andWhere(['v.cms_site_id' => $this->siteId])->all(CmsSiteView::getDb());
+        $this->published = $this->fragments = $this->areaRows = [];
         foreach ($rows as $row) {
-            $row['current_version_id'] = $this->drafts[(int) $row['id']] ?? $row['current_version_id'];
-            if ($row['purpose'] === 'fragment' && $row['is_active'] && $row['current_version_id']) {
-                $this->fragments[$row['code']] = ['id' => (int) $row['id'], 'version' => (int) $row['current_version_id']];
+            $view = ['id' => (int) $row['id'], 'code' => $row['code'], 'source' => $row['source'], 'purpose' => $row['purpose'], 'version' => $this->versionOf($row), 'active' => (bool) $row['is_active']];
+            $this->published[$row['code']] = $view;
+            if ($view['purpose'] === 'fragment' && $view['active'] && $view['version']) {
+                $this->fragments[$row['code']] = ['id' => $view['id'], 'version' => $view['version']];
             }
-            if (!in_array($row['code'], $codes, true)) {
-                continue;
+            if ($row['place_id']) {
+                $this->areaRows[] = ['id' => (int) $row['place_id'], 'place' => $row['place'], 'scope_type' => $row['scope_type'], 'scope_id' => (int) $row['scope_id'], 'on' => true, 'view' => $view];
             }
-            $this->published[$row['code']] = ['id' => (int) $row['id'], 'code' => $row['code'], 'source' => $row['source'], 'purpose' => $row['purpose'],
-                'version' => (int) $row['current_version_id'], 'active' => (bool) $row['is_active']];
         }
+        ksort($this->fragments);
+    }
+
+    /** Действующие места шапки и подвала в том виде, в каком их отдаёт PlaceStore; черновиков мест здесь нет. @return list<array> */
+    public function areaRows(): array
+    {
+        $this->load();
+
+        return $this->areaRows;
+    }
+
+    /** Всё, что в шаблоне может смениться, одной строкой: редакция, включён ли, для чего он. Нет шаблона — пусто. */
+    public function state(string $code): string
+    {
+        $this->load();
+
+        return implode('|', array_map('strval', $this->published[$code] ?? []));
     }
 
     /** @return array<string, array{id: int, version: int}> опубликованные фрагменты: код => редакция */
     public function fragments(): array
     {
-        if ($this->fragments === null) {
-            $this->fragments = [];
-            foreach (CmsSiteView::find()->andWhere(['cms_site_id' => $this->siteId, 'purpose' => 'fragment', 'is_active' => 1])->all() as $view) {
-                $version = (int) ($this->drafts[(int) $view->id] ?? $view->current_version_id);
-                $version and $this->fragments[$view->code] = ['id' => (int) $view->id, 'version' => $version];
-            }
-        }
-        ksort($this->fragments);
+        $this->load();
 
         return $this->fragments;
     }
@@ -481,7 +496,7 @@ final class ViewStore
     /** @return array{id: int, code: string, source: string, purpose: string, version: int, active: bool} что видит посетитель; текст редакции — отдельно */
     public function published(string $code, string $source): array
     {
-        $this->preload([$code]);
+        $this->load();
         $view = $this->published[$code] ?? null;
         if (!$view) {
             throw new BlockError('view.unknown', 'На сайте нет шаблона «'.mb_substr($code, 0, 64).'»');
