@@ -129,7 +129,8 @@ test('core.fields', function () use ($revisions, $blog, $stop) {
     }
     // без пакета у раздела — только тексты
     same(['description_short', 'description_full'], (new skeeks\cms\revision\Revisions)->fields('cms_tree'));
-    same(['description_short', 'description_full'], $revisions->fields('cms_content_element'));
+    same(['description_short', 'description_full', 'meta_title', 'meta_description'], $revisions->fields('cms_content_element'), 'с пакетом — ещё заголовок и описание');
+    same(['description_short', 'description_full'], (new skeeks\cms\revision\Revisions)->fields('cms_content_element'));
 });
 test('core.views', function () {
     // виды пакетов: предлагаются любой теме, свои у темы — важнее

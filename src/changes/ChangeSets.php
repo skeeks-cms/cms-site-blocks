@@ -415,7 +415,7 @@ final class ChangeSets
         $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($treeId, $by, $names, $shown, &$split) {
             $tree = $this->sections->tree($treeId);
             foreach ($set->items as $item) {
-                if ($this->kind($item)->page($item) === [Revisions::TREE, $treeId] && $item->field !== 'description_short') {
+                if ($this->kind($item)->page($item) === [Revisions::TREE, $treeId] && !in_array($item->field, ['description_short', ...SiteBlocks::META], true)) {
                     throw new ChangeError('split', "В наборе уже есть черновик этой страницы: {$this->label($item)}. Делить можно только нынешний текст сайта: уберите черновик или возьмите новый набор");
                 }
             }
@@ -575,7 +575,8 @@ final class ChangeSets
     /** Черновик сравнивается с тем, что правят: скрипт, который уже стоял, правке рядом не мешает. */
     private function assertNoNewScript(CmsSiteChangeSetItem $item, ?string $before, ?string $after): void
     {
-        if ($added = Executable::added($before, $after, $item->field)) {
+        // Из заголовка и описания берётся только текст: код там не выполняется.
+        if (!in_array($item->field, SiteBlocks::META, true) && $added = Executable::added($before, $after, $item->field)) {
             // Кусок бывает из чужого текста рядом с правкой: он виден тому, кто вправе его читать.
             $this->access->assert(self::SCRIPT, 'в тексте появляется или меняется то, что выполняет код'.($this->canRead($item) ? ': '.mb_substr(mb_scrub($added[0]), 0, 120) : ''));
         }
@@ -863,6 +864,9 @@ final class ChangeSets
                         $warnings[] = $this->kind($item)->title($item).' — '.$issue;
                     }
                 }
+                foreach ($item->kind === 'text' ? $this->texts()->meta($item, $after)['warnings'] : [] as $issue) {
+                    $warnings[] = $this->kind($item)->title($item).' — '.$issue;
+                }
             }
         }
         $pages = $this->pages($set->items, false);
@@ -892,6 +896,9 @@ final class ChangeSets
                 foreach ($after->textErrors($text, $field) as $issue) {
                     $errors[] = $this->label($item).($this->canRead($item) ? ' — '.$issue : ': форма внутри формы');
                 }
+            }
+            foreach ($item->kind === 'text' ? $this->texts()->meta($item, $after)['errors'] : [] as $issue) {
+                $errors[] = $this->label($item).($this->canRead($item) ? ' — '.$issue : ': ошибка в блоке');
             }
         }
 

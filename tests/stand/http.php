@@ -11,7 +11,7 @@ Fixture::enter($site);
 $user = person('Анна');
 $db->createCommand()->insert('{{%cms_oauth_client}}', ['client_id' => 'stand-'.bin2hex(random_bytes(4)), 'secret_hash' => 'x', 'name' => 'Помощник', 'is_active' => 1])->execute();
 $token = bin2hex(random_bytes(24));
-$db->createCommand()->insert('{{%cms_oauth_access_token}}', ['client_id' => $db->lastInsertID, 'cms_user_id' => $user->id, 'token_hash' => skeeks\cms\oauth2\models\CmsOauthAccessToken::hashToken($token), 'scopes' => json_encode([...SCOPES, 'cms.view.script']), 'expires_at' => time() + 3600])->execute();
+$db->createCommand()->insert('{{%cms_oauth_access_token}}', ['client_id' => $db->lastInsertID, 'cms_user_id' => $user->id, 'token_hash' => skeeks\cms\oauth2\models\CmsOauthAccessToken::hashToken($token), 'scopes' => json_encode([...SCOPES, 'cms.view.script', 'cms.site_contact.read', 'cms.site_contact.write']), 'expires_at' => time() + 3600])->execute();
 
 $other = bin2hex(random_bytes(24)); // тот же помощник без права на скрипты
 $db->createCommand("INSERT INTO {{%cms_oauth_access_token}} (client_id, cms_user_id, token_hash, scopes, expires_at) SELECT client_id, cms_user_id, :hash, :scopes, expires_at FROM {{%cms_oauth_access_token}} WHERE token_hash=:old", [':hash' => skeeks\cms\oauth2\models\CmsOauthAccessToken::hashToken($other), ':scopes' => json_encode(SCOPES), ':old' => skeeks\cms\oauth2\models\CmsOauthAccessToken::hashToken($token)])->execute();

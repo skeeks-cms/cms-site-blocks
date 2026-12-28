@@ -2,19 +2,20 @@
 namespace skeeks\siteblocks\mcp;
 
 use skeeks\cms\mcp\tools\ChangeSetsInterface;
+use skeeks\siteblocks\section\PageView;
 use yii\base\UserException;
 
 /** Прежние инструменты cms-mcp с change_set_id: меняется черновик набора, а не сайт. Поля, которых в наборе нет, — отказ целиком. */
 final class DraftTools extends Service implements ChangeSetsInterface
 {
     private const RECORDS = ['cms_tree_update' => 'cms_tree', 'cms_content_element_update' => 'cms_content_element'];
-    private const TEXTS = ['description_short', 'description_full'];
+    private const TEXTS = PageView::RECORD_TEXTS;
     /** У раздела — ещё и вид страницы: он выходит вместе с секциями. */
     private const TREE = [...self::TEXTS, 'view_file'];
 
     public function draftTools(): array
     {
-        $id = ['change_set_id' => ['type' => 'integer', 'description' => 'Набор изменений из cms_change_set_save: меняется только его черновик, сайт остаётся прежним. В набор входят тексты, у раздела ещё view_file, а у темы ещё палитра: main_theme_color1, main_theme_color2, text_color, bg_color, second_bg_color, font_headers, font_texts, base_radius, base_padding, sx_container_width. Другие поля в том же вызове — отказ. Новый или изменённый скрипт требует права cms.view.script.']];
+        $id = ['change_set_id' => ['type' => 'integer', 'description' => 'Набор изменений из cms_change_set_save: меняется только его черновик, сайт остаётся прежним. В набор входят description_short, description_full, meta_title и meta_description, у раздела ещё view_file, а у темы ещё палитра: main_theme_color1, main_theme_color2, text_color, bg_color, second_bg_color, font_headers, font_texts, base_radius, base_padding, sx_container_width. Другие поля в том же вызове — отказ. Новый или изменённый скрипт требует права cms.view.script.']];
         $state = ['change_set_state' => ['type' => 'integer', 'description' => 'Состояние набора из последнего ответа; нужно, когда черновик этого текста в наборе уже есть.']];
 
         return ['cms_html_patch' => $id, 'cms_tree_update' => $id + $state, 'cms_content_element_update' => $id + $state, 'cms_theme_update' => $id + $state];

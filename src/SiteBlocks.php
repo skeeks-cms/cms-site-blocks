@@ -110,6 +110,11 @@ class SiteBlocks extends Component
     private const MIN_ITEMS = 'min-items';
     private const NESTED = 'Форма внутри другой <form>: вложенную браузер выбросит, а её поля уйдут с внешней. Поставьте блок рядом';
     private const OWN_FAQ = 'siteBlocks.ownFaq';
+    /** Поля заголовка и описания страницы: блок в них даёт только текст. */
+    public const META = ['meta_title', 'meta_description'];
+    /** Сколько блоков можно в одном таком поле и длиннее какого результата поисковик всё равно не покажет. */
+    public const META_BLOCKS = 3;
+    public const META_LENGTH = 500;
     /** С этого размера проверку готовой страницы записи дешевле помнить, чем повторять. */
     private const LONG_PAGE = 65536;
     /** Источники, чей вывод можно хранить вместе с шапкой: от чего он зависит, известно целиком. Блок любого другого остаётся в ней местом. */
@@ -888,6 +893,129 @@ class SiteBlocks extends Component
         $this->script = new PageScript;
         $this->count = 0;
         $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = $this->named = [];
+    }
+
+    /** Фильтр ядра: Skeeks::$metaTextFilters. Ядро зовёт его, только если в поле есть блок. */
+    public static function metaFilter(string $text, bool $stripTags = false): string
+    {
+        return \Yii::$app->get('siteBlocks')->metaText($text, $stripTags)[0];
+    }
+
+    /**
+     * Заголовок или описание страницы: блоки выполнены, взят только их текст. Это уже не HTML — экранирует тот, кто выводит.
+     *
+     * Страница об этом показе не знает: стилей, скриптов, вопросов и счёта блоков от него не остаётся, предел расхода у него свой.
+     *
+     * @param bool $stripTags убрать теги и из написанного автором рядом с блоками
+     * @return array{0: string, 1: list<BlockResult>}
+     */
+    public function metaText(string $text, bool $stripTags = false): array
+    {
+        $parts = AuthorHtml::split($text);
+        $before = [$this->remembered(), $this->isAssembling, $this->textCache, $this->trace, $this->inForm, $this->blockLimit];
+        $this->page = new Budget($this->pageLimits);
+        $this->pageLinks = new LinkLimits($this->maxLinksInField, $this->maxPageLinks);
+        $this->count = 0;
+        $this->results = [];
+        $this->isAssembling = true;
+        $this->trace = $this->blockLimit = null;
+        $this->inForm = false;
+        $this->textCache = new BlockCache($this->cache(), $this->cacheDuration);
+        $line = $fallback = '';
+        $blocks = 0;
+        try {
+            foreach ($parts as $part) {
+                if (is_string($part)) {
+                    $part = $stripTags ? strip_tags($part) : $part;
+                    $line .= $part;
+                    $fallback .= $part;
+                    continue;
+                }
+                $spare = VisibleText::of($part->fallback);
+                $fallback .= $spare;
+                if (++$blocks > self::META_BLOCKS || $this->metaProblem($part)) {
+                    $line .= $spare;
+                    continue;
+                }
+                $result = $this->render($part);
+                $shown = VisibleText::of($result->html);
+                // «Цена — » без цены хуже запасного текста. Вне срока from — until блока просто нет, как и на странице.
+                $line .= $shown === '' && $result->status !== 'off' ? $spare : $shown;
+            }
+            $results = $this->results;
+        } finally {
+            $this->restore($before[0]);
+            [, $this->isAssembling, $this->textCache, $this->trace, $this->inForm, $this->blockLimit] = $before;
+        }
+        // Из названия записи не должны выйти ни тег блока, ни прежняя разметка [sx]…[/sx]: её ищут в готовой странице.
+        $clean = fn (string $text) => VisibleText::plain(Pcre::replace(['~<(?=/?sx-)~i', '~\[(?=/?sx\b)~i'], '', $text));
+
+        $line = $clean($line);
+
+        return [$line === '' ? $clean($fallback) : $line, $results];
+    }
+
+    /** Что из блоков в заголовке не работает никогда. */
+    private function metaProblem(BlockTag $tag): ?string
+    {
+        $type = $tag->attributes['type'] ?? '';
+        try {
+            $isHtml = $type === 'form' || $type !== '' && $this->anySource($type) instanceof HtmlSourceInterface;
+        } catch (BlockError) {
+            return null; // об этом скажет сам блок
+        }
+
+        return $isHtml ? "Блок $type в заголовке и описании страницы не выводится: здесь от блока остаётся только текст" : null;
+    }
+
+    /**
+     * Блоки в заголовке или описании: ошибки мешают публикации, предупреждения — нет.
+     *
+     * @param CurrentPage|null $page страница, чьё это поле: по ней считаются current и same
+     * @return array{errors: list<Issue>, warnings: list<Issue>}
+     */
+    public function checkMeta(string $text, string $name, ?CurrentPage $page = null): array
+    {
+        $found = ['errors' => [], 'warnings' => []];
+        $tags = self::tagsOf($text);
+        if (!$tags) {
+            return $found;
+        }
+        if (count($tags) > self::META_BLOCKS) {
+            $found['errors'][] = new Issue('limit.blocks', 'Блоков в поле: '.count($tags).', а можно не больше '.self::META_BLOCKS, $name);
+        }
+        $failed = false;
+        foreach ($tags as $tag) {
+            $place = [$name, self::lineOf($text, $tag->source)];
+            if ($problem = $this->metaProblem($tag)) {
+                $found['errors'][] = new Issue('meta.html', $problem, ...$place);
+                $failed = true;
+            } elseif ($error = $this->checkTag($tag) ?? $this->viewProblem($tag)) {
+                $found['errors'][] = new Issue($error[0], $error[1].': '.mb_substr($tag->source, 0, 120), ...$place);
+                $failed = true;
+            }
+        }
+        array_push($found['warnings'], ...$this->htmlAdvice($tags, $name, $text));
+        if ($failed || $found['errors']) {
+            return $found;
+        }
+        $opened = $this->opened;
+        $this->opened = $page ?? $opened;
+        try {
+            [$line, $results] = $this->metaText($text, $name !== 'meta_title');
+        } finally {
+            $this->opened = $opened;
+        }
+        foreach ($results as $result) {
+            $result->status === 'error' and $found['errors'][] = new Issue($result->code, $result->message, $name);
+        }
+        if ($line === '') {
+            $found['warnings'][] = new Issue('meta.empty', 'Поле сейчас вышло бы пустым: добавьте запасной текст внутрь блока', $name);
+        } elseif (mb_strlen($line) > self::META_LENGTH) {
+            $found['warnings'][] = new Issue('meta.long', 'Получилось знаков: '.mb_strlen($line).', больше '.self::META_LENGTH.' поисковик не покажет', $name);
+        }
+
+        return $found;
     }
 
     /** Доверенный HTML с выполненными блоками. Без блоков — тот же текст, байт в байт. */
@@ -1867,6 +1995,18 @@ class SiteBlocks extends Component
         return $at === false ? null : substr_count($text, "\n", 0, $at) + 1;
     }
 
+    /** @return array{0: string, 1: string}|null */
+    private function viewProblem(BlockTag $tag): ?array
+    {
+        try {
+            isset($tag->attributes['view']) and $this->views()->published($tag->attributes['view'], $tag->attributes['type']);
+        } catch (BlockError $error) {
+            return [$error->issueCode, $error->getMessage()];
+        }
+
+        return null;
+    }
+
     /**
      * Блоки в тексте страницы: то, из-за чего посетитель увидел бы запасной текст.
      *
@@ -1881,13 +2021,7 @@ class SiteBlocks extends Component
             }
             $error = $this->checkTag($part);
             $error or array_push($issues, ...$this->htmlAdvice([$part], $name, $html));
-            if (!$error && isset($part->attributes['view'])) {
-                try {
-                    $this->views()->published($part->attributes['view'], $part->attributes['type']);
-                } catch (BlockError $e) {
-                    $error = [$e->issueCode, $e->getMessage()];
-                }
-            }
+            $error ??= $this->viewProblem($part);
             $error and $issues[] = new Issue($error[0], $error[1].': '.mb_substr($part->source, 0, 120), $name, self::lineOf($html, $part->source));
         }
 

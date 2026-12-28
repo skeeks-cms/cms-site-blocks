@@ -8,6 +8,7 @@ use skeeks\siteblocks\models\CmsSiteSection;
 use skeeks\siteblocks\models\CmsSiteSectionVersion;
 use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewPlace;
+use skeeks\siteblocks\section\PageView;
 use skeeks\siteblocks\services\PlaceStore;
 use skeeks\siteblocks\SiteBlocks;
 use yii\db\Query;
@@ -51,11 +52,11 @@ final class Usage
     {
         $found = [];
         foreach ([[CmsTree::class, 'cms_tree', 'раздел'], [CmsContentElement::class, 'cms_content_element', 'запись']] as [$class, $type, $name]) {
-            $like = array_map(fn ($field) => ['like', $field, '<sx-block'], ['description_short', 'description_full']);
+            $like = array_map(fn ($field) => ['like', $field, '<sx-block'], PageView::RECORD_TEXTS);
             // Сначала база отсеивает тексты без блоков, решает разбор.
-            foreach ((new Query)->select(['id', 'name', 'description_short', 'description_full'])->from($class::tableName())->andWhere(['cms_site_id' => $this->siteId])->andWhere(['or', ...$like])->orderBy(['id' => SORT_ASC])->batch(50, $class::getDb()) as $rows) {
+            foreach ((new Query)->select(['id', 'name', ...PageView::RECORD_TEXTS])->from($class::tableName())->andWhere(['cms_site_id' => $this->siteId])->andWhere(['or', ...$like])->orderBy(['id' => SORT_ASC])->batch(50, $class::getDb()) as $rows) {
                 foreach ($rows as $row) {
-                    foreach (['description_short', 'description_full'] as $field) {
+                    foreach (PageView::RECORD_TEXTS as $field) {
                         array_push($found, ...$this->inText($views, (string) $row[$field], ['object' => $type, 'id' => (int) $row['id'], 'field' => $field, 'title' => "$name «{$row['name']}»"]));
                     }
                 }

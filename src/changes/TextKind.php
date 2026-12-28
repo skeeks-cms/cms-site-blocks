@@ -8,7 +8,10 @@ use skeeks\siteblocks\models\CmsSiteChangeSetItem;
 use skeeks\siteblocks\preview\Drafts;
 use skeeks\siteblocks\section\PageView;
 use skeeks\siteblocks\security\Executable;
+use skeeks\siteblocks\SiteBlocks;
+use skeeks\siteblocks\source\CurrentPage;
 use skeeks\siteblocks\theme\Palette;
+use skeeks\siteblocks\template\Issue;
 use yii\db\ActiveRecord;
 
 /** Текст с историей: раздел, запись, настройка темы. Правила истории — Revisions ядра. */
@@ -49,6 +52,9 @@ final class TextKind implements ItemKind
     {
         if ($type === Revisions::THEME && ($error = Palette::error($field, $value))) {
             throw new ChangeError('bad_value', $error.'. Ничего не изменено');
+        }
+        if ($field === 'meta_title' && mb_strlen((string) $value) > SiteBlocks::META_LENGTH) {
+            throw new ChangeError('too_long', 'meta_title вместе с тегом блока — не больше '.SiteBlocks::META_LENGTH.' знаков, а здесь '.mb_strlen((string) $value).'. Ничего не изменено');
         }
         if ($type === Revisions::TREE && $field === PageView::FIELD) {
             PageView::assertName($value, (int) \Yii::$app->skeeks->site->id);
@@ -186,7 +192,8 @@ final class TextKind implements ItemKind
 
     public function addedScripts(CmsSiteChangeSetItem $item, bool $return = false): array
     {
-        if ($item->field === PageView::FIELD || $return && !$item->after_id) { // вид и секции страницы — вместе: ChangeSets::pages()
+        // Вид и секции страницы — вместе: ChangeSets::pages(). Из заголовка и описания берётся только текст, код там не выполняется.
+        if ($item->field === PageView::FIELD || in_array($item->field, SiteBlocks::META, true) || $return && !$item->after_id) {
             return [];
         }
         $now = $this->revisions->value($this->live($item), $item->field);
@@ -202,6 +209,20 @@ final class TextKind implements ItemKind
     public function trusted(CmsSiteChangeSetItem $item): array
     {
         return in_array($item->field, ['description_short', 'description_full', 'header_custom_html', 'footer_custom_html'], true) ? [$item->field => (string) $item->content] : [];
+    }
+
+    /** Блоки в заголовке и описании страницы. @return array{errors: list<Issue>, warnings: list<Issue>} */
+    public function meta(CmsSiteChangeSetItem $item, SiteBlocks $after): array
+    {
+        if (in_array($item->field, SiteBlocks::META, true)) {
+            try {
+                return $after->checkMeta((string) $item->content, $item->field, CurrentPage::of($this->live($item)));
+            } catch (ChangeError) {
+                // Удалено: об этом скажет сам предмет.
+            }
+        }
+
+        return ['errors' => [], 'warnings' => []];
     }
 
     public function page(CmsSiteChangeSetItem $item): ?array

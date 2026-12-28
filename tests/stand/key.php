@@ -113,8 +113,8 @@ function siteState(): string
     $id = (int) Fixture::$site->id;
 
     return md5(serialize([
-        $db->createCommand("SELECT id, description_short, description_full, name, active FROM {{%cms_tree}} WHERE cms_site_id = $id ORDER BY id")->queryAll(),
-        $db->createCommand("SELECT id, description_short, description_full, name, active FROM {{%cms_content_element}} WHERE cms_site_id = $id ORDER BY id")->queryAll(),
+        $db->createCommand("SELECT id, description_short, description_full, meta_title, meta_description, name, active FROM {{%cms_tree}} WHERE cms_site_id = $id ORDER BY id")->queryAll(),
+        $db->createCommand("SELECT id, description_short, description_full, meta_title, meta_description, name, active FROM {{%cms_content_element}} WHERE cms_site_id = $id ORDER BY id")->queryAll(),
         $db->createCommand("SELECT id, config FROM {{%cms_theme}} WHERE cms_site_id = $id ORDER BY id")->queryAll(),
         $db->createCommand("SELECT id, current_version_id, is_active FROM {{%cms_site_view}} WHERE cms_site_id = $id ORDER BY id")->queryAll(),
         // Место, которого на сайте ещё не было, посетитель не видит.

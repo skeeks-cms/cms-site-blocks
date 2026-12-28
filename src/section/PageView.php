@@ -14,6 +14,8 @@ use yii\db\ActiveRecord;
 final class PageView
 {
     public const FIELD = 'view_file';
+    /** Поля раздела и записи, у которых есть история и которые входят в набор изменений. */
+    public const RECORD_TEXTS = ['description_short', 'description_full', 'meta_title', 'meta_description'];
 
     /** Набор всё уже проверил сам и меняет вид вместе с секциями: посреди публикации страница ещё не та, какой станет. */
     private static int $trusted = 0;
@@ -77,6 +79,6 @@ final class PageView
     /** @return list<string> */
     public static function historyFields(): array
     {
-        return ['description_short', 'description_full', self::FIELD];
+        return [...self::RECORD_TEXTS, self::FIELD];
     }
 }

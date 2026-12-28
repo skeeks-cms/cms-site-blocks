@@ -13,6 +13,8 @@ return [
         'skeeks' => [
             // Единственное место, где ядро отдаёт доверенный HTML: Skeeks::trustedHtml().
             'trustedHtmlFilters' => ['site-blocks' => [\skeeks\siteblocks\SiteBlocks::class, 'filter']],
+            // То же для meta_title и meta_description: из блока берётся только текст.
+            'metaTextFilters' => ['site-blocks' => [\skeeks\siteblocks\SiteBlocks::class, 'metaFilter']],
             // Своя страница записи по шаблону сайта; без места — штатная страница темы.
             'elementPages' => ['site-blocks' => [\skeeks\siteblocks\SiteBlocks::class, 'elementPage']],
             // Своя шапка и свой подвал по шаблонам сайта; без места — те, что выводит тема.
@@ -34,7 +36,7 @@ return [
         // Палитра входит в набор изменений, поэтому у её настроек есть история, как у шапки и стилей.
         'siteRevisions' => ['themeFields' => ['header_custom_html', 'footer_custom_html', 'css_code', ...array_keys(\skeeks\siteblocks\theme\Palette::settings())],
             // Вид страницы меняется и возвращается вместе с секциями, поэтому история есть и у него.
-            'treeFields' => \skeeks\siteblocks\section\PageView::historyFields(), 'guards' => ['site-blocks' => [\skeeks\siteblocks\section\PageView::class, 'guard']],
+            'treeFields' => \skeeks\siteblocks\section\PageView::historyFields(), 'elementFields' => \skeeks\siteblocks\section\PageView::RECORD_TEXTS, 'guards' => ['site-blocks' => [\skeeks\siteblocks\section\PageView::class, 'guard']],
             'keepers' => ['site-blocks' => [\skeeks\siteblocks\changes\ChangeSets::class, 'keep']]],
     ],
     // Так же подключают свои источники другие пакеты. Значение null выключает источник.

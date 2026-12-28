@@ -18,10 +18,10 @@ O=/app/composer-old
 rm -rf $O; mkdir -p $O
 php /wt/cms-site-blocks/tests/stand/composer-repo.php $O old > /dev/null
 if (cd $O && php -d memory_limit=2G -d error_reporting=0 /tmp/composer.phar update --dry-run --no-interaction --no-progress --no-audit > /tmp/composer-old.log 2>&1); then
-    echo "FAIL composer.old: пакет встал на ядро 6.4.9.111"; exit 1
+    echo "FAIL composer.old: пакет встал на ядро 6.4.9.113"; exit 1
 fi
-tr '\n' ' ' < /tmp/composer-old.log | grep -q 'skeeks/cms-site-blocks.* requires skeeks/cms ^6.4.9.112.*6.4.9.111' || { echo "FAIL composer.old: отказ другой"; tail -20 /tmp/composer-old.log; exit 1; }
-echo "ядро 6.4.9.111: Composer отказал"
+tr '\n' ' ' < /tmp/composer-old.log | grep -q 'skeeks/cms-site-blocks.* requires skeeks/cms ^6.4.9.114.*6.4.9.113' || { echo "FAIL composer.old: отказ другой"; tail -20 /tmp/composer-old.log; exit 1; }
+echo "ядро 6.4.9.113: Composer отказал"
 rm -rf $O
 cd $P
 php -d memory_limit=2G -d error_reporting=0 /tmp/composer.phar update --no-interaction --no-progress --no-audit > /tmp/composer.log 2>&1 || { tail -40 /tmp/composer.log; exit 1; }
