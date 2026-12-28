@@ -121,7 +121,13 @@ final class AreaAdvice
     private function inMenu(BlockTag $tag): bool
     {
         try {
-            return self::nested((new MenuSource)->load(['limit' => 60] + array_intersect_key($tag->attributes, ['root' => 1]), $this->context)->items);
+            $source = new MenuSource;
+            $params = ['limit' => 60];
+            foreach (array_intersect_key($tag->attributes, ['root' => 1, 'items' => 1]) as $name => $text) {
+                $params[$name] = $source->params()[$name]->parse($name, $text);
+            }
+
+            return self::nested($source->load($params, new SourceContext($this->context->site, $this->context->cache, [], $this->context->page))->items);
         } catch (BlockError) {
             return true; // меню не выводится: об этом скажет проверка, а о ссылке судить не по чему
         }

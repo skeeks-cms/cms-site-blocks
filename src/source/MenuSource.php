@@ -2,19 +2,22 @@
 namespace skeeks\siteblocks\source;
 
 use skeeks\cms\models\CmsTree;
+use skeeks\siteblocks\BlockError;
 use skeeks\siteblocks\cache\DataTags;
 use skeeks\siteblocks\template\Type;
 
 /**
- * Меню из разделов, до трёх уровней, с отметкой открытой ветки.
+ * Меню из разделов, до трёх уровней, с отметкой открытой ветки: подразделы одного раздела (root) или разделы, названные по одному (items).
  *
- * Дерево пунктов хранится в кеше одно на сайт и раздел, а готовый HTML — по отметкам: страницы, на которых открыта
+ * Дерево пунктов хранится в кеше одно на сайт и набор пунктов, а готовый HTML — по отметкам: страницы, на которых открыта
  * одна и та же ветка, получают один и тот же кусок, а не свой на каждый адрес.
  */
-final class MenuSource implements SourceInterface
+final class MenuSource implements SourceInterface, CheckedParams
 {
     private const LEVELS = 3;
     private const TOTAL = 500;
+    /** Где в шаблоне стоят пункты каждого уровня. */
+    private const PATHS = ['', 'items[]', 'items[].items[]'];
 
     public function title(): string
     {
@@ -25,18 +28,21 @@ final class MenuSource implements SourceInterface
     {
         return [
             'root' => Param::section('Раздел, подразделы которого составляют меню: код, путь или current — открытый. Не указан — первый уровень сайта'),
+            'items' => Param::sections('Пункты первого уровня по одному, вместо root: коды или пути разделов через «|», порядок — как перечислены', 60),
             'limit' => Param::int('Пунктов на первом уровне', 60, 60),
         ];
     }
 
     public function type(?array $params, SourceContext $context): Type
     {
-        $fields = function (int $level) use (&$fields): \Closure {
+        $fields = function (int $level) use (&$fields, $context): \Closure {
             return fn () => [
                 'name' => Type::string()->about('Название'),
                 'url' => Type::url()->about('Адрес'),
                 'active' => Type::bool()->about('Открыта эта страница'),
                 'open' => Type::bool()->about('Открыта эта страница или страница внутри'),
+                'intro' => Type::html()->about('Краткий текст раздела'),
+                'props' => Properties::tree($context)->type($context),
             ] + ($level < self::LEVELS ? ['items' => Type::list(Type::object('menu', $fields($level + 1)))->about('Вложенные пункты')] : []);
         };
 
@@ -45,33 +51,76 @@ final class MenuSource implements SourceInterface
 
     public function load(array $params, SourceContext $context): ItemList
     {
-        $nodes = $this->nodes($params, $context);
+        ['nodes' => $nodes, 'top' => $top, 'missing' => $missing] = $this->tree($params, $context);
+        // Одной строкой: у блока на каждый код — одно замечание.
+        $missing and $context->notice('menu.item', 'Пунктов меню нет. '.implode('; ', $missing));
         if (count($nodes) >= self::TOTAL) {
             $context->notice('limit.items', 'В меню больше '.self::TOTAL.' пунктов, остальные не выведены');
+        }
+        if (count($top) > $params['limit']) {
+            $context->notice('limit.items', "На первом уровне меню больше {$params['limit']} пунктов, остальные не выведены");
+            $top = array_slice($top, 0, $params['limit']);
         }
         $marks = $this->marks($nodes);
         $children = [];
         foreach ($nodes as $id => $node) {
             $children[$node['pid']][] = $id;
         }
-        $build = function (int $id) use (&$build, $nodes, $children, $marks): array {
-            return ['name' => $nodes[$id]['name'], 'url' => $nodes[$id]['url'], 'active' => ($marks[$id] ?? '') === 'active', 'open' => isset($marks[$id]),
-                'items' => array_map($build, $children[$id] ?? [])];
+        $more = $this->more($top, $children, $context);
+        $build = function (int $id, int $level = 1) use (&$build, $nodes, $children, $marks, $more): array {
+            return ['name' => $nodes[$id]['name'], 'url' => $nodes[$id]['url'], 'active' => ($marks[$id] ?? '') === 'active', 'open' => isset($marks[$id])]
+                + ($more[$level][$id] ?? ['intro' => null, 'props' => []])
+                // Выбранный раздел бывает и сам по себе, и внутри другого выбранного: глубину держит счёт, а не выборка.
+                + ['items' => $level < self::LEVELS ? array_map(fn ($child) => $build($child, $level + 1), $children[$id] ?? []) : []];
         };
-        $top = array_keys(array_filter($nodes, fn ($node) => $node['top']));
-        if (count($top) > $params['limit']) {
-            $context->notice('limit.items', "На первом уровне меню больше {$params['limit']} пунктов, остальные не выведены");
-            $top = array_slice($top, 0, $params['limit']);
+
+        return new ItemList(array_map(fn ($id) => $build($id), $top), array_map(fn ($id) => "tree:$id", $top), ContentRecords::nextChange($context));
+    }
+
+    /**
+     * Краткий текст и дополнительные поля — только названные в шаблоне и по запросу на уровень.
+     *
+     * @return array<int, array<int, array{intro: ?string, props: array}>> уровень => раздел => поля
+     */
+    private function more(array $ids, array $children, SourceContext $context): array
+    {
+        $result = [];
+        foreach (self::PATHS as $i => $path) {
+            [$intro, $props] = [ContentRecords::join($path, 'intro'), ContentRecords::join($path, 'props')];
+            $texts = $ids && $context->uses($intro) ? CmsTree::find()->select(['id', 'description_short'])->andWhere(['id' => $ids])->indexBy('id')->all() : [];
+            $values = $ids && $context->uses($props) ? Properties::tree($context)->values($ids, $context, $props) : [];
+            foreach ($texts || $values ? $ids : [] as $id) {
+                $result[$i + 1][$id] = ['intro' => isset($texts[$id]) ? $context->html($texts[$id]->description_short) : null, 'props' => $values[$id] ?? []];
+            }
+            $ids = array_merge(...array_map(fn ($id) => $children[$id] ?? [], array_values($ids)));
         }
 
-        return new ItemList(array_map($build, $top), array_map(fn ($id) => "tree:$id", $top));
+        return $result;
     }
 
     public function cache(array $params, SourceContext $context): ?CacheRule
     {
-        $marks = $this->marks($this->nodes($params, $context));
+        $tags = [DataTags::tree((int) $context->site->id)];
+        foreach (self::PATHS as $path) {
+            $props = ContentRecords::join($path, 'props');
+            if ($context->uses($props)) {
+                $more = Properties::tree($context)->tags($context, $props);
+                if ($more === null) {
+                    return null;
+                }
+                array_push($tags, DataTags::schema(), DataTags::files(), ...$more);
+            }
+        }
 
-        return new CacheRule([DataTags::tree((int) $context->site->id)], implode(',', array_map(fn ($id, $mark) => "$id:$mark", array_keys($marks), $marks)));
+        return new CacheRule($tags, $this->branch($params, $context));
+    }
+
+    /** Какая ветка меню открыта: чем одна страница отличается для него от другой. */
+    public function branch(array $params, SourceContext $context): string
+    {
+        $marks = $this->marks($this->tree($params, $context)['nodes']);
+
+        return implode(',', array_map(fn ($id, $mark) => "$id:$mark", array_keys($marks), $marks));
     }
 
     public function placeScopes(array $params, SourceContext $context): array
@@ -79,34 +128,65 @@ final class MenuSource implements SourceInterface
         return isset($params['root']) ? [['tree', (int) Sections::find($params['root'], (int) $context->site->id)->id]] : [];
     }
 
-    /**
-     * Пункты в порядке меню, без отметок: они одни для всех страниц.
-     *
-     * @return array<int, array{pid: int, top: bool, name: string, url: ?string, target: int}>
-     */
-    private function nodes(array $params, SourceContext $context): array
+    public function check(array $params, SourceContext $context): array
     {
+        self::assertOne($params);
+        $advice = [];
+        foreach (isset($params['items']) ? Sections::named($params['items'], (int) $context->site->id) : [] as $ref => $found) {
+            if ($found instanceof BlockError && $found->issueCode !== 'section.off') {
+                throw $found;
+            }
+            $found instanceof BlockError and $advice[] = ['menu.item', $found->getMessage().': такого пункта в меню не будет'];
+        }
+
+        return $advice;
+    }
+
+    private static function assertOne(array $params): void
+    {
+        if (isset($params['items'], $params['root'])) {
+            throw new BlockError('param.value', 'items и root вместе не ставятся: пункты или перечислены, или берутся из подразделов root');
+        }
+    }
+
+    /**
+     * Пункты без отметок: они одни для всех страниц.
+     *
+     * @return array{nodes: array<int, array{pid: int, name: string, url: ?string, target: int}>, top: list<int>, missing: list<string>}
+     *     nodes — в порядке меню, top — первый уровень, missing — почему нет названных разделов
+     */
+    private function tree(array $params, SourceContext $context): array
+    {
+        self::assertOne($params);
         $siteId = (int) $context->site->id;
-        $key = ['menu', $siteId, $params['root'] ?? '', \Yii::$app->language, (string) \Yii::$app->urlManager->baseUrl, $context->site->url];
+        $key = ['menu', $siteId, $params['root'] ?? '', $params['items'] ?? [], \Yii::$app->language, (string) \Yii::$app->urlManager->baseUrl, $context->site->url];
 
         return $context->cache->remember($key, [DataTags::tree($siteId), DataTags::site(), $context->site->getCacheTag()], function () use ($params, $siteId) {
-            $root = isset($params['root']) ? Sections::find($params['root'], $siteId) : SectionSource::root($siteId);
-            if (!$root) {
-                return [];
+            $missing = $top = [];
+            if (isset($params['items'])) {
+                foreach (Sections::named($params['items'], $siteId) as $found) {
+                    if ($found instanceof BlockError) {
+                        $missing[] = $found->getMessage();
+                    } else {
+                        $top[(int) $found->id] = $found;
+                    }
+                }
+                $below = Sections::belowAll(array_values($top), self::LEVELS - 1);
+            } else {
+                $root = isset($params['root']) ? Sections::find($params['root'], $siteId) : SectionSource::root($siteId);
+                $below = $root ? Sections::below($root, self::LEVELS) : [];
             }
-            $below = Sections::below($root, self::LEVELS);
-            $trees = $below ? CmsTree::find()->select(['id', 'pid', 'name', 'code', 'dir', 'level', 'cms_site_id', 'redirect', 'redirect_tree_id'])
-                ->andWhere(['id' => array_keys($below)])->orderBy(['level' => SORT_ASC, 'priority' => SORT_ASC, 'id' => SORT_ASC])->limit(self::TOTAL)->all() : [];
+            $ids = array_keys($top + $below);
+            $trees = $ids ? CmsTree::find()->select(['id', 'pid', 'name', 'code', 'dir', 'level', 'cms_site_id', 'redirect', 'redirect_tree_id'])
+                ->andWhere(['id' => $ids])->orderBy(['level' => SORT_ASC, 'priority' => SORT_ASC, 'id' => SORT_ASC])->limit(self::TOTAL)->all() : [];
             $urls = Sections::urls($trees);
-            $result = [];
+            $nodes = [];
             foreach ($trees as $tree) {
-                $result[(int) $tree->id] = [
-                    'pid' => (int) $tree->pid, 'top' => (int) $tree->pid === (int) $root->id, 'name' => (string) $tree->name,
-                    'url' => $urls[(int) $tree->id], 'target' => (int) $tree->redirect_tree_id,
-                ];
+                $nodes[(int) $tree->id] = ['pid' => (int) $tree->pid, 'name' => (string) $tree->name, 'url' => $urls[(int) $tree->id], 'target' => (int) $tree->redirect_tree_id];
             }
 
-            return $result;
+            return ['nodes' => $nodes, 'missing' => $missing,
+                'top' => isset($params['items']) ? array_values(array_filter(array_keys($top), fn ($id) => isset($nodes[$id]))) : array_keys(array_filter($nodes, fn ($node) => $node['pid'] === (int) $root?->id))];
         });
     }
 

@@ -16,6 +16,13 @@ final class Sections
             ->andWhere(['cms_site_id' => $siteId, 'active' => 'Y'])
             ->andWhere(['or', ['dir' => $ref], ['code' => $ref], ctype_digit($ref) ? ['id' => (int) $ref] : '0=1'])
             ->limit(20)->all();
+
+        return self::pick($rows, $ref) ?? throw new BlockError('section.unknown', "Действующего раздела «{$ref}» на сайте нет");
+    }
+
+    /** Раздел среди прочитанных: сначала по пути, затем по коду и номеру. @param list<CmsTree> $rows */
+    private static function pick(array $rows, string $ref): ?CmsTree
+    {
         foreach (['dir', 'code', 'id'] as $by) {
             $found = array_values(array_filter($rows, fn ($tree) => mb_strtolower((string) $tree->$by) === mb_strtolower($ref)));
             if (count($found) > 1) {
@@ -25,7 +32,31 @@ final class Sections
                 return $found[0];
             }
         }
-        throw new BlockError('section.unknown', "Действующего раздела «{$ref}» на сайте нет");
+
+        return null;
+    }
+
+    /**
+     * То же для многих разделов одним запросом. Вместо раздела, который вывести нельзя, — причина: section.off — он выключен.
+     *
+     * @param list<string> $refs
+     * @return array<string, CmsTree|BlockError> в том порядке, в каком названы
+     */
+    public static function named(array $refs, int $siteId): array
+    {
+        $rows = CmsTree::find()->select(['id', 'pid', 'pids', 'level', 'code', 'dir', 'name', 'cms_site_id', 'active'])->andWhere(['cms_site_id' => $siteId])
+            ->andWhere(['or', ['dir' => $refs], ['code' => $refs], ['id' => array_map('intval', array_filter($refs, 'ctype_digit'))]])->limit(20 * count($refs))->all();
+        $active = array_filter($rows, fn ($tree) => $tree->active === 'Y');
+        $result = [];
+        foreach ($refs as $ref) {
+            try {
+                $result[$ref] = self::pick($active, $ref) ?? (self::pick($rows, $ref) ? new BlockError('section.off', "Раздел «{$ref}» выключен") : new BlockError('section.unknown', "Раздела «{$ref}» на сайте нет"));
+            } catch (BlockError $error) {
+                $result[$ref] = $error;
+            }
+        }
+
+        return $result;
     }
 
     /**
@@ -35,10 +66,19 @@ final class Sections
      */
     public static function below(CmsTree $tree, int $levels = 100): array
     {
-        $rows = CmsTree::find()->select(['id', 'pid', 'level'])->andWhere(['cms_site_id' => $tree->cms_site_id, 'active' => 'Y'])
-            ->andWhere(['like', 'pids', $tree->pids.'/%', false])->andWhere(['<=', 'level', $tree->level + $levels])
+        return self::belowAll([$tree], $levels);
+    }
+
+    /** То же для нескольких разделов одного сайта одним запросом. @param list<CmsTree> $trees */
+    public static function belowAll(array $trees, int $levels): array
+    {
+        if (!$trees) {
+            return [];
+        }
+        $rows = CmsTree::find()->select(['id', 'pid', 'level'])->andWhere(['cms_site_id' => $trees[0]->cms_site_id, 'active' => 'Y'])
+            ->andWhere(['or', ...array_map(fn ($tree) => ['and', ['like', 'pids', $tree->pids.'/%', false], ['<=', 'level', $tree->level + $levels]], $trees)])
             ->orderBy(['level' => SORT_ASC, 'id' => SORT_ASC])->asArray()->all();
-        $open = [(int) $tree->id => true];
+        $open = array_fill_keys(array_map(fn ($tree) => (int) $tree->id, $trees), true);
         $result = [];
         foreach ($rows as $row) {
             if (isset($open[(int) $row['pid']])) {

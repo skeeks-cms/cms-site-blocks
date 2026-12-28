@@ -38,6 +38,7 @@ use skeeks\siteblocks\section\SectionStore;
 use skeeks\siteblocks\services\PlaceStore;
 use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
+use skeeks\siteblocks\source\CheckedParams;
 use skeeks\siteblocks\source\ContactsSource;
 use skeeks\siteblocks\source\ContentRecords;
 use skeeks\siteblocks\source\ContentSource;
@@ -629,7 +630,7 @@ class SiteBlocks extends Component
             throw new BlockError(...$error);
         }
         $kept = $isKept ? new AreaCache($cache, [$area, (int) $site->id, $view['version'], \Yii::$app->language, self::address(), self::imaging(), get_object_vars($this->areaLimits), get_object_vars($this->limits), $this->maxAreaBlocks, $this->maxDepth],
-            $views, new SourceContext($site, $cache, null, $page), Period::now($this->at)) : null;
+            $views, new SourceContext($site, $cache, null, $page), (int) Period::now($this->at)) : null;
         try {
             if ($entry = $kept?->find()) {
                 $before = $this->remembered();
@@ -1091,7 +1092,7 @@ class SiteBlocks extends Component
                     $this->trace->depend($dependency = $depend());
                     $this->trace->views += array_fill_keys(array_map('strval', [$code, ...array_keys($facts['fragments'])]), true);
                     $this->trace->year = $this->trace->year || $facts['year'];
-                    $source instanceof MenuSource and $this->trace->menus[(string) ($params['root'] ?? '')] = array_intersect_key($params, ['root' => 1]);
+                    $source instanceof MenuSource and $this->trace->menus[isset($params['items']) ? 'items:'.implode('|', $params['items']) : 'root:'.($params['root'] ?? '')] = array_intersect_key($params, ['root' => 1, 'items' => 1]);
                 }
             }
             if ($rule) {
@@ -1657,6 +1658,7 @@ class SiteBlocks extends Component
                 $source->assertPage($params, $contentId, $this->plainContext());
             }
             Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, 0);
+            $source instanceof CheckedParams and $source->check($params, $this->plainContext());
             if ($source instanceof HtmlSourceInterface) {
                 $source->check($params, $this->plainContext());
             } elseif (($listParts = $this->listParts($tag, $source)) !== null) {
@@ -1689,12 +1691,15 @@ class SiteBlocks extends Component
     }
 
     /**
-     * Советы к списку с картой или выбором: чего не хватает карте и все ли записи вошли.
+     * Советы к параметрам блока и к списку с картой или выбором: чего не хватает карте и все ли записи вошли.
      *
      * @return list<array{0: string, 1: string}>
      */
     private function listAdvice(BlockTag $tag, SourceInterface $source): array
     {
+        if ($source instanceof CheckedParams) {
+            return $source->check($this->params($source, $tag->attributes), $this->plainContext());
+        }
         $listParts = $this->listParts($tag, $source);
         if (!$listParts) {
             return [];

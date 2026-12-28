@@ -141,7 +141,7 @@ foreach (['page', 'plain'] as $kind) test("kept.oracle.$kind", function () use (
     $first = Fixture::$ids['first'];
     $area('head', ['item' => "<header>{{ site.name }}|".($kind === 'page' ? '{{ page.kind }}|{% if page.kind == "record" %}{{ page.name }}'.block(news('view="thumb" ids="'.$first.'"')).'{% endif %}' : '')."$menu{% part \"search\" %}{% part \"login\" %}{% part \"mobile-menu\" %}"
         .block(news('view="line" exclude="current"')).block(news('view="here" limit="1"')).block('type="bypage" view="bypage"').block(news('view="mini" limit="1" from="2020-01-01"')).block('type="section" parent="uslugi" view="nestlive"').'</header>', 'css' => '.head{color:red}']);
-    $area('foot', ['item' => "<footer>{{ site.year }}{{ section.name }}$tel".block(news('view="thumb" limit="1" has="image"')).block('type="menu" root="uslugi" view="m"').$formTag.'</footer>', 'js' => 'foot()'], 'footer');
+    $area('foot', ['item' => "<footer>{{ site.year }}{{ section.name }}$tel".block(news('view="thumb" limit="1" has="image"')).block('type="menu" root="uslugi" view="m"').block('type="menu" items="blog|uslugi/design" view="m"').$formTag.'</footer>', 'js' => 'foot()'], 'footer');
     $people = [null, $user('Анна'), $user('Борис')];
     $pages = [['blog', null], ['blog/tips', null], ['uslugi', null], [null, null], [null, Fixture::$ids['first']], ['blog', Fixture::$ids['second']], ['blog', 'error'], ['search', null]];
     $form = fn (string $html) => preg_replace(['~(name="[^"]*csrf[^"]*" value=")[^"]*~', '~\b((?:sx|w|form|field|dynamic|skeeks)[\w-]*?)\d+\b~', '~[0-9a-f]{32}~'], ['$1', '$1N', 'H'], $html); // номера виджетов и метка защиты новые у каждого показа
@@ -410,13 +410,15 @@ test('kept.nocache', function () use ($area, $see, $off, $menu, $tel) {
     Yii::$app->set('cache', $cache);
     $off();
 });
-test('kept.year', function () use ($area, $see, $off) {
+test('kept.year', function () use ($area, $see, $off, $isKept) {
     view('y', 'contacts', '<b>{{ site.year }}</b>');
-    $at = fn (int $year) => ['at' => (new DateTimeImmutable("$year-06-01"))->getTimestamp()];
+    $at = fn (int $year, string $time = '12:00') => ['at' => (new DateTimeImmutable("$year-06-01 $time"))->getTimestamp()];
     foreach (['<header>© {{ site.year }}</header>', '<header>x'.block('type="contacts" view="y"').'</header>'] as $item) { // год в самой шапке и в карточке блока
         $area('head', $item);
         visit('blog');
         same([true, true, true], array_map(fn ($year) => str_contains((string) $see($at($year))[0], (string) $year), [2030, 2031, 2030]), $item);
+        $see($at(2030, '12:01'));
+        same(true, $isKept(), 'от минуты шапка не зависит');
     }
     $off();
 });

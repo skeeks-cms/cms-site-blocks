@@ -1,5 +1,6 @@
 <?php
 // Показ блоков на своём сайте: что выводится, в каком порядке и что получает посетитель при ошибке.
+use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 
 view('line', 'content', '<i>{{ item.name }}</i>');
@@ -152,6 +153,78 @@ test('menu.open', function () {
     same('<nav><ul><li class="open"><a>Услуги</a><b class="">Ссылка</b><b class="open">Дизайн</b></li> <li class=""><a>Блог</a><b class="">Советы</b></li></ul></nav>', $shown('uslugi/design'));
     same('<nav><ul><li class="open"><a>Услуги</a><b class="open">Ссылка</b><b class="">Дизайн</b></li> <li class="open"><a>Блог</a><b class="open">Советы</b></li></ul></nav>', $shown('blog/tips'), 'открыт раздел, на который ведёт ссылка');
     same('<nav><ul><li class=""><a>Дизайн</a></li></ul></nav>', preg_replace(['~ href="[^"]*"~', '~<li class="[^"]*"><a>Ссылка</a></li> ~'], '', show(block('type="menu" root="uslugi" view="menu"'))));
+});
+test('menu.items', function () {
+    $site = Fixture::$site->id;
+    view('mi', 'menu', '<i>{{ item.name }}{% if item.active %}!{% elsif item.open %}*{% endif %}{% for x in item.items %}({{ x.name }}{% if x.active %}!{% elsif x.open %}*{% endif %}{% for y in x.items %}[{{ y.name }}]{% endfor %}){% endfor %}</i>');
+    $deep = Fixture::tree(Fixture::$site, Fixture::$trees["$site/blog/tips"], 'one', 'Один', ['priority' => 2]);
+    Fixture::tree(Fixture::$site, $deep, 'two', 'Два');
+    Yii::$app->cache->flush();
+    $see = function (string $more, ?string $dir = null) { visit($dir); return preg_replace('~</?i>~', '', str_replace('</i> <i>', ' / ', show(block('type="menu" view="mi" '.$more)))); };
+    $note = fn () => array_column(Yii::$app->siteBlocks->results()[0]->notices, 1);
+    same('Блог(Советы[Один]) / Услуги(Ссылка)(Дизайн)', $see('items="blog|uslugi"'), 'порядок как написан, подразделы на месте');
+    same('Услуги(Ссылка)(Дизайн) / Блог(Советы[Один])', $see(' items=" uslugi | blog | uslugi " '), 'повтор и пробелы');
+    same('Советы(Один[Два]) / Блог(Советы[Один])', $see('items="blog/tips|blog"'), 'раздел и сам по себе, и внутри другого; глубина — три уровня');
+    same('Дизайн / Советы(Один[Два])', $see('items="design|tips"'), 'код раздела второго уровня');
+    same('Блог*(Советы![Один]) / Услуги*(Ссылка!)(Дизайн)', $see('items="blog|uslugi"', 'blog/tips'), 'открытый пункт и ветка, ссылка на него — тоже');
+    same('Услуги(Ссылка)(Дизайн)', $see('items="uslugi|blog" limit="1"'));
+    ok(str_contains($note()[0], 'больше 1 пунктов'), implode($note()));
+    // Выключен, удалён, чужой, неоднозначный: остальные на месте.
+    same('Блог(Советы[Один])', $see('items="blog/hidden|blog|net"'));
+    same(['Пунктов меню нет. Раздел «blog/hidden» выключен; Раздела «net» на сайте нет'], $note());
+    $see('items="blog/hidden|blog|net"');
+    ok(Yii::$app->siteBlocks->results()[0]->cached && count($note()) === 1, 'и из кеша об этом помнится');
+    same('', $see('items="net"'), 'ни одного — пустое меню');
+    same('empty', Yii::$app->siteBlocks->results()[0]->status);
+    foreach (['items="blog" root="uslugi"' => 'param.value', 'items="current"' => 'param.value', 'items="|"' => 'limit.items', 'items="a b"' => 'param.value', 'items="'.implode('|', range(1, 61)).'"' => 'limit.items'] as $more => $code) {
+        same("error:$code", reason(block('type="menu" view="mi" '.$more)), $more);
+    }
+    // До публикации: неизвестный раздел — ошибка, выключенный — предупреждение.
+    $check = fn (string $more, string $part = 'wrapper') => [array_map(fn ($issue) => $issue->code, Fixture::page()->checkParts('contacts', ['item' => 'x', 'wrapper' => '<b>{{ items }}</b>'.block('type="menu" view="mi" '.$more)])),
+        array_map(fn ($issue) => $issue->code, Fixture::page()->blockAdvice(['wrapper' => block('type="menu" view="mi" '.$more)])), array_map(fn ($issue) => $issue->code, Fixture::page()->checkText(block('type="menu" view="mi" '.$more), 'текст'))];
+    same([[], [], []], $check('items="blog|uslugi"'));
+    same([['section.unknown'], [], ['section.unknown']], $check('items="blog|net"'));
+    same([[], ['menu.item'], ['menu.item']], $check('items="blog|blog/hidden"'));
+    same([['param.value'], [], ['param.value']], $check('items="blog" root="blog"'));
+    $foreign = Fixture::$trees[Fixture::$other->id.'/blog']->id;
+    same([['section.unknown'], [], ['section.unknown']], $check("items=\"$foreign\""), 'раздел чужого сайта');
+    same('', $see("items=\"$foreign\""));
+    CmsTree::deleteAll(['id' => [$deep->id, Fixture::$trees["$site/blog/tips/one/two"]->id]]);
+    visit(null);
+    Yii::$app->cache->flush();
+});
+test('menu.props', function () {
+    $db = Yii::$app->db;
+    $site = Fixture::$site->id;
+    $ids = array_map(fn ($dir) => Fixture::$trees["$site/$dir"]->id, ['blog', 'blog/tips', 'uslugi', 'uslugi/design']);
+    $db->createCommand()->insert('{{%cms_tree_type_property}}', ['name' => 'Короткое имя', 'code' => $code = 'sn'.Fixture::$key, 'property_type' => 'S', 'component' => 'skeeks\cms\relatedProperties\propertyTypes\PropertyTypeText', 'is_multiple' => 0])->execute();
+    $property = (int) $db->lastInsertID;
+    foreach ([$ids[0] => 'Б <b>', $ids[1] => 'С', $ids[3] => 'Д'] as $id => $value) {
+        $db->createCommand()->insert('{{%cms_tree_property}}', ['element_id' => $id, 'property_id' => $property, 'value' => $value, 'value_string' => $value])->execute();
+    }
+    CmsTree::updateAll(['description_short' => '<p>Кратко <b>о блоге</p><script>x()</script>'], ['id' => $ids[0]]);
+    Yii::$app->cache->flush();
+    view('mp', 'menu', "{{ item.props.$code | default: item.name }}:{{ item.intro | raw }}{% for x in item.items %}({{ x.props.$code | default: x.name }}{{ x.intro }}){% endfor %};");
+    view('mn', 'menu', '{{ item.name }}{% for x in item.items %}({{ x.name }}){% endfor %};');
+    same('Б &lt;b&gt;:<p>Кратко <b>о блоге</b></p>(С); Услуги:(Ссылка)(Д);', show(block('type="menu" items="blog|uslugi" view="mp"')));
+    Yii::$app->cache->flush();
+    show(block('type="menu" view="mn"'));
+    Yii::$app->cache->flush();
+    $plain = queries(fn () => show(block('type="menu" view="mn"')));
+    Yii::$app->cache->flush();
+    $rich = queries(fn () => show(block('type="menu" view="mp"')));
+    $of = fn (array $list, string $piece) => count(array_filter($list, fn ($sql) => str_contains($sql, $piece)));
+    same([0, 0, 2, 2], [$of($plain, 'FROM `cms_tree_property`'), $of($plain, 'description_short'), $of($rich, 'FROM `cms_tree_property`'), $of($rich, 'description_short')], 'только названное и по запросу на уровень');
+    // Поле сменили — меню новое сразу.
+    show(block('type="menu" items="uslugi" view="mp"'));
+    $record = skeeks\cms\models\CmsTreeProperty::findOne(['element_id' => $ids[3], 'property_id' => $property]);
+    $record->value = $record->value_string = 'Дизайн-2';
+    ok($record->save(false), 'поле');
+    ok(str_contains(show(block('type="menu" items="uslugi" view="mp"')), 'Дизайн-2'), show(block('type="menu" items="uslugi" view="mp"')));
+    CmsTree::updateAll(['description_short' => null], ['id' => $ids[0]]);
+    $db->createCommand()->delete('{{%cms_tree_property}}', ['property_id' => $property])->execute();
+    $db->createCommand()->delete('{{%cms_tree_type_property}}', ['id' => $property])->execute();
+    Yii::$app->cache->flush();
 });
 test('contacts.phone', function () {
     foreach (['+7 495 789-02-52' => '+7 (495) 789-02-52', '+7 495 789-02-52 ext. 12' => '+7 (495) 789-02-52 доб. 12', '+7 (495) 111-22-33' => '+7 (495) 111-22-33', '+74957890252' => '+7 (495) 789-02-52', '+7 (495) 789-02-52, доб.: 7' => '+7 (495) 789-02-52 доб. 7',

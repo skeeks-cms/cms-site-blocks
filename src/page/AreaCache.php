@@ -18,7 +18,7 @@ use skeeks\siteblocks\source\SourceContext;
 final class AreaCache
 {
     /** @param array $base то, что известно до чтения: сайт, шаблон и его редакция, язык, адрес сайта, webp, пределы */
-    public function __construct(private readonly BlockCache $cache, private readonly array $base, private readonly ViewStore $views, private readonly SourceContext $context, private readonly string $year) {}
+    public function __construct(private readonly BlockCache $cache, private readonly array $base, private readonly ViewStore $views, private readonly SourceContext $context, private readonly int $year) {}
 
     /** @return array{pieces: list<string|array>, bytes: int, count: int, faq: bool, filled: bool, notices: list<array>}|null */
     public function find(): ?array
@@ -62,7 +62,7 @@ final class AreaCache
     private function branch(array $params): string
     {
         try {
-            return (new MenuSource)->cache($params, $this->context)->variant;
+            return (new MenuSource)->branch($params, $this->context);
         } catch (BlockError) { // раздел меню выключили: сам блок в такой шапке остаётся местом
             return '-';
         }

@@ -28,6 +28,9 @@ final class Param
     /** Раздел: код, путь, номер или current. */
     public static function section(string $title): self { return new self('section', $title, [], null, false, 0, true); }
 
+    /** Разделы по одному, через «|», в том порядке, в каком названы. */
+    public static function sections(string $title, int $max): self { return new self('sections', $title, [], null, false, $max); }
+
     /** Простой текст: подпись, код с любыми знаками. HTML в нём — тоже текст: экранирует его источник. */
     public static function text(string $title, int $max): self { return new self('text', $title, [], null, false, $max); }
 
@@ -61,6 +64,19 @@ final class Param
                 }
 
                 return $text;
+
+            case 'sections':
+                $refs = array_values(array_unique(array_filter(array_map('trim', explode('|', $text)), fn ($ref) => $ref !== '')));
+                foreach ($refs as $ref) {
+                    if (!mb_check_encoding($ref, 'UTF-8') || !Pcre::match('~^[\w-]+(/[\w-]+)*$~uD', $ref) || $ref === 'current') {
+                        throw new BlockError('param.value', "Параметр $name: коды или пути разделов через «|», например uslugi|blog/novosti");
+                    }
+                }
+                if (!$refs || count($refs) > $this->max) {
+                    throw new BlockError('limit.items', "Параметр $name: от 1 до {$this->max} разделов");
+                }
+
+                return $refs;
 
             case 'text':
                 if ($text === '' || !mb_check_encoding($text, 'UTF-8') || mb_strlen($text) > $this->max || Pcre::match('~\p{Cc}~u', $text)) {
