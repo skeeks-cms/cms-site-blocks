@@ -429,14 +429,40 @@ test('kept.items', function () use ($area, $see, $off) {
     same([1, 0, 1, 0, 1], array_map($on, ['blog/tips', 'uslugi', 'uslugi/design', null, 'blog/tips']));
     visit('uslugi/design');
     ok(preg_match('~class="on"><a href="/uslugi/design"~', (string) $see()[0]) === 1, $see()[0]);
-    // Раздел четвёртого уровня: в обычном меню его нет вовсе, а здесь он пункт.
-    $deep = Fixture::tree(Fixture::$site, Fixture::$trees[Fixture::$site->id.'/blog/tips'], 'a', 'А');
-    $deeper = Fixture::tree(Fixture::$site, $deep, 'b', 'Б');
-    $area('head', '<header>x'.block('type="menu" items="blog/tips/a/b" view="m"').'</header>');
+    // Раздел пятого уровня: в обычном меню нет ни его, ни раздела над ним, а здесь он пункт.
+    $made = [$tree = Fixture::$trees[Fixture::$site->id.'/blog/tips']];
+    foreach (['a', 'b', 'c'] as $code) {
+        array_unshift($made, $tree = Fixture::tree(Fixture::$site, $tree, $code, $code));
+    }
+    $area('head', '<header>x'.block('type="menu" items="blog/tips/a/b/c" view="m"').'</header>');
     Yii::$app->cache->flush();
-    same([0, 1, 0], array_map($on, ['blog/tips/a', 'blog/tips/a/b', 'blog/tips/a']));
-    CmsTree::deleteAll(['id' => $deeper->id]);
-    CmsTree::deleteAll(['id' => $deep->id]);
+    same([0, 1, 0], array_map($on, ['blog/tips/a/b', 'blog/tips/a/b/c', 'blog/tips/a/b']));
+    foreach (array_slice($made, 0, 3) as $tree) {
+        CmsTree::deleteAll(['id' => $tree->id]);
+    }
+    $off();
+});
+test('kept.language', function () use ($area, $see, $off) {
+    view('work', 'contacts', '<i>{{ item.hours }}</i>');
+    $area('head', '<header>x'.block('type="contacts" view="work"').'</header>');
+    visit('blog');
+    $language = Yii::$app->language;
+    foreach (['ru' => 'Пн–пт', 'en' => 'Mon–Fri', 'ru-RU' => 'Пн–пт'] as $name => $days) {
+        Yii::$app->language = $name;
+        $see();
+        ok(str_contains((string) $see()[0], $days), "$name: ".$see()[0]);
+    }
+    Yii::$app->language = $language;
+    $off();
+});
+test('kept.union', function () use ($area, $see, $off, $isKept) {
+    // На странице записи шапка выводит ещё один блок: страницы не вытесняют шапки друг друга из кеша.
+    $area('head', '<header>{{ page.kind }}{% if page.kind == "record" %}'.block(news('view="line"')).'{% endif %}</header>');
+    $kept = function (?int $element) use ($see, $isKept) { visit('blog', $element); $see(); return $isKept(); };
+    foreach ([null, Fixture::$ids['first'], null, Fixture::$ids['first']] as $element) {
+        $kept($element);
+    }
+    same([true, true, true, true], array_map($kept, [null, Fixture::$ids['first'], null, Fixture::$ids['first']]));
     $off();
 });
 test('kept.address', function () use ($area, $see, $off) {
