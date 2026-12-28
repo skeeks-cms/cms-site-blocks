@@ -18,7 +18,7 @@ $mutations = [
     'подразделы под выключенным' => [$S.'Sections.php', "isset(\$open[(int) \$row['pid']])", 'true', 'show', 'content.section'],
     'ссылки разделов по кругу' => [$S.'Sections.php', 'isset($seen[(int) $target->id]) || count($seen) > self::REDIRECTS', 'count($seen) > 3 && ($target->redirect_tree_id = null) === null && false', 'show', 'section.url'],
     'разделы чужого сайта карточками' => [$S.'SectionRecords.php', "\"\$table.cms_site_id\" => (int) \$context->site->id, \"\$table.active\" => 'Y'", "\"\$table.active\" => 'Y'", 'show', 'section.list'],
-    'контакты чужого сайта' => [$S.'ContactsSource.php', "\$where ?: ['cms_site_id' => \$siteId]", '$where', 'attack', 'attack.foreign'],
+    'контакты чужого сайта' => [$S.'ContactsSource.php', "\$shown = ['cms_site_id' => \$siteId] + ", '$shown = ', 'attack', 'attack.foreign'],
     'неизвестный параметр' => ['SiteBlocks.php', 'if (!$param) {', "if (!\$param && \$name === 'x') {", 'show', 'error.fallback'],
     'предел элементов' => [$S.'Param.php', '(int) $text > max($this->max, $this->wide)', 'false', 'lists', 'lists.wide'],
     'предел перечня' => [$S.'Param.php', 'count($ids) > $this->max', 'false', 'show', 'error.fallback'],

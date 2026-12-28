@@ -14,7 +14,7 @@ return [
     'шапка: раздел чужого сайта' => [$SB, '$above = $tree && (int) $tree->cms_site_id === (int) $site->id ? PlaceStore::above($tree) : [];', '$above = $tree ? [] : [];', 'area', 'area.order'],
     'шапка: ошибка 404 — по разделу' => [$SB, '(self::isErrorPage() ? CurrentPage::none() : CurrentPage::detect((int) $site->id))', 'CurrentPage::detect((int) $site->id)', 'area', 'area.error.page'],
     'шапка: ответ прежней страницы на странице ошибки' => [$SB, "\$key = \$area.(self::isErrorPage() ? ' error' : '');", '$key = $area;', 'area', 'area.error.page'],
-    'шапка: блоки видят не ту страницу' => [$SB, '            $this->opened = $opened;'."\n", '', 'area', 'area.error.page'],
+    'шапка: блоки видят не ту страницу' => [$SB, '            $this->opened = $opened;'."\n".'            $this->isAssembling = true;', '            $this->isAssembling = true;', 'area', 'area.error.page'],
     'шапка: два запроса мест' => [$VS, "        if (\$this->fragments !== null) {\n            return;\n        }\n", '', 'area', 'area.none'],
     'шапка: подвал вместо шапки' => [$PS, "array_filter(\$rows, fn (\$row) => \$row['place'] === \$area)", '$rows', 'area', 'area.attack'],
     'шапка: назначение не сверяется' => [$PS, '$view->purpose === $area || throw', 'true || throw', 'area', 'area.refusals'],

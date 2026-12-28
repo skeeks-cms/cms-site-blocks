@@ -97,7 +97,7 @@ return [
     'набор: право секции' => [$KD, 'return "cms.tree.$action";', 'return "cms.view.$action";', 'ssets', 'ssets.rights'],
     'деление: показанное не сверяется' => [$CS, 'if ($split->state() !== $shown) {', 'if (false) {', 'ssets', 'ssets.split'],
     'деление: текст изменили' => [$CS, "foreach ([PageView::FIELD => PageState::VIEW, 'description_full' => (string) \$tree->description_full] as", 'foreach ([PageView::FIELD => PageState::VIEW] as', 'ssets', 'ssets.split.refusals'],
-    'деление: поверх черновика' => [$CS, "if (\$this->kind(\$item)->page(\$item) === [Revisions::TREE, \$treeId] && \$item->field !== 'description_short') {", 'if (false) {', 'ssets', 'ssets.split.refusals'],
+    'деление: поверх черновика' => [$CS, "if (\$this->kind(\$item)->page(\$item) === [Revisions::TREE, \$treeId] && !in_array(\$item->field, ['description_short', ...SiteBlocks::META], true)) {", 'if (false) {', 'ssets', 'ssets.split.refusals'],
     'использование: секции' => ['changes/Usage.php', "foreach (\$rows->batch(50, CmsSiteSection::getDb()) as \$batch) {", 'foreach ([] as $batch) {', 'ssets', 'ssets.usage'],
     // замки: проверяются чужим замком на странице, а не удачной гонкой
     'замок: прежний текст' => ['mcp:services/CmsTreeService.php', '$held = $revisions->hold($model);', '$held = "";', 'sections', 'sections.lock'],

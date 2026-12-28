@@ -84,7 +84,7 @@ return [
     'стили черновика файлом' => ['SiteBlocks.php', 'new Stylesheets($this->cssPath, $this->cssUrl, $this->isolated || $this->drafts)', 'new Stylesheets($this->cssPath, $this->cssUrl)', 'core', 'core.isolated'],
     'ответ без предела' => ['mcp/Service.php', 'mb_strcut($text, min($offset, $size), $room', 'mb_strcut($text, min($offset, $size), null', 'api', 'api.size'],
     // скрипты: право
-    'скрипт в черновике текста без права' => [$CS, 'if ($added = Executable::added($before, $after, $item->field)) {', 'if (false) {', 'assets', 'script.right.text'],
+    'скрипт в черновике текста без права' => [$CS, 'if (!in_array($item->field, SiteBlocks::META, true) && $added = Executable::added($before, $after, $item->field)) {', 'if (false) {', 'assets', 'script.right.text'],
     'чужой текст в отказе' => [$CS, "(\$this->canRead(\$item) ? ': '.mb_substr(mb_scrub(\$added[0])", "(true ? ': '.mb_substr(mb_scrub(\$added[0])", 'edges', 'edges.write-only'],
     'код шаблона в предупреждении' => [$CS, "(\$this->access->has('cms.view.read') ? \"шаблон", "(true ? \"шаблон", 'edges', 'edges.write-only'],
     'размер после разбора' => [$CS, "                \$this->assertSize(\$value);\n                \$this->assertNoNewScript(\$item, \$item->isNewRecord", "                \$this->assertNoNewScript(\$item, \$item->isNewRecord", 'edges', 'edges.hostile'],
