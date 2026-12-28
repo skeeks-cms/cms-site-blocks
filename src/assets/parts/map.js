@@ -35,15 +35,16 @@
     function cards(block) {
         return Array.prototype.filter.call(block.querySelectorAll('[data-sx-item]'), function (card) { return card.parentElement.closest('[data-sx-block]') === block; });
     }
+    /* Номер записи. У контактов его нет ни у карточки, ни у точек (null): карточка одна на все адреса, отмечать и прятать нечего. */
     function idOf(card) { return Number(card.getAttribute('data-sx-item').split(':').pop()); }
 
     function draw(ymaps, box, points) {
         var block = box.closest('[data-sx-block]');
         var marks = points.map(function (point) {
             var mark = new ymaps.Placemark([point[1], point[2]], { balloonContent: caption(point) });
-            mark.events.add('click', function () {
+            if (point[0] !== null) { mark.events.add('click', function () {
                 cards(block).forEach(function (card) { card.toggleAttribute('data-sx-marked', idOf(card) === point[0]); });
-            });
+            }); }
             return mark;
         });
         var map = new ymaps.Map(box, { center: [points[0][1], points[0][2]], zoom: 14, controls: ['zoomControl'] }, { suppressMapOpenBlock: true });
@@ -51,24 +52,19 @@
         map.behaviors.disable('scrollZoom');
         if (window.matchMedia('(pointer: coarse)').matches) { map.behaviors.disable('drag'); }
         var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        function show() {
-            var hidden = {};
-            cards(block).forEach(function (card) { if (card.hasAttribute('data-sx-hidden')) { hidden[idOf(card)] = true; card.removeAttribute('data-sx-marked'); } });
-            map.balloon.close();
-            var lat = [], lng = [];
-            marks.forEach(function (mark, i) {
-                var isShown = !hidden[points[i][0]];
-                mark.options.set('visible', isShown);
-                if (isShown) { lat.push(points[i][1]); lng.push(points[i][2]); }
-            });
-            if (!lat.length) { return; }
-            var from = [Math.min.apply(null, lat), Math.min.apply(null, lng)], to = [Math.max.apply(null, lat), Math.max.apply(null, lng)];
-            var move = { duration: calm ? 0 : 300 };
-            if (from[0] === to[0] && from[1] === to[1]) { map.setCenter(from, 14, move); } else { map.setBounds([from, to], { checkZoomRange: true, zoomMargin: 40, duration: move.duration }); }
-        }
         marks.forEach(function (mark) { map.geoObjects.add(mark); });
-        show();
-        block.addEventListener('sx:block:update', function (event) { if (event.target === block) { show(); } });
+
+        /* Показать эти точки. isBack — карта только что была спрятана: размер места служба сама не перечитает, а двигаться карте неоткуда. */
+        return function (shown, isBack) {
+            map.balloon.close();
+            marks.forEach(function (mark, i) { mark.options.set('visible', shown.indexOf(points[i]) !== -1); });
+            if (!shown.length) { return; }
+            if (isBack) { map.container.fitToViewport(); }
+            var lat = shown.map(function (point) { return point[1]; }), lng = shown.map(function (point) { return point[2]; });
+            var from = [Math.min.apply(null, lat), Math.min.apply(null, lng)], to = [Math.max.apply(null, lat), Math.max.apply(null, lng)];
+            var move = { duration: calm || isBack ? 0 : 300 };
+            if (from[0] === to[0] && from[1] === to[1]) { map.setCenter(from, 14, move); } else { map.setBounds([from, to], { checkZoomRange: true, zoomMargin: 40, duration: move.duration }); }
+        };
     }
 
     function start(src) {
@@ -76,8 +72,21 @@
             if (box.sxMap) { return; }
             box.sxMap = true;
             var points = JSON.parse(box.getAttribute('data-sx-points'));
+            var block = box.closest('[data-sx-block]');
+            var show = null, isEmpty = false;
+            // Выбор слушаем сразу, а не с приходом службы: пока показать нечего, места карта не занимает, и служба ей не нужна.
+            var update = function () {
+                var hidden = {}, wasEmpty = isEmpty;
+                cards(block).forEach(function (card) { if (card.hasAttribute('data-sx-hidden')) { hidden[idOf(card)] = true; card.removeAttribute('data-sx-marked'); } });
+                var shown = points.filter(function (point) { return point[0] === null || !hidden[point[0]]; });
+                isEmpty = !shown.length;
+                if (isEmpty) { box.style.setProperty('display', 'none', 'important'); } else if (wasEmpty) { box.style.removeProperty('display'); }
+                if (show) { show(shown, wasEmpty); }
+            };
+            update();
+            block.addEventListener('sx:block:update', function (event) { if (event.target === block) { update(); } });
             var go = function () {
-                load(src).then(function (ymaps) { draw(ymaps, box, points); }).catch(function () { box.remove(); });
+                load(src).then(function (ymaps) { show = draw(ymaps, box, points); update(); }).catch(function () { box.remove(); });
             };
             if (!window.IntersectionObserver) { go(); return; }
             var watch = new IntersectionObserver(function (entries) {

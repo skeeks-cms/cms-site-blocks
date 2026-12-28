@@ -180,15 +180,15 @@ final class ListParts
     private function map(array $args, ItemList $list): string
     {
         $points = [];
-        $add = function (int $id, mixed $lat, mixed $lng, string $name, ?string $url) use (&$points): void {
+        $add = function (?int $id, mixed $lat, mixed $lng, string $name, ?string $url) use (&$points): void {
             if (is_numeric($lat) && is_numeric($lng) && abs($lat) <= 90 && abs($lng) <= 180) {
                 $points[] = [$id, (float) $lat, (float) $lng, $name, $url !== null && OutputNode::isSafeUrl($url) ? $url : null];
             }
         };
         foreach ($list->items as $i => $item) {
-            if (isset($item['addresses'])) { // контакты: карточка у них одна на все адреса
+            if (isset($item['addresses'])) { // контакты: карточка у них одна на все адреса, связывать точку не с чем
                 foreach ($item['addresses'] as $address) {
-                    $add(0, $address['lat'], $address['lng'], (string) ($address['name'] ?: $address['value']), null);
+                    $add(null, $address['lat'], $address['lng'], (string) ($address['name'] ?: $address['value']), null);
                 }
                 continue;
             }

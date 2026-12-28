@@ -129,7 +129,8 @@ test('lists.contacts', function () use ($points, $assets, $key, $check, $db) {
     view('mp-contacts', 'contacts', ['item' => '<b>{{ item.phones[0].value }}</b>', 'wrapper' => '<div>{{ items }}{% part "map" %}</div>']);
     Yii::$app->view->assetBundles = [];
     $html = Fixture::page()->prepare('<sx-block type="contacts" view="mp-contacts"></sx-block>');
-    same([[0, 55.7, 37.6, 'Москва, д. '.Fixture::$site->id, null], [0, 56.8, 35.9, 'Склад', null]], $points($html));
+    // Номера записи у точек нет: карточка одна на все адреса.
+    same([[null, 55.7, 37.6, 'Москва, д. '.Fixture::$site->id, null], [null, 56.8, 35.9, 'Склад', null]], $points($html));
     same(['part.argument'], $check('<div>{% part "map", point: "coords" %}{{ items }}</div>', 'contacts', [], '{{ item.phones[0].value }}'));
     same(['part.source'], $check('<div>{% part "choices", field: "city" %}{{ items }}</div>', 'contacts', [], '{{ item.phones[0].value }}'));
 });

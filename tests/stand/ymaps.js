@@ -7,11 +7,12 @@
         this.coords = coords;
         this.events = { add: function (name, call) { handlers.push(call); } };
         this.options = { set: function (name, value) { this[name] = value; this.draw && this.draw(); }, visible: true };
+        this.calls = function () { return handlers.length; };
         this.fire = function () { handlers.forEach(function (call) { call(); }); };
         this.props = props;
     }
     function Map(box, state, options) {
-        var plane = document.createElement('div'), marks = [], area = null, balloon = document.createElement('div'), map = this;
+        var plane = document.createElement('div'), marks = [], area = null, now = function () { return box.clientWidth + 'x' + box.clientHeight; }, size = now(), balloon = document.createElement('div'), map = this;
         plane.style.cssText = 'position:absolute;inset:0;background:repeating-linear-gradient(0deg,#e4ecdf 0 38px,#d3dfcb 38px 40px),repeating-linear-gradient(90deg,transparent 0 58px,#d3dfcb 58px 60px)';
         balloon.className = 'stand-balloon';
         balloon.style.cssText = 'position:absolute;left:12px;top:12px;padding:8px 12px;background:#fff;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.3);z-index:2';
@@ -19,6 +20,7 @@
         box.appendChild(plane);
         plane.appendChild(balloon);
         function draw() {
+            plane.hidden = size !== now() || !box.clientHeight; // место изменилось, а служба об этом не знает: настоящая рисует не ту часть
             marks.forEach(function (mark) {
                 mark.node.hidden = !mark.options.visible;
                 var a = area || [[mark.coords[0] - 1, mark.coords[1] - 1], [mark.coords[0] + 1, mark.coords[1] + 1]];
@@ -26,6 +28,7 @@
                 mark.node.style.left = 10 + 80 * (mark.coords[1] - a[0][1]) / ((a[1][1] - a[0][1]) || 1) + '%';
             });
         }
+        this.container = { fitToViewport: function () { size = now(); draw(); } };
         this.behaviors = { off: [], disable: function (name) { this.off.push(name); } };
         this.balloon = { close: function () { balloon.hidden = true; } };
         this.geoObjects = { add: function (mark) {
