@@ -40,16 +40,16 @@ docker run -d --pull never --name $S-nginx --network container:$S-php --entrypoi
 sleep 1; code=0
 docker exec $S-php php -r '$d = new PDO("mysql:host=db;dbname=skeeks_local", "skeeks", "skeeks"); echo "база ", $d->query("select version()")->fetchColumn(), ", ответ сервера: ";'
 docker exec $S-php sh -c 'curl -s -o /dev/null -w "%{http_code}\n" -H "Host: stand.test" http://127.0.0.1:8094/'
-for s in ${SX_SUITES-area logos sarea places record sets api form lists}; do
+for s in ${SX_SUITES-area logos sarea places record sets api form lists meta cache kept}; do
     docker exec -u www-data -e HOME=/tmp $S-php sh -c "cd /app/new/vendor/skeeks/cms-site-blocks && timeout 170 php tests/stand/run.php $s" > tests/var/fpm_$s.log 2>&1 || code=1
     echo "=== $s"; grep -hE '^(FAIL|(PHP )?Fatal|пройдено)' tests/var/fpm_$s.log
 done
 for s in ${SX_RACES-race prace}; do docker exec -u www-data -e HOME=/tmp $S-php sh -c "cd /app/new/vendor/skeeks/cms-site-blocks && timeout 100 php tests/stand/run.php $s" > tests/var/fpm_$s.log 2>&1 || code=1; echo "=== $s"; grep -hE '^(FAIL|пройдено)' tests/var/fpm_$s.log; done
 # Каталог магазина (skeeks/cms-eav-query-filter-handler) строгой группировки MySQL 8 не выдерживает и без пакета: 500. Такие сайты живут без неё.
 docker exec $S-db mysql -uroot -proot -e "SET GLOBAL sql_mode=REPLACE(@@sql_mode, 'ONLY_FULL_GROUP_BY', '')" 2>/dev/null
-for s in ${SX_HTTP:-whole rest prest forms dealers}; do
-    # forms сверяет три копии сайта и сбрасывает кеш каждой, а две из них работают от root.
-    [ $s = forms ] && U=root || U=www-data
+for s in ${SX_HTTP:-whole rest prest forms dealers visitor}; do
+    # forms и visitor сверяют три копии сайта и сбрасывают кеш каждой, а две из них работают от root.
+    [ $s = forms ] || [ $s = visitor ] && U=root || U=www-data
     docker exec -u $U -e HOME=/tmp $S-php sh -c "cd /app/new/vendor/skeeks/cms-site-blocks && timeout 280 php tests/stand/$s.php" > tests/var/fpm_$s.log 2>&1 || code=1
     echo "=== $s"; grep -hE '^(FAIL|(PHP )?Fatal|пройдено|  \|)' tests/var/fpm_$s.log
 done
