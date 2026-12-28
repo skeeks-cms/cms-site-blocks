@@ -46,8 +46,10 @@ final class ContactsSource implements SourceInterface
     public function load(array $params, SourceContext $context): ItemList
     {
         $siteId = (int) $context->site->id;
-        $rows = fn (string $table, array $where = []) => (new Query)->from($table)->andWhere($where ?: ['cms_site_id' => $siteId])
+        $rows = fn (string $table, array $where) => (new Query)->from($table)->andWhere($where)
             ->orderBy(['priority' => SORT_ASC, 'id' => SORT_ASC])->limit(200)->all(\Yii::$app->db);
+        // Скрытое в карточке сайта посетитель не видит. Пока обновление базы не применено, колонки ещё нет.
+        $shown = ['cms_site_id' => $siteId] + (CmsSiteAddress::hasSiteVisibility() ? ['is_active' => 1] : []);
         $phone = fn (array $row) => ['value' => $row['value'], 'text' => ContactText::phone((string) $row['value']), 'name' => $row['name'], 'url' => self::tel((string) $row['value'])];
         $email = fn (array $row) => ['value' => $row['value'], 'name' => $row['name'], 'url' => 'mailto:'.$row['value']];
 
@@ -56,7 +58,7 @@ final class ContactsSource implements SourceInterface
         $schedule = self::schedule($work);
         $addresses = [];
         if ($context->uses('addresses')) {
-            $list = $rows(CmsSiteAddress::tableName());
+            $list = $rows(CmsSiteAddress::tableName(), $shown);
             $ids = array_column($list, 'id');
             $own = [];
             foreach (['phones' => ['{{%cms_site_address_phone}}', $phone], 'emails' => ['{{%cms_site_address_email}}', $email]] as $field => [$table, $make]) {
@@ -79,12 +81,12 @@ final class ContactsSource implements SourceInterface
         }
         $types = CmsSiteSocial::getSocialTypes();
         $item = [
-            'phones' => $context->uses('phones') ? array_map($phone, $rows('{{%cms_site_phone}}')) : [],
-            'emails' => $context->uses('emails') ? array_map($email, $rows('{{%cms_site_email}}')) : [],
+            'phones' => $context->uses('phones') ? array_map($phone, $rows('{{%cms_site_phone}}', $shown)) : [],
+            'emails' => $context->uses('emails') ? array_map($email, $rows('{{%cms_site_email}}', $shown)) : [],
             'addresses' => $addresses,
             'schedule' => $schedule,
             'socials' => $context->uses('socials') ? array_map(fn ($row) => ['type' => $row['social_type'], 'name' => $row['name'] ?: ($types[$row['social_type']] ?? null), 'url' => $row['url']],
-                $rows('{{%cms_site_social}}')) : [],
+                $rows('{{%cms_site_social}}', $shown)) : [],
         ] + self::hours($work);
 
         // Режим работы без единого контакта — ещё не контакты; нужен он один — шаблон других полей не называет.

@@ -135,6 +135,38 @@ test('cache.contacts', function () {
     ok(str_contains($text, '+7 900 000-00-00'), $text);
     changes($html, fn () => CmsSitePhone::find()->andWhere(['cms_site_id' => Fixture::$site->id, 'value' => '+7 900 000-00-00'])->one()->delete(), 'телефон удалён');
 });
+test('cache.contacts.hidden', function () {
+    // Скрытое в карточке сайта посетитель не видит нигде и сразу: ни в блоке, ни в условии шаблона, ни в числе.
+    view('all', 'contacts', '{{ item.phones.size }}{% for x in item.phones %}[{{ x.value }}]{% endfor %}{{ item.emails.size }}{% for x in item.emails %}[{{ x.value }}]{% endfor %}{{ item.addresses.size }}{% for x in item.addresses %}[{{ x.value }}|{{ x.lat }}]{% endfor %}{{ item.socials.size }}{% for x in item.socials %}[{{ x.url }}]{% endfor %}');
+    $html = block('type="contacts" view="all"');
+    $own = ['cms_site_id' => Fixture::$site->id];
+    foreach ([
+        [CmsSitePhone::class, ['value' => '+7 900 000-00-00']], [skeeks\cms\models\CmsSiteEmail::class, ['value' => 'hidden@example.com']],
+        [skeeks\cms\models\CmsSiteAddress::class, ['value' => 'Скрытая улица, 1']], [skeeks\cms\models\CmsSiteSocial::class, ['social_type' => 'vk', 'url' => 'https://vk.com/hidden']],
+    ] as [$class, $data]) {
+        $text = $data['value'] ?? $data['url'];
+        $before = show($html);
+        $with = changes($html, fn () => Fixture::saved(new $class($own + $data)), "$text: новая запись");
+        ok(str_contains($with, "[$text"), $with);
+        $row = $class::find()->andWhere($own + $data)->one();
+        $row->is_active = 0;
+        same($before, changes($html, fn () => Fixture::saved($row), "$text: скрыта"), 'скрытой записи будто нет');
+        $row->is_active = 1;
+        same($with, changes($html, fn () => Fixture::saved($row), "$text: показана снова"));
+        $row->delete();
+    }
+});
+test('cache.contacts.point', function () {
+    // Адрес без точки в списке есть, на карте его нет.
+    $own = ['cms_site_id' => Fixture::$site->id];
+    view('points', 'contacts', '{% for x in item.addresses %}[{{ x.value }}|{% if x.lat %}{{ x.lat }},{{ x.lng }}{% else %}нет точки{% endif %}]{% endfor %}');
+    Fixture::saved($row = new skeeks\cms\models\CmsSiteAddress($own + ['value' => 'Без точки, 1', 'priority' => 9000]));
+    ok(str_contains($text = show(block('type="contacts" view="points"')), '[Без точки, 1|нет точки]'), $text);
+    $row->setAttributes(['latitude' => 55.75, 'longitude' => 37.61]);
+    Fixture::saved($row);
+    ok(str_contains($text = show(block('type="contacts" view="points"')), '[Без точки, 1|55.75,37.61]'), $text);
+    $row->delete();
+});
 test('cache.key', function () use ($list) {
     // язык, адрес сайта, параметры и редакция шаблона — свой кусок у каждого
     look($list);

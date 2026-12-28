@@ -32,4 +32,6 @@ run page-templates PAGE_TEMPLATES_TEST=local php cms-mcp/tests/page-templates.ph
 run content-properties CONTENT_PROPERTIES_TEST=local php cms-mcp/tests/content-properties.php
 run tree-properties TREE_PROPERTIES_TEST=local php cms-mcp/tests/tree-properties.php
 run list-pages LIST_PAGES_TEST=local php cms-mcp/tests/list-pages.php
+run site-contacts SITE_CONTACTS_TEST=local php cms-mcp/tests/site-contacts.php
+run site-contacts-migration SITE_CONTACTS_MIGRATION_TEST=local php cms/tests/site-contacts-visibility-migration-db.php
 exit $code

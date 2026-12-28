@@ -11,7 +11,7 @@
 cd "$(dirname "$0")/../.." || exit 1
 export MSYS_NO_PATHCONV=1
 P="$(pwd -W 2>/dev/null || pwd)"; W="$(dirname "$P")"
-CMS="${SX_CMS:-$W/cms-site-data}"; THEME="${SX_THEME:-$W/cms-theme-unify-v2-site-forms}"
+CMS="${SX_CMS:-$W/cms-site-data}"; THEME="${SX_THEME:-$W/cms-theme-unify-v2-site-data}"
 MCP="${SX_MCP:-$W/cms-mcp-site-data}"; FORM="${SX_FORM:-$W/cms-module-form2-site-forms}"
 SEARCH="${SX_SEARCH:-$W/cms-search-sections}"
 BASE_CMS="${BASE_CMS:-6.4.9.113}"; BASE_THEME="${BASE_THEME:-2.2.2.13}"; BASE_MCP="${BASE_MCP:-1.0.36}"; BASE_SEARCH="${BASE_SEARCH:-3.0.1.16}"; BASE_FORM="${BASE_FORM:-3.0.2.18}"
