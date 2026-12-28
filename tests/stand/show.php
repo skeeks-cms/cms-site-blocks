@@ -76,6 +76,58 @@ test('content.fields', function () {
     // те же адреса, что у ядра
     same(skeeks\cms\models\CmsContentElement::findOne($id)->getUrl(), html_entity_decode($parts[8]));
 });
+test('content.same-day', function () {
+    // Одна дата: сначала поле «Сортировка», затем номер — у date больший первым, у date-asc меньший.
+    $at = time() - 500000;
+    foreach (['d1' => 30, 'd2' => 10, 'd3' => 20, 'd4' => 20] as $key => $priority) {
+        Fixture::element($key, ['name' => $key, 'published_at' => $at, 'priority' => $priority, 'tree_id' => null]);
+    }
+    Fixture::element('d5', ['name' => 'd5', 'published_at' => $at + 1, 'priority' => 900, 'tree_id' => null]);
+    $ids = implode(',', array_map(fn ($key) => Fixture::$ids[$key], ['d1', 'd2', 'd3', 'd4', 'd5']));
+    foreach (['date' => 'd5 d2 d4 d3 d1', 'date-asc' => 'd2 d3 d4 d1 d5'] as $sort => $right) {
+        same($right, strip_tags(show(block(news("view=\"line\" ids=\"$ids\" sort=\"$sort\"")))), $sort);
+    }
+    skeeks\cms\models\CmsContentElement::deleteAll(['id' => explode(',', $ids)]);
+    Yii::$app->cache->flush();
+});
+test('content.total', function () {
+    $db = Yii::$app->db;
+    $see = fn (string $code, string $more = '') => show(block(news("view=\"$code\" $more")));
+    $of = fn (string $code, string $more = '') => (function () use ($code, $more, $see) { Yii::$app->cache->flush(); return queries(fn () => $see($code, $more)); })();
+    view('n-total', 'content', ['wrapper' => '<p>{{ total }} {{ total | plural: "запись", "записи", "записей" }}, выведено бы {{ count }}</p>', 'item' => '', 'empty' => 'пусто']);
+    same('<p>3 записи, выведено бы 3</p>', $see('n-total'));
+    same('<p>3 записи, выведено бы 2</p>', $see('n-total', 'limit="2"'));
+    same('<p>1 запись, выведено бы 1</p>', $see('n-total', 'section="uslugi"'), 'отборы действуют');
+    same('пусто', $see('n-total', 'filter-city="Нет такого"'));
+    same('пусто', $see('n-total', 'min-items="4"'));
+    ok(str_starts_with(Fixture::page()->prepare(block(news('view="n-total"'))), '<p data-sx-block="content:n-total">'), 'без лишней обёртки');
+    same([], array_filter($of('n-total'), fn ($sql) => preg_match('~^SELECT (?!COUNT|MIN).* FROM `cms_content_element`~', $sql)), 'записи не загружаются');
+    // Число рядом со списком: считать заново нужно, только если список упёрся в предел.
+    view('n-both', 'content', ['wrapper' => '<p>{{ count }} из {{ total }}: {{ items }}</p>', 'item' => '{{ item.name }}']);
+    same('<p>2 из 3: Третья Вторая</p>', $see('n-both', 'limit="2"'));
+    same('<p>3 из 3: Третья Вторая Первая</p>', $see('n-both'));
+    $counted = fn (array $list) => count(array_filter($list, fn ($sql) => str_starts_with($sql, 'SELECT COUNT(*)') && str_contains($sql, 'cms_content_element')));
+    same([1, 0], [$counted($of('n-both', 'limit="2"')), $counted($of('n-both'))]);
+    // Будущая запись появляется в числе сама, выключенная уходит.
+    $id = Fixture::element('later', ['name' => 'Скоро', 'published_at' => time() + 2, 'tree_id' => null]);
+    Yii::$app->cache->flush();
+    ok(str_contains($see('n-total'), '3 записи'), 'ещё рано');
+    sleep(3);
+    ok(str_contains($see('n-total'), '4 записи'), 'вышла');
+    $record = skeeks\cms\models\CmsContentElement::findOne($id);
+    $record->delete();
+    ok(str_contains($see('n-total'), '3 записи'), 'удалена');
+    // Другие источники.
+    foreach (['section' => [2, ''], 'menu' => [2, ''], 'contacts' => [1, '']] as $source => [$count]) {
+        view("n-$source", $source, ['wrapper' => '<p>{{ total }}/{{ count }}</p>', 'item' => '']);
+        same("<p>$count/$count</p>", show(block("type=\"$source\" view=\"n-$source\"")), $source);
+    }
+    same('<p>1/1</p>', show(block('type="menu" view="n-menu" items="blog"')));
+    // До публикации: число или элементы — что-то одно быть обязано.
+    $check = fn (array $parts) => array_map(fn ($issue) => $issue->code, Fixture::page()->checkParts('content', $parts));
+    same([[], ['view.items'], ['view.items', 'view.item'], ['view.item'], [], ['view.item']], [$check(['item' => '', 'wrapper' => '{{ count }}']), $check(['item' => 'x', 'wrapper' => '<p>x</p>']), array_reverse($check(['item' => '', 'wrapper' => '<p>x</p>'])), $check(['item' => '', 'wrapper' => '{{ items }}']),
+        $check(['item' => 'x', 'wrapper' => '{{ total }}{{ items }}']), $check(['item' => ''])]);
+});
 test('content.loop', function () {
     view('loop', 'content', ['wrapper' => '<div>{{ count }}:{{ items }}</div>', 'item' => '<b>{{ loop.index }}{% if loop.first %}первая{% endif %}{% if loop.last %}последняя{% endif %}</b>']);
     same('<div>3:<b>1первая</b> <b>2</b> <b>3последняя</b></div>', show(block(news('view="loop"'))));
@@ -193,6 +245,31 @@ test('menu.items', function () {
     CmsTree::deleteAll(['id' => $deep->id]);
     visit(null);
     Yii::$app->cache->flush();
+});
+test('menu.deep', function () {
+    // Раздел четвёртого уровня выбран отдельно: внутри чужой ветки он глубже трёх уровней не выходит.
+    $site = Fixture::$site->id;
+    $made = [];
+    $parent = Fixture::$trees["$site/blog/tips"];
+    foreach (['a', 'b', 'c'] as $code) {
+        $made[] = $parent = Fixture::tree(Fixture::$site, $parent, $code, strtoupper($code));
+    }
+    Yii::$app->cache->flush();
+    $items = (new skeeks\siteblocks\source\MenuSource)->load(['items' => ['blog', 'blog/tips/a/b'], 'limit' => 60], new skeeks\siteblocks\source\SourceContext(Fixture::$site, new skeeks\siteblocks\cache\BlockCache(Yii::$app->cache, 60), []))->items;
+    $names = fn (array $items) => implode(' ', array_map(fn ($item) => $item['name'].($item['items'] ? '('.implode(' ', array_map(fn ($inner) => $inner['name'].($inner['items'] ? '['.implode(' ', array_map(fn ($last) => $last['name'].count($last['items']), $inner['items'])).']' : ''), $item['items'])).')' : ''), $items));
+    same('Блог(Советы[A0]) B(C)', $names($items));
+    foreach (array_reverse($made) as $tree) {
+        CmsTree::deleteAll(['id' => $tree->id]);
+    }
+    Yii::$app->cache->flush();
+});
+test('markup.svg', function () {
+    // Значок со «/» на конце тега карточку в обёртку не заворачивает, а обычный незакрытый тег — по-прежнему.
+    view('icon', 'content', ['wrapper' => '<div><svg viewBox="0 0 1 1"><path d="M1"/></svg>{{ items }}</div>', 'item' => '<a href="{{ item.url }}">{{ item.name }}<svg viewBox="0 0 24 24"><path d="M5 12h14"/><circle r="1"/></svg></a>']);
+    $html = Fixture::page()->prepare(block(news('view="icon" limit="1"')));
+    ok(!str_contains($html, 'display:contents') && preg_match('~^<div data-sx-block="content:icon" data-sx-list><svg viewBox="0 0 1 1"><path d="M1"/></svg><a data-sx-item="content_element:\d+" href=~', $html) === 1, $html);
+    view('icon', 'content', '<a href="{{ item.url }}">{{ item.name }}<i/></a>');
+    ok(str_contains(Fixture::page()->prepare(block(news('view="icon" limit="1"'))), '<span data-sx-item='), 'незакрытый <i/>');
 });
 test('menu.props', function () {
     $db = Yii::$app->db;

@@ -33,11 +33,11 @@ final class Markup
                     // Место вложенного блока — ещё не тег: что там встанет, неизвестно.
                     $clean = $clean && !str_starts_with($token['name'], 'sx-');
                 }
-                if (!isset(self::VOID[$token['name']])) {
-                    $stack[] = $token['name'];
+                if (!self::isClosed($token, $stack)) {
+                    $stack[] = [$token['name']];
                 }
             } elseif ($token['type'] === 'close') {
-                if (end($stack) === $token['name']) {
+                if ($stack && end($stack)[0] === $token['name']) {
                     array_pop($stack);
                 } else {
                     $clean = false;
@@ -56,6 +56,12 @@ final class Markup
         return '<span'.$text.self::attributes($wrapperOnly).' style="display:contents">'.$html.'</span>';
     }
 
+    /** Тег без содержимого. «/» закрывает тег только в SVG и MathML: <div/> браузер читает как открытый. @param list<array{0: string}> $stack */
+    private static function isClosed(array $token, array $stack): bool
+    {
+        return isset(self::VOID[$token['name']]) || $token['selfClosing'] && ($token['name'] === 'svg' || $token['name'] === 'math' || SectionHtml::isForeign($stack));
+    }
+
     /** Ставит признак на тег, внутри которого лежит $place. Верхний уровень — null: тега там нет. */
     public static function markParent(string $html, string $place, array $attributes): ?string
     {
@@ -68,7 +74,7 @@ final class Markup
                 if ($token['name'] === $marker) {
                     $stack ? $found[end($stack)[1]] = true : $lost = true;
                 }
-                if (!isset(self::VOID[$token['name']])) {
+                if (!self::isClosed($token, $stack)) {
                     $stack[] = [$token['name'], $token['nameEnd']];
                 }
             } elseif ($token['type'] === 'close' && $stack && end($stack)[0] === $token['name']) {

@@ -12,7 +12,7 @@ use skeeks\siteblocks\template\Type;
  * Дерево пунктов хранится в кеше одно на сайт и набор пунктов, а готовый HTML — по отметкам: страницы, на которых открыта
  * одна и та же ветка, получают один и тот же кусок, а не свой на каждый адрес.
  */
-final class MenuSource implements SourceInterface, CheckedParams
+final class MenuSource implements SourceInterface, CheckedParams, CountedSource
 {
     private const LEVELS = 3;
     private const TOTAL = 500;
@@ -113,6 +113,12 @@ final class MenuSource implements SourceInterface, CheckedParams
         }
 
         return new CacheRule($tags, $this->branch($params, $context));
+    }
+
+    /** Пунктов первого уровня. */
+    public function total(array $params, SourceContext $context): int
+    {
+        return count($this->tree($params, $context)['top']);
     }
 
     /** Какая ветка меню открыта: чем одна страница отличается для него от другой. */

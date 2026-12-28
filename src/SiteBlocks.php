@@ -42,6 +42,7 @@ use skeeks\siteblocks\source\CheckedParams;
 use skeeks\siteblocks\source\ContactsSource;
 use skeeks\siteblocks\source\ContentRecords;
 use skeeks\siteblocks\source\ContentSource;
+use skeeks\siteblocks\source\CountedSource;
 use skeeks\siteblocks\source\CurrentPage;
 use skeeks\siteblocks\source\HtmlSourceInterface;
 use skeeks\siteblocks\source\ItemList;
@@ -1211,7 +1212,7 @@ class SiteBlocks extends Component
      * Что нужно шаблону: поля, фрагменты, данные страницы. Зависит только от редакций и описания полей, поэтому хранится отдельно
      * от готового HTML и известно ещё до загрузки данных.
      *
-     * @return array{uses: list<string>, page: bool, section: bool, site: bool, logo: bool, year: bool, fragments: array<string, int>, notices: list<array{0: string, 1: string}>, parts: array<string, array<string, string>>}
+     * @return array{bare: bool, total: bool, uses: list<string>, page: bool, section: bool, site: bool, logo: bool, year: bool, fragments: array<string, int>, notices: list<array{0: string, 1: string}>, parts: array<string, array<string, string>>}
      */
     private function facts(array $view, SourceInterface $source, CmsSite $site, BlockCache $cache, CurrentPage $page): array
     {
@@ -1219,10 +1220,8 @@ class SiteBlocks extends Component
 
         return $cache->remember(['facts', (int) $site->id, $view['version'], array_column($pointers, 'version')], [DataTags::schema()], function () use ($view, $source, $site, $cache, $page, $pointers) {
             $parts = $this->text($view, $site);
-            if (trim($parts['item']) === '') {
-                throw new BlockError('view.item', "В шаблоне «{$view['code']}» нет вида элемента");
-            }
             $uses = $fragments = $notices = $listParts = [];
+            $isBare = false;
             foreach (['item', 'wrapper', 'empty'] as $part) {
                 if (trim($parts[$part]) === '') {
                     continue;
@@ -1234,13 +1233,17 @@ class SiteBlocks extends Component
                     throw self::error($check->issues[0]);
                 }
                 $uses += array_fill_keys($check->uses, true);
+                $isBare = $isBare || $part === 'wrapper' && !in_array('items', $check->uses, true) && !$check->partArgs;
                 $fragments += array_fill_keys($check->fragments, true);
                 $listParts += array_map(fn ($places) => $places[0], $check->partArgs);
                 array_push($notices, ...array_map(fn (Issue $issue) => [$issue->code, (string) $issue], $check->issues));
             }
+            if (trim($parts['item']) === '' && !$isBare) {
+                throw new BlockError('view.item', "В шаблоне «{$view['code']}» нет вида элемента");
+            }
             ksort($fragments);
 
-            return self::named(array_keys($uses)) + ['fragments' => array_map(fn ($code) => $pointers[$code]['version'] ?? 0, array_combine(array_keys($fragments), array_keys($fragments))), 'notices' => $notices, 'parts' => $listParts];
+            return ['bare' => $isBare, 'total' => isset($uses['total'])] + self::named(array_keys($uses)) + ['fragments' => array_map(fn ($code) => $pointers[$code]['version'] ?? 0, array_combine(array_keys($fragments), array_keys($fragments))), 'notices' => $notices, 'parts' => $listParts];
         });
     }
 
@@ -1278,8 +1281,8 @@ class SiteBlocks extends Component
         $itemTemplate = self::template($view['code'], $itemBlocks->source, 'item', $source->type($params, $context));
         $variables = self::withLogos($variables, $facts, $context);
 
-        $list = $source->load($params, $context);
-        $count = count($list->items);
+        [$list, $total] = $this->records($source, $params, $facts, $context);
+        $count = $facts['bare'] ? min($total, $params['limit'] ?? $total) : count($list->items);
         // Набралось меньше min-items — всё равно что ничего.
         $empty = $count < $minItems;
         $notices = $fragments = [];
@@ -1310,13 +1313,14 @@ class SiteBlocks extends Component
                 }
                 $items[] = Markup::mark(trim($html), ['data-sx-item' => $list->origins[$i] ?? '']);
             }
-            $inner = $itemBlocks->split(implode("\n", $items));
+            $inner = $facts['bare'] ? [''] : $itemBlocks->split(implode("\n", $items));
         } else {
             $emptyBlocks = TemplateBlocks::extract($parts['empty'], $this->mark);
             $inner = trim($parts['empty']) === '' ? [] : $emptyBlocks->split(trim($run(self::template($view['code'], $emptyBlocks->source, 'empty'), [])));
         }
         // Нет элементов и нечего сказать о пустом списке — нет и обёртки с её заголовком и отступами.
-        $result = $inner ? $this->wrap($view, $parts['wrapper'], $inner, $empty ? 0 : $count, $run, $budget, $listParts ? new PageHost($host, $this->mark) : null, fn (string $name) => $listParts->html($name, $empty ? new ItemList([]) : $list)) : [];
+        // Обёртка с одним числом места для текста о пустом списке не имеет: он выходит вместо неё.
+        $result = $inner ? $this->wrap($view, $facts['bare'] && $empty ? '' : $parts['wrapper'], $inner, $empty ? 0 : $count, $total, $run, $budget, $listParts ? new PageHost($host, $this->mark) : null, fn (string $name) => $listParts->html($name, $empty ? new ItemList([]) : $list)) : [];
         foreach ($context->notices as $notice) {
             $notices[$notice[0]] = $notice;
         }
@@ -1324,6 +1328,26 @@ class SiteBlocks extends Component
         [$css, $js] = $this->files($view, $parts, array_keys($fragments), $site);
 
         return [['parts' => $result, 'empty' => $empty, 'notices' => array_values($notices), 'css' => $css, 'js' => $js, 'questions' => $questions], $list->until];
+    }
+
+    /**
+     * Записи блока и сколько их всего. Обёртке, которая элементов не выводит, записи не нужны: их только считают.
+     *
+     * @return array{0: ItemList, 1: int}
+     */
+    private function records(SourceInterface $source, array $params, array $facts, SourceContext $context): array
+    {
+        if ($facts['bare'] && $source instanceof CountedSource) {
+            $total = $source->total($params, $context);
+
+            return [new ItemList([], [], ContentRecords::nextChange($context)), $total];
+        }
+        $list = $source->load($params, $context);
+        $count = count($list->items);
+        // Выведено меньше предела — это и есть все.
+        $isWhole = !$facts['total'] || !$source instanceof CountedSource || $count < ($params['limit'] ?? PHP_INT_MAX);
+
+        return [$list, $isWhole ? $count : $source->total($params, $context)];
     }
 
     private function addFiles(ViewStore $views, array $css, array $js): void
@@ -1410,7 +1434,7 @@ class SiteBlocks extends Component
      * @param callable(string): ?PartHtml $part
      * @return list<string|BlockTag|PartHtml>
      */
-    private function wrap(array $view, string $wrapper, array $inner, int $count, callable $run, Budget $budget, ?PageHost $places, callable $part): array
+    private function wrap(array $view, string $wrapper, array $inner, int $count, int $total, callable $run, Budget $budget, ?PageHost $places, callable $part): array
     {
         $place = "<sx-{$this->mark}-items></sx-{$this->mark}-items>";
         $attributes = ['data-sx-block' => $view['source'].':'.$view['code']];
@@ -1419,7 +1443,7 @@ class SiteBlocks extends Component
             $blocks = TemplateBlocks::extract('', $this->mark);
         } else {
             $blocks = TemplateBlocks::extract($wrapper, $this->mark);
-            $html = trim($run(self::template($view['code'], $blocks->source, 'wrapper'), ['items' => $place, 'count' => $count], $places));
+            $html = trim($run(self::template($view['code'], $blocks->source, 'wrapper'), ['items' => $place, 'count' => $count, 'total' => $total], $places));
         }
         $times = substr_count($html, $place);
         $size = array_sum(array_map(fn ($part) => is_string($part) ? strlen($part) : 0, $inner));
@@ -1462,9 +1486,7 @@ class SiteBlocks extends Component
         $context = $this->plainContext();
         $params = $attributes ? $this->params($source, $attributes + ['type' => $sourceCode]) : null;
         $issues = $this->checkFiles($parts);
-        if (trim($parts['item'] ?? '') === '') {
-            $issues[] = new Issue('view.item', 'Нет вида элемента', 'item');
-        }
+        $isBare = false;
         $engine = $this->checkEngine($parts, $drafts);
         foreach (['item', 'wrapper', 'empty'] as $part) {
             if (trim($parts[$part] ?? '') === '') {
@@ -1476,7 +1498,8 @@ class SiteBlocks extends Component
                 $check = ($hasParts ? $this->checkEngine($parts, $drafts, BlockPartTag::class) : $engine)->check(self::template('', $blocks->source, $part, $part === 'item' ? $source->type($params, $context) : null));
                 array_push($issues, ...$check->issues);
                 if ($part === 'wrapper' && $check->ok() && !in_array('items', $check->uses, true)) {
-                    $issues[] = new Issue('view.items', 'Обёртка не выводит элементы: {{ items }}', $part);
+                    $isBare = !$hasParts && array_intersect(['count', 'total'], $check->uses);
+                    $isBare or $issues[] = new Issue('view.items', 'Обёртка не выводит ни элементы {{ items }}, ни их число: {{ count }} или {{ total }}', $part);
                 }
                 foreach ($hasParts ? ListParts::problems($check->partArgs, $source, $params, $context) : [] as $problem) {
                     $issues[] = new Issue($problem[0], $problem[1], $part);
@@ -1493,6 +1516,9 @@ class SiteBlocks extends Component
             } catch (TemplateError|BlockError $error) {
                 $issues[] = new Issue($error->issueCode, $error->getMessage(), $part, $error instanceof TemplateError ? $error->lineNumber : null);
             }
+        }
+        if (trim($parts['item'] ?? '') === '' && !$isBare) {
+            array_unshift($issues, new Issue('view.item', 'Нет вида элемента', 'item'));
         }
 
         return $issues;
@@ -2139,7 +2165,7 @@ class SiteBlocks extends Component
     {
         return new Template(ltrim("$code/$part", '/'), $source, match ($part) {
             'item' => ['item' => $item, 'loop' => Type::object('loop', ['index' => Type::int(), 'first' => Type::bool(), 'last' => Type::bool(), 'count' => Type::int()])],
-            'wrapper' => ['items' => Type::markup(), 'count' => Type::int()],
+            'wrapper' => ['items' => Type::markup(), 'count' => Type::int(), 'total' => Type::int()],
             default => [],
         } + self::common());
     }

@@ -81,12 +81,19 @@ test('mark.item', function () {
         $wrapped($html);
     }
     same("<tr$a><td>1</td></tr><tr$a><td>2</td></tr>", $mark('<tr><td>1</td></tr><tr><td>2</td></tr>'), 'в таблице обёртку ставить нельзя');
+    // «/» закрывает тег в SVG и MathML, а у обычного тега браузер его не замечает.
+    foreach (['<a><svg><path d="M5"/><g><circle r="1"/></g></svg>x</a>' => '<a data-sx-item="tree:5">', '<svg/>' => '<svg data-sx-item="tree:5"/>', '<p><math><mspace/></math></p>' => '<p data-sx-item="tree:5">', '<b><svg><foreignObject><i><br/></i></foreignObject><path/></svg></b>' => '<b data-sx-item="tree:5">',
+        '<a><i/></a>' => '<span data-sx-item="tree:5"', '<a><svg><foreignObject><i/></foreignObject></svg></a>' => '<span data-sx-item="tree:5"', '<a><svg><path></svg></a>' => '<span data-sx-item="tree:5"', '<path/>' => '<span data-sx-item="tree:5"', '<a><svg/><path/></a>' => '<span data-sx-item="tree:5"'] as $html => $start) {
+        ok(str_starts_with($mark($html), $start), "$html: ".$mark($html));
+    }
     same('<b data-sx-item="&quot;&gt;&lt;i&gt;">1</b>', Markup::mark('<b>1</b>', ['data-sx-item' => '"><i>']));
 });
 test('mark.list', function () {
     $place = '<sx-abc-items></sx-abc-items>';
+    $icon = '<svg viewBox="0 0 1 1"><path d="M5"/></svg>';
     same("<div><h2>1</h2><ul data-sx-list class=\"a\">$place</ul></div>", Markup::markParent("<div><h2>1</h2><ul class=\"a\">$place</ul></div>", $place, ['data-sx-list' => '']));
     same(null, Markup::markParent("<h2>1</h2>$place", $place, ['data-sx-list' => '']));
+    same("<div data-sx-list>$icon$place</div>", Markup::markParent("<div>$icon$place</div>", $place, ['data-sx-list' => '']), 'значок перед списком');
     same('<ul></ul>', Markup::markParent('<ul></ul>', $place, ['data-sx-list' => '']) ?? '<ul></ul>');
 });
 

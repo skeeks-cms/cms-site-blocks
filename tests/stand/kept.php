@@ -422,6 +422,23 @@ test('kept.year', function () use ($area, $see, $off, $isKept) {
     }
     $off();
 });
+test('kept.items', function () use ($area, $see, $off) {
+    // Только меню из выбранных разделов: отметка у каждой страницы своя.
+    $area('head', '<header>x'.block('type="menu" items="uslugi/design|blog/tips" view="m"').'</header>');
+    $on = function (?string $dir) use ($see) { visit($dir); return substr_count((string) $see()[0], 'class="on"'); };
+    same([1, 0, 1, 0, 1], array_map($on, ['blog/tips', 'uslugi', 'uslugi/design', null, 'blog/tips']));
+    visit('uslugi/design');
+    ok(preg_match('~class="on"><a href="/uslugi/design"~', (string) $see()[0]) === 1, $see()[0]);
+    // Раздел четвёртого уровня: в обычном меню его нет вовсе, а здесь он пункт.
+    $deep = Fixture::tree(Fixture::$site, Fixture::$trees[Fixture::$site->id.'/blog/tips'], 'a', 'А');
+    $deeper = Fixture::tree(Fixture::$site, $deep, 'b', 'Б');
+    $area('head', '<header>x'.block('type="menu" items="blog/tips/a/b" view="m"').'</header>');
+    Yii::$app->cache->flush();
+    same([0, 1, 0], array_map($on, ['blog/tips/a', 'blog/tips/a/b', 'blog/tips/a']));
+    CmsTree::deleteAll(['id' => $deeper->id]);
+    CmsTree::deleteAll(['id' => $deep->id]);
+    $off();
+});
 test('kept.address', function () use ($area, $see, $off) {
     view('abs', 'section', '<a href="{{ item.url }}">{{ item.name }}</a>');
     $area('head', '<header>x'.block('type="section" view="abs"').'</header>');

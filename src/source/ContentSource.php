@@ -14,7 +14,7 @@ use skeeks\siteblocks\template\Type;
  * Показываются записи этого сайта, включённые, со сроком публикации «сейчас». Запись с собственным доступом
  * (is_access_check_element) — только тому, кому он выдан, и такой блок в общий кеш не попадает.
  */
-final class ContentSource implements SourceInterface, PageParams
+final class ContentSource implements SourceInterface, PageParams, CountedSource
 {
     use ListTrait;
 
@@ -89,8 +89,9 @@ final class ContentSource implements SourceInterface, PageParams
             'own' => ["$table.priority" => SORT_ASC, "$table.id" => SORT_ASC],
             'name' => ["$table.name" => SORT_ASC, "$table.id" => SORT_ASC],
             'name-desc' => ["$table.name" => SORT_DESC, "$table.id" => SORT_DESC],
-            'date' => ["$table.published_at" => SORT_DESC, "$table.id" => SORT_DESC],
-            'date-asc' => ["$table.published_at" => SORT_ASC, "$table.id" => SORT_ASC],
+            // Записи одного дня: сначала поле «Сортировка», затем номер.
+            'date' => ["$table.published_at" => SORT_DESC, "$table.priority" => SORT_ASC, "$table.id" => SORT_DESC],
+            'date-asc' => ["$table.published_at" => SORT_ASC, "$table.priority" => SORT_ASC, "$table.id" => SORT_ASC],
             'popular' => ["$table.show_counter" => SORT_DESC, "$table.id" => SORT_DESC],
         ]);
 

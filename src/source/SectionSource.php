@@ -6,7 +6,7 @@ use skeeks\siteblocks\cache\DataTags;
 use skeeks\siteblocks\template\Type;
 
 /** Разделы сайта карточками: услуги, направления, категории. Только действующие. */
-final class SectionSource implements SourceInterface
+final class SectionSource implements SourceInterface, CountedSource
 {
     use ListTrait;
 

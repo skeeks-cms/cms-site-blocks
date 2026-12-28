@@ -299,9 +299,9 @@ final class SectionHtml
      * Стоит ли следующий тег в SVG или MathML. У каждого из них свои места, где снова начинается обычный HTML: <mtext> внутри SVG и <desc>
      * внутри MathML ничего не начинают, а <svg> прямо внутри MathML — лишь тег с таким именем.
      *
-     * @param list<array{0: string, 1: int}> $stack
+     * @param list<array{0: string}> $stack открытые теги, внешний первым
      */
-    private static function isForeign(array $stack): bool
+    public static function isForeign(array $stack): bool
     {
         $language = '';
         foreach ($stack as [$name]) {
