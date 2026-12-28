@@ -57,6 +57,7 @@ return [
     'вход: у всех гостевой' => [$AP, "!\\Yii::\$app->has('user') || \\Yii::\$app->user->isGuest", 'true', 'area', 'area.login'],
     'вход: в общем кеше' => [$AP, "            'login' => \$this->login(),", "            'login' => \$this->cache->remember(['login', \$this->args], [DataTags::site()], fn () => \$this->login()),", 'area', 'area.login'],
     'вход: подпись не на языке сайта' => [$AP, "self::LABELS[strtolower(substr((string) \\Yii::\$app->language, 0, 2))] ?? self::LABELS['en']", "self::LABELS['ru']", 'area', 'area.login'],
+    'совет: второе меню не замечено' => ['page/AreaAdvice.php', "=== 'menu')) === 1 &&", "=== 'menu')) > 0 &&", 'area', 'area.advice'],
     'меню: кеш без отметки' => [$AP, '$branch, $params', '$params', 'area', 'area.menu'],
     'меню: кеш без параметров' => [$AP, '$branch, $params', '$branch', 'area', 'area.menu'],
     'меню: название без экранирования' => [$AP, "\$name = self::encode((string) \$item['name']);", "\$name = (string) \$item['name'];", 'area', 'area.menu'],

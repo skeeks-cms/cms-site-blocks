@@ -488,6 +488,7 @@ test('area.advice', function () {
     same(['area.home'], $codes('<header>{{ site.name }}</header>'));
     same([], $codes('<header><a href="/">x</a></header>'), 'короткой шапке меню не нужно');
     same(['area.menu'], $codes('<header><a href="/">x</a><sx-block type="menu" view="m"></sx-block></header>'));
+    same([], $codes('<header><a href="/">x</a><sx-block type="menu" view="m"></sx-block><div class="own-phone"><sx-block type="menu" view="m" root="uslugi"></sx-block></div></header>'), 'второе меню — своё, для телефона');
     foreach (['row', 'col-md-6', 'btn btn-primary', 'd-none', 'navbar-nav', 'u-header', 'g-mb-10', 'sx-container', 'x list-inline-item'] as $class) {
         same(['area.classes'], $codes(str_replace('my-head', $class, $good)), $class);
     }
