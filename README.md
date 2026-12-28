@@ -522,7 +522,7 @@ SX_STAND=sxcs bash tests/stand/quick.sh api sets       # только назва
 tests/stand/whole.php example <порт>` оставляет оба сайта собранными только через API.
 
 `form` — готовый HTML и форма: показ, места, форма в форме, кеш, просмотр, API, набор; значок сайта. `forms` — они же через HTTP против прежнего выпуска: прежние вставки байт в байт, два посетителя на одном кеше, `/favicon.ico`. `mutate_form` — поломки (файлы
-модуля форм — `form2:`). Стенду нужен ещё worktree `cms-module-form2` (`SX_FORM`). Посмотреть глазами: `docker exec <стенд>-php php /app/new/vendor/skeeks/cms-site-blocks/tests/stand/example-form.php <порт>`; отправка в настоящем Chrome — `browser-form.py`.
+модуля форм — `form2:`). Стенду нужен ещё worktree `cms-module-form2` (`SX_FORM`). Посмотреть глазами: `docker exec <стенд>-php php /app/new/vendor/skeeks/cms-site-blocks/tests/stand/example-form.php <порт>`; отправка в настоящем Chrome — `browser-form.py`, повторная отправка до ответа и её поломки — `browser-form-twice.py`.
 
 `fpm.sh` — те же наборы на MySQL 8 и php-fpm за nginx: `SX_FROM=<поднятый стенд> SX_STAND=sxhm SX_PORT=8164 bash tests/stand/fpm.sh`, убрать — с `down`. Нужны образы `mysql:8.0` и `nginx:1.28-alpine`. Каталог магазина строгой группировки MySQL 8 (`ONLY_FULL_GROUP_BY`)
 не выдерживает и без этого пакета, поэтому для страниц она там снята.
