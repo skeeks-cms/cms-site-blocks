@@ -96,6 +96,8 @@ final class PagePreview
             $app->user->setIdentity(null);
         }
         $app->set('cache', new ArrayCache);
+        // Договор для других пакетов: то, что ушло бы наружу или в базу, на такой странице выключается и говорит почему.
+        $app->params['siteBlocks']['preview'] = SiteBlocks::PREVIEW;
         $app->response->on(Response::EVENT_AFTER_PREPARE, fn ($event) => self::close($event->sender));
 
         foreach ($app->getComponents() as $id => $definition) { // ещё не созданное соединение тоже получит свой класс команд

@@ -11,8 +11,11 @@ use skeeks\siteblocks\template\TemplateError;
  */
 final class TemplateBlocks
 {
-    /** @param list<BlockTag> $blocks */
-    private function __construct(public readonly string $source, public readonly array $blocks, private readonly string $mark) {}
+    /**
+     * @param list<BlockTag> $blocks
+     * @param list<bool> $inForm стоит ли блок внутри <form> этого шаблона
+     */
+    private function __construct(public readonly string $source, public readonly array $blocks, private readonly string $mark, public readonly array $inForm = []) {}
 
     /** @param string $mark случайное для каждого запроса */
     public static function extract(string $source, string $mark): self
@@ -22,14 +25,19 @@ final class TemplateBlocks
         }
         // Теги шаблона закрываются заглушкой той же длины: кавычки и «>» внутри них — не HTML.
         $masked = self::masked($source);
-        $tags = [];
+        $tags = $inForm = [];
         $open = null;
+        $form = false;
         foreach (HtmlLexer::tokens($masked) as $token) {
+            if (($token['name'] ?? '') === 'form') {
+                $form = $token['type'] === 'open';
+            }
             if (($token['name'] ?? '') !== AuthorHtml::TAG || !$token['complete']) {
                 continue;
             }
             if ($token['type'] === 'open') {
                 $tags[] = [$token['start'], $token['end'], $token['end'], $token['end'], $token];
+                $inForm[] = $form;
                 $open = $token['selfClosing'] ? null : array_key_last($tags);
             } elseif ($open !== null) {
                 $tags[$open][2] = $token['start'];
@@ -60,7 +68,7 @@ final class TemplateBlocks
             $at = $end;
         }
 
-        return new self($result.substr($source, $at), $blocks, $mark);
+        return new self($result.substr($source, $at), $blocks, $mark, $inForm);
     }
 
     /** Теги шаблона — заглушкой той же длины. Незакрытый остаётся как есть, и дальше такой же больше не ищется. */

@@ -26,18 +26,18 @@ if [ ! -d /app/new ]; then
     cp -r /ro/vendor/composer /ro/vendor/autoload.php $A/vendor/
     for d in /ro/vendor/skeeks/*; do
         n=${d##*/}
-        case $n in cms|cms-theme-unify-v2|cms-mcp|cms-search) ;; *) if [ -d /ro/shared/skeeks/$n ]; then ln -s /ro/shared/skeeks/$n $A/vendor/skeeks/$n; else ln -s $d $A/vendor/skeeks/$n; fi;; esac
+        case $n in cms|cms-theme-unify-v2|cms-mcp|cms-search|cms-module-form2) ;; *) if [ -d /ro/shared/skeeks/$n ]; then ln -s /ro/shared/skeeks/$n $A/vendor/skeeks/$n; else ln -s $d $A/vendor/skeeks/$n; fi;; esac
     done
     cp -a /app/new /app/off
     cp -a /app/new /app/base
 fi
 T=/wt/cms-site-blocks/tests/stand
 rm -rf /tmp/wt; mkdir -p /tmp/wt
-for n in cms cms-theme-unify-v2 cms-mcp cms-search; do (cd /wt/$n && tar c src *.php composer.json 2>/dev/null) | (mkdir -p /tmp/wt/$n && tar x -C /tmp/wt/$n) & done
+for n in cms cms-theme-unify-v2 cms-mcp cms-search cms-module-form2; do (cd /wt/$n && tar c src *.php composer.json 2>/dev/null) | (mkdir -p /tmp/wt/$n && tar x -C /tmp/wt/$n) & done
 wait
 for s in new off base; do
     A=/app/$s
-    for n in cms cms-theme-unify-v2 cms-mcp cms-search; do
+    for n in cms cms-theme-unify-v2 cms-mcp cms-search cms-module-form2; do
         rm -rf $A/vendor/skeeks/$n
         if [ $s = base ]; then cp -r /base/$n $A/vendor/skeeks/$n; else cp -r /tmp/wt/$n $A/vendor/skeeks/$n; fi
     done

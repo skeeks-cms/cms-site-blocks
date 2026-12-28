@@ -111,7 +111,7 @@ try {
 
     test('arest.off', function () {
         // сайт без пакета блоков: новый cms-search отдаёт то же, что прежний
-        $clean = fn (string $html) => preg_replace(['~csrf-token" content="[^"]+~', '~name="_csrf[^>]+~', '~\?v=\d+~', '~/assets/[0-9a-f]+/~', '~[0-9.]+ ?(ms|мс|сек)~', '~\b(w|i|sx-[a-z-]*)\d+\b~'], '', $html);
+        $clean = fn (string $html) => preg_replace(['~csrf-token" content="[^"]+~', '~name="_csrf[^>]+~', '~\?v=\d+~', '~/assets/[0-9a-f]+/~', '~[0-9.]+ ?(ms|мс|сек)~', '~\b(w|i|sx-[a-z-]*)\d+\b~'], '', withoutBoxes($html));
         $ask = function (int $port, string $path) use ($clean): string {
             $curl = curl_init("http://127.0.0.1:$port$path");
             curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['Host: stand.test'], CURLOPT_USERAGENT => 'Mozilla/5.0 Chrome/140', CURLOPT_TIMEOUT => 30]);

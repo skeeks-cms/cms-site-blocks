@@ -163,6 +163,9 @@ final class SectionStore
         if ($html->error) {
             throw new ChangeError($html->error[0], "HTML секции «{$code}», строка {$html->error[2]}: {$html->error[1]}. Каждая секция — законченный HTML, иначе перестановка сломает соседей");
         }
+        if ($nested = $this->blocks->textErrors($content['html'], 'html')) {
+            throw new ChangeError($nested[0]->code, "HTML секции «{$code}», строка {$nested[0]->line}: {$nested[0]->message}");
+        }
         [$content, $html] = $this->marks($code, $content, $html, array_key_exists('question', $fields), array_key_exists('html', $fields), $copied);
         if (trim($content['css']) === '') {
             $content['css'] = '';
@@ -542,7 +545,7 @@ final class SectionStore
             $html->hasStyle and $warnings[] = "$title: стили лучше держать в поле css, а не в <style> внутри HTML";
             $html->hasScript and $warnings[] = "$title: скрипт лучше держать в поле js, а не в <script> внутри HTML";
             if (stripos($text, '<'.AuthorHtml::TAG) !== false) {
-                foreach ($blocks->checkText($text, $sections[$id]['code']) as $issue) {
+                foreach ([...$blocks->checkText($text, $sections[$id]['code']), ...$blocks->textErrors($text, $sections[$id]['code'])] as $issue) {
                     $warnings[] = "$title — $issue";
                 }
                 if (Pcre::match('~<h[1-6][\s>]~i', implode('', array_filter(AuthorHtml::split($text), 'is_string')))) {

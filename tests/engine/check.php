@@ -32,6 +32,11 @@ function ok(bool $value, string $what): void
         throw new Exception($what);
     }
 }
+/** Страница без исправления флажков в скрипте прежних видов формы (cms-module-form2 после 3.0.2.17): остальное обязано совпасть с прежним выпуском. */
+function withoutBoxes(string $html): string
+{
+    return preg_replace('~[ \t]*var boxes = name \? .*?\breturn;\r?\n[ \t]*\}\r?\n~s', '', $html);
+}
 function finish(): never
 {
     echo "\nпройдено {$GLOBALS['passed']}, не прошло {$GLOBALS['failed']}\n";

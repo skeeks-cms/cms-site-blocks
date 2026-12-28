@@ -62,7 +62,7 @@ class SiteBlocksController extends Controller
     {
         if ($code === null) {
             foreach ($this->blocks()->sourceCodes() as $item) {
-                $this->stdout(str_pad($item, 12).$this->blocks()->source($item)->title()."\n");
+                $this->stdout(str_pad($item, 12).$this->blocks()->anySource($item)->title()."\n");
             }
 
             return ExitCode::OK;
@@ -71,6 +71,11 @@ class SiteBlocksController extends Controller
         $this->stdout($source['title']."\n\nПараметры блока:\n");
         foreach ($source['params'] as $name => $param) {
             $this->stdout('  '.str_pad($name, 14).$param['title'].($param['values'] ? ' ('.implode(', ', $param['values']).')' : '').($param['required'] ? ', обязателен' : '')."\n");
+        }
+        if (!$source['fields']) {
+            $this->stdout("\nГотовый HTML: шаблона и полей нет, блок ставится без view\n");
+
+            return ExitCode::OK;
         }
         $this->stdout("\nПоля элемента:\n");
         foreach ($source['fields'] as $path => $title) {

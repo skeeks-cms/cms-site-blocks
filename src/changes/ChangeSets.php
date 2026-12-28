@@ -880,7 +880,22 @@ final class ChangeSets
         $overflow = $this->texts()->overflow($set->items);
         array_push($warnings, ...$this->assetWarnings($set));
 
-        return ['conflicts' => $this->conflicts($set), 'errors' => [...($overflow ? [$overflow] : []), ...$this->pageErrors($pages, false), ...$this->placeErrors($drafts, $places), ...$this->viewErrors($drafts, $places)], 'warnings' => $warnings];
+        return ['conflicts' => $this->conflicts($set), 'errors' => [...($overflow ? [$overflow] : []), ...$this->textErrors($set, $after), ...$this->pageErrors($pages, false), ...$this->placeErrors($drafts, $places), ...$this->viewErrors($drafts, $places)], 'warnings' => $warnings];
+    }
+
+    /** Блоки, с которыми тексты набора на сайт выйти не могут: форма внутри формы. @return list<string> */
+    private function textErrors(CmsSiteChangeSet $set, SiteBlocks $after): array
+    {
+        $errors = [];
+        foreach ($set->items as $item) {
+            foreach ($item->kind === 'section' ? [] : $this->kind($item)->trusted($item) as $field => $text) {
+                foreach ($after->textErrors($text, $field) as $issue) {
+                    $errors[] = $this->label($item).($this->canRead($item) ? ' — '.$issue : ': форма внутри формы');
+                }
+            }
+        }
+
+        return $errors;
     }
 
     /** Что с местами и шаблонами страниц не так, хотя выйти на сайт это может. @return list<string> */
@@ -946,6 +961,9 @@ final class ChangeSets
             [$views, $places] = $this->pointers($set->items, false);
             if ($errors = $this->viewErrors($views, $places)) {
                 throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним. Ошибки в шаблонах", $this->lines($errors));
+            }
+            if ($errors = $this->textErrors($set, $this->blocks->withDrafts($views, $places))) {
+                throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним", $errors);
             }
             if ($errors = $this->placeErrors($views, $places)) {
                 throw new ChangeError('invalid', "Набор «{$set->name}» не опубликован, сайт остался прежним", $errors);

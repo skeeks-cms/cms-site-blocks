@@ -13,6 +13,7 @@ use skeeks\siteblocks\css\Stylesheets;
 use skeeks\siteblocks\html\AuthorHtml;
 use skeeks\siteblocks\html\BlockTag;
 use skeeks\siteblocks\html\Markup;
+use skeeks\siteblocks\html\OpenForm;
 use skeeks\siteblocks\html\SectionHtml;
 use skeeks\siteblocks\html\TemplateBlocks;
 use skeeks\siteblocks\html\VisibleText;
@@ -35,6 +36,7 @@ use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
 use skeeks\siteblocks\source\ContentRecords;
 use skeeks\siteblocks\source\CurrentPage;
+use skeeks\siteblocks\source\HtmlSourceInterface;
 use skeeks\siteblocks\source\LinkLimits;
 use skeeks\siteblocks\source\PageParams;
 use skeeks\siteblocks\source\Param;
@@ -90,7 +92,11 @@ class SiteBlocks extends Component
     /** Блоков в шапке и отдельно в подвале. */
     public int $maxAreaBlocks = 20;
 
+    /** Почему в просмотре черновика ничего не отправляется: params['siteBlocks']['preview']. */
+    public const PREVIEW = 'Это просмотр черновика: форма здесь не отправляется.';
+
     private const MIN_ITEMS = 'min-items';
+    private const NESTED = 'Форма внутри другой <form>: вложенную браузер выбросит, а её поля уйдут с внешней. Поставьте блок рядом';
     private const OWN_FAQ = 'siteBlocks.ownFaq';
     /** С этого размера проверку готовой страницы записи дешевле помнить, чем повторять. */
     private const LONG_PAGE = 65536;
@@ -162,7 +168,9 @@ class SiteBlocks extends Component
     private array $areaViews = [];
     /** Сколько блоков можно там, где сейчас идёт показ; null — обычная страница. */
     private ?int $blockLimit = null;
-    /** @var array<string, SourceInterface> */
+    /** Показ идёт внутри чужой <form>: в тексте автора или в обёртке блока. */
+    private bool $inForm = false;
+    /** @var array<string, SourceInterface|HtmlSourceInterface> */
     private array $created = [];
     /** @var array<int, ViewStore> */
     private array $stores = [];
@@ -837,12 +845,20 @@ class SiteBlocks extends Component
         return array_keys($this->sourceConfig());
     }
 
+    /** Источник записей: то, для чего пишут шаблоны. */
     public function source(string $code): SourceInterface
+    {
+        $source = $this->anySource($code);
+
+        return $source instanceof SourceInterface ? $source : throw new BlockError('source.html', "«{$code}» выводит готовый HTML: шаблонов, полей и мест у этого источника нет. На страницу ставится сам блок, без view");
+    }
+
+    public function anySource(string $code): SourceInterface|HtmlSourceInterface
     {
         if (!isset($this->created[$code])) {
             $config = $this->sourceConfig()[$code] ?? throw new BlockError('source.unknown', 'Источника «'.mb_substr($code, 0, 64).'» нет, есть: '.implode(', ', $this->sourceCodes()));
             $source = \Yii::createObject($config);
-            $this->created[$code] = $source instanceof SourceInterface ? $source : throw new BlockError('source.class', "Источник «{$code}» не реализует SourceInterface");
+            $this->created[$code] = $source instanceof SourceInterface || $source instanceof HtmlSourceInterface ? $source : throw new BlockError('source.class', "Источник «{$code}» не реализует ни SourceInterface, ни HtmlSourceInterface");
         }
 
         return $this->created[$code];
@@ -871,11 +887,15 @@ class SiteBlocks extends Component
         }
         $html = '';
         $last = array_key_last($parts);
+        $outer = $this->inForm;
         foreach ($parts as $i => $part) {
+            $inForm = $this->inForm;
             $piece = $part instanceof BlockTag ? $this->render($part, $depth)->html : $part;
+            $this->inForm = $i === $last ? $inForm : OpenForm::after($piece, $inForm);
             // После последнего куска текста стоит уже не блок: его трогать незачем.
             $html .= $i === $last && !$part instanceof BlockTag ? $piece : AuthorHtml::seal($piece);
         }
+        $this->inForm = $outer;
 
         return $html;
     }
@@ -907,7 +927,7 @@ class SiteBlocks extends Component
     {
         $site = \Yii::$app->skeeks->site ?? throw new BlockError('site.unknown', 'Сайт не определён');
         $type = $tag->attributes['type'] ?? throw new BlockError('param.missing', 'У блока нет параметра type');
-        $source = $this->source($type);
+        $source = $this->anySource($type);
         $params = $this->params($source, $tag->attributes);
         // Срок сверяется при каждом показе, до кеша: блок появляется и пропадает в свою минуту. Запасной текст вне срока не нужен.
         if (!Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, $this->at ?? time())) {
@@ -917,6 +937,9 @@ class SiteBlocks extends Component
         $page = $this->opened ?? CurrentPage::detect((int) $site->id);
         [$params, $pageMatters] = self::resolveCurrent($source, $params, $page);
         $context = new SourceContext($site, $cache, null, $page);
+        if ($source instanceof HtmlSourceInterface) {
+            return $this->showHtml($source, $type, $params, $context);
+        }
         $params = $source instanceof PageParams ? $source->resolve($params, $context) : $params;
 
         $views = $this->views($site);
@@ -975,6 +998,29 @@ class SiteBlocks extends Component
         }
 
         return new BlockResult($html, $entry['empty'] ? 'empty' : 'ok', '', '', $entry['notices'], $cached);
+    }
+
+    /** Готовый HTML источника. Кеша здесь нет ни у него, ни у ошибки: то, что он выводит, у каждого посетителя своё. */
+    private function showHtml(HtmlSourceInterface $source, string $type, array $params, SourceContext $context): BlockResult
+    {
+        if ($this->inForm && stripos($source->sample(), '<form') !== false) {
+            throw new BlockError('html.nested', self::NESTED);
+        }
+        $before = $this->remembered();
+        $preview = \Yii::$app->params['siteBlocks']['preview'] ?? null;
+        try {
+            // Просмотр одного шаблона через API: страницы нет, а отправить из него форму тоже нельзя.
+            $this->isolated and \Yii::$app->params['siteBlocks']['preview'] = $preview ?? self::PREVIEW;
+            $html = trim(AuthorHtml::withoutReserved($source->html($params, $context)));
+            $this->page->bytes(strlen($html));
+        } catch (\Throwable $error) {
+            $this->restore($before); // скрипты формы, которой на странице нет
+            throw $error;
+        } finally {
+            $this->isolated and \Yii::$app->params['siteBlocks']['preview'] = $preview;
+        }
+
+        return new BlockResult($html === '' ? '' : Markup::mark($html, ['data-sx-block' => "$type:"]), $html === '' ? 'empty' : 'ok', '', '', $context->notices);
     }
 
     /**
@@ -1231,8 +1277,8 @@ class SiteBlocks extends Component
                 if ($part === 'wrapper' && $check->ok() && !in_array('items', $check->uses, true)) {
                     $issues[] = new Issue('view.items', 'Обёртка не выводит элементы: {{ items }}', $part);
                 }
-                foreach ($blocks->blocks as $tag) {
-                    $error = $this->checkTag($tag);
+                foreach ($blocks->blocks as $i => $tag) {
+                    $error = $this->checkTag($tag) ?? $this->placeError($tag, $part, $blocks->inForm[$i]);
                     $error and $issues[] = new Issue($error[0], $error[1].': '.mb_substr($tag->source, 0, 120), $part, self::lineOf($parts[$part], $tag->source));
                 }
             } catch (TemplateError|BlockError $error) {
@@ -1322,7 +1368,7 @@ class SiteBlocks extends Component
                 $broken = $broken || !$check->parsed || array_filter($check->issues, fn (Issue $issue) => str_starts_with($issue->code, 'html.'));
                 foreach ($broken ? [] : $check->samples as $sample) {
                     // Ошибка та же, что у секций: тег закрывается там же, где открыт.
-                    $sample = Pcre::replaceCallback("~<sx-{$this->mark}-\\d+(\\s*)></sx-{$this->mark}-\\d+>~", fn ($m) => HtmlSamples::PLACE.$m[1], $sample);
+                    $sample = Pcre::replaceCallback("~<sx-{$this->mark}-(\\d+)(\\s*)></sx-{$this->mark}-\\d+>~", fn ($m) => ($this->sampleOf($blocks->blocks[(int) $m[1]]) ?: HtmlSamples::PLACE).$m[2], $sample);
                     $error = (new SectionHtml($sample))->error;
                     $error and $issues[] = new Issue($error[0], $error[1], 'item', $error[2]);
                 }
@@ -1392,17 +1438,111 @@ class SiteBlocks extends Component
     private function checkTag(BlockTag $tag, array $contentIds = []): ?array
     {
         try {
-            $source = $this->source($tag->attributes['type'] ?? throw new BlockError('param.missing', 'У блока нет параметра type'));
+            $source = $this->anySource($tag->attributes['type'] ?? throw new BlockError('param.missing', 'У блока нет параметра type'));
             $params = $this->params($source, $tag->attributes);
             foreach ($source instanceof PageParams ? $contentIds : [] as $contentId) {
                 $source->assertPage($params, $contentId, $this->plainContext());
             }
             Period::isOpen($tag->attributes['from'] ?? null, $tag->attributes['until'] ?? null, 0);
+            $source instanceof HtmlSourceInterface and $source->check($params, $this->plainContext());
         } catch (BlockError $error) {
             return [$error->issueCode, $error->getMessage()];
         }
 
         return null;
+    }
+
+    /** Готовый HTML ставится в обёртку: в карточке он повторился бы у каждой записи. @return array{0: string, 1: string}|null */
+    private function placeError(BlockTag $tag, string $part, bool $inForm): ?array
+    {
+        $isHtml = $this->anySource($tag->attributes['type']) instanceof HtmlSourceInterface;
+
+        return match (true) {
+            $isHtml && $part === 'item' => ['block.place', 'Этот блок ставится в обёртку шаблона или рядом со списком: в карточке он вышел бы у каждой записи'],
+            $isHtml && $part === 'empty' => ['block.place', 'Этот блок ставится в обёртку шаблона или рядом со списком, а не вместо пустого списка'],
+            $inForm && stripos($this->sampleOf($tag), '<form') !== false => ['html.nested', self::NESTED],
+            default => null,
+        };
+    }
+
+    /** Теги, которые выведет блок: сам или готовый HTML в обёртке его шаблона. Пусто — ничего особенного. */
+    private function sampleOf(BlockTag $tag, bool $isInner = false): string
+    {
+        try {
+            $source = $this->anySource($tag->attributes['type'] ?? '');
+            if ($source instanceof HtmlSourceInterface) {
+                return $source->sample();
+            }
+            if (!$isInner && isset($tag->attributes['view'])) {
+                $view = $this->views()->published($tag->attributes['view'], $tag->attributes['type']);
+                foreach (TemplateBlocks::extract($this->text($view, \Yii::$app->skeeks->site)['wrapper'], $this->mark)->blocks as $inner) {
+                    if ($sample = $this->sampleOf($inner, true)) {
+                        return $sample;
+                    }
+                }
+            }
+        } catch (BlockError|TemplateError) {
+            // О самом блоке скажет его проверка.
+        }
+
+        return '';
+    }
+
+    /**
+     * Блоки, с которыми текст опубликовать нельзя: форма внутри формы.
+     *
+     * @return list<Issue>
+     */
+    public function textErrors(string $html, string $name): array
+    {
+        if (stripos($html, '<form') === false || stripos($html, '<'.AuthorHtml::TAG) === false) {
+            return [];
+        }
+        $errors = [];
+        $open = false;
+        foreach (AuthorHtml::split($html) as $part) {
+            if (is_string($part)) {
+                $open = OpenForm::after($part, $open);
+            } elseif ($open && stripos($this->sampleOf($part), '<form') !== false) {
+                $errors[] = new Issue('html.nested', self::NESTED.': '.mb_substr($part->source, 0, 120), $name, self::lineOf($html, $part->source));
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * Советы источников к блокам с готовым HTML: публикации они не мешают.
+     *
+     * @param list<BlockTag> $tags
+     * @return list<Issue>
+     */
+    private function htmlAdvice(array $tags, string $name, string $text): array
+    {
+        $advice = [];
+        foreach ($tags as $tag) {
+            try {
+                $source = $this->anySource($tag->attributes['type'] ?? '');
+                foreach ($source instanceof HtmlSourceInterface ? $source->check($this->params($source, $tag->attributes), $this->plainContext()) : [] as [$code, $message]) {
+                    $advice[] = new Issue($code, $message, $name, self::lineOf($text, $tag->source));
+                }
+            } catch (BlockError) {
+                // Об ошибке скажет проверка.
+            }
+        }
+
+        return $advice;
+    }
+
+    /** Советы к блокам шаблона, каким бы он ни был. @return list<Issue> */
+    public function blockAdvice(array $parts): array
+    {
+        $advice = [];
+        foreach (['item', 'wrapper'] as $part) {
+            array_push($advice, ...$this->htmlAdvice($this->templateTags([$part => $parts[$part] ?? '']), $part, (string) ($parts[$part] ?? '')));
+        }
+
+        return $advice;
     }
 
     private static function lineOf(string $text, string $piece): ?int
@@ -1425,6 +1565,7 @@ class SiteBlocks extends Component
                 continue;
             }
             $error = $this->checkTag($part);
+            $error or array_push($issues, ...$this->htmlAdvice([$part], $name, $html));
             if (!$error && isset($part->attributes['view'])) {
                 try {
                     $this->views()->published($part->attributes['view'], $part->attributes['type']);
@@ -1568,8 +1709,14 @@ class SiteBlocks extends Component
     /** Описание источника: параметры и поля с подписями. */
     public function describe(string $sourceCode, array $attributes = []): array
     {
-        $source = $this->source($sourceCode);
+        $source = $this->anySource($sourceCode);
         $context = $this->plainContext();
+        $params = array_map(fn (Param $param) => ['title' => $param->title, 'kind' => $param->kind, 'values' => $param->values, 'default' => $param->default, 'required' => $param->required], $source->params());
+        if ($source instanceof HtmlSourceInterface) {
+            $attributes and $this->params($source, $attributes);
+
+            return ['title' => $source->title(), 'params' => $params, 'fields' => []] + $source->offers($context);
+        }
         $fields = function (Type $type, string $path = 'item') use (&$fields): array {
             $result = [];
             foreach ($type->fields() as $name => $field) {
@@ -1586,15 +1733,19 @@ class SiteBlocks extends Component
 
         return [
             'title' => $source->title(),
-            'params' => array_map(fn (Param $param) => ['title' => $param->title, 'kind' => $param->kind, 'values' => $param->values, 'default' => $param->default, 'required' => $param->required], $source->params()),
+            'params' => $params,
             'fields' => $fields($source->type($attributes ? $this->params($source, $attributes + ['type' => $sourceCode]) : null, $context)),
         ];
     }
 
     /** @return array<string, mixed> */
-    private function params(SourceInterface $source, array $attributes): array
+    private function params(SourceInterface|HtmlSourceInterface $source, array $attributes): array
     {
-        $known = $source->params() + [self::MIN_ITEMS => Param::int('Меньше стольких элементов — блок не выводится', 1, 60)];
+        $isHtml = $source instanceof HtmlSourceInterface;
+        if ($isHtml && isset($attributes['view'])) {
+            throw new BlockError('param.view', 'У этого блока нет шаблона: он выводит готовый HTML. Уберите view, а вид задайте в CSS страницы');
+        }
+        $known = $source->params() + ($isHtml ? [] : [self::MIN_ITEMS => Param::int('Меньше стольких элементов — блок не выводится', 1, 60)]);
         $result = [];
         foreach ($attributes as $name => $text) {
             if (in_array($name, ['type', 'view', 'from', 'until'], true)) {
@@ -1621,7 +1772,7 @@ class SiteBlocks extends Component
                 }
             }
         }
-        if (isset($result['limit']) && $result[self::MIN_ITEMS] > $result['limit']) {
+        if (!$isHtml && isset($result['limit']) && $result[self::MIN_ITEMS] > $result['limit']) {
             throw new BlockError('param.value', self::MIN_ITEMS.' больше limit: блок не вывелся бы никогда');
         }
 
@@ -1634,7 +1785,7 @@ class SiteBlocks extends Component
      *
      * @return array{0: array<string, mixed>, 1: bool}
      */
-    private static function resolveCurrent(SourceInterface $source, array $params, CurrentPage $page): array
+    private static function resolveCurrent(SourceInterface|HtmlSourceInterface $source, array $params, CurrentPage $page): array
     {
         $matters = false;
         foreach ($source->params() as $name => $param) {

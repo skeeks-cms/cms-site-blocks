@@ -25,7 +25,7 @@ test('api.sources', function () {
     same([], array_diff(['content', 'section', 'menu', 'contacts'], array_column(call('cms_view_source_list')['items'], 'source')));
     $source = call('cms_view_source_get', ['source' => 'content', 'with' => ['content' => Fixture::$news->code]]);
     ok(isset($source['fields']['item.name'], $source['fields']['item.props.city'], $source['params']['limit'], $source['functions']['thumb']), 'поля, параметры и функции');
-    denied('есть: content', fn () => call('cms_view_source_get', ['source' => 'users']));
+    denied('content, section, menu, contacts', fn () => call('cms_view_source_get', ['source' => 'users']));
 });
 test('api.draft', function () use ($card) {
     $before = siteState();

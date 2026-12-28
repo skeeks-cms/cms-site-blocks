@@ -116,6 +116,7 @@ $mutations = [
     'iframe с любым адресом' => ['html/HtmlCleaner.php', "        if (\$tag === 'iframe') {\n            return Pcre", "        if (false) {\n            return Pcre", 'html', 'clean.dangerous'],
     'признак в поле записи' => ['html/HtmlCleaner.php', 'isset(AuthorHtml::RESERVED[$name])', 'false', 'html', 'clean.block'],
     'параметры блока из значений' => ['html/TemplateBlocks.php', "Pcre::match('~\\{[%{]~', \$text)", 'false', 'html', 'template.dynamic'],
+    'форма в шаблоне без учёта тегов' => ['html/TemplateBlocks.php', "\$form = \$token['type'] === 'open';", '$form = true;', 'html', 'open.form'],
     'кавычки в тегах шаблона' => ['html/TemplateBlocks.php', "\$masked = self::masked(\$source);", '$masked = $source;', 'html', 'template.blocks'],
     // видимый текст
     'текст внутри template видим' => ['html/VisibleText.php', '} elseif ($hidden) {', '} elseif (false) {', 'html', 'visible.text'],

@@ -1,6 +1,6 @@
 <?php
 // Разбор HTML автора, служебные признаки, чистка полей: без сайта и базы.
-use skeeks\siteblocks\html\{AuthorHtml, BlockTag, HtmlCleaner, HtmlLexer, Markup, TemplateBlocks};
+use skeeks\siteblocks\html\{AuthorHtml, BlockTag, HtmlCleaner, HtmlLexer, Markup, OpenForm, TemplateBlocks};
 
 /** Куски — строкой, блоки — [параметры, запасной текст]. */
 function pieces(string $html): array
@@ -289,3 +289,12 @@ test('pcre.refusal', function () {
     proc_close($process);
 });
 test('split.seal', fn () => same(['a&lt;', 'a <b>', '&lt;'], array_map(AuthorHtml::seal(...), ['a<', 'a <b>', '<'])));
+
+test('open.form', function () {
+    foreach (['' => false, 'form' => false, '<form>' => true, '<FORM a="</form>">' => true, '<form></form>' => false, '<form></FORM ><form>' => true, '<!--<form>-->' => false, '<script>"<form>"</script>' => false, '<textarea><form></textarea>' => false, '<form><textarea></form></textarea>' => true, '<formx>' => false, '<i title="<form>">' => false] as $html => $open) {
+        same($open, OpenForm::after((string) $html), (string) $html);
+    }
+    same([true, true, false], [OpenForm::after('<p>', true), OpenForm::after('<formx></formx>', true), OpenForm::after('</form>', true)]);
+    $blocks = TemplateBlocks::extract('<sx-block a="1"></sx-block>{{ "<form>" }}<sx-block a="2"></sx-block><form {% if x %}class="a>b"{% endif %}><sx-block a="3"></sx-block></form><sx-block a="4"></sx-block>', 'abc');
+    same([false, false, true, false], $blocks->inForm);
+});

@@ -26,6 +26,9 @@ final class Param
     /** Раздел: код, путь, номер или current. */
     public static function section(string $title): self { return new self('section', $title, [], null, false, 0, true); }
 
+    /** Простой текст: подпись, код с любыми знаками. HTML в нём — тоже текст: экранирует его источник. */
+    public static function text(string $title, int $max): self { return new self('text', $title, [], null, false, $max); }
+
     public static function int(string $title, int $default, int $max): self { return new self('int', $title, [], $default, false, $max); }
 
     /** Номера через запятую. */
@@ -52,6 +55,13 @@ final class Param
             case 'section':
                 if (!mb_check_encoding($text, 'UTF-8') || !Pcre::match('~^[\w-]+(/[\w-]+)*$~uD', $text)) {
                     throw new BlockError('param.value', "Параметр $name: ожидается символьный код или номер");
+                }
+
+                return $text;
+
+            case 'text':
+                if ($text === '' || !mb_check_encoding($text, 'UTF-8') || mb_strlen($text) > $this->max || Pcre::match('~\p{Cc}~u', $text)) {
+                    throw new BlockError('param.value', "Параметр $name: текст в одну строку, от 1 до {$this->max} знаков");
                 }
 
                 return $text;

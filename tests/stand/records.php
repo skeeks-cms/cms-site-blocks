@@ -36,6 +36,7 @@ function fetch(array $urls, string $agent = PC): array
 }
 function normal(string $html): string
 {
+    $html = withoutBoxes($html);
     preg_match('~name="csrf-token" content="([^"]+)"~', $html, $m);
 
     return preg_replace(['~/assets/[0-9a-f]{5,8}/~', '~([\w-]\.\w{2,5})\?v=\d+~', '~(unify-default-template-)[0-9a-f]{32}~', '~/uploads/og/../[0-9a-f]{32}~', '~127\.0\.0\.1:\d+~'], ['/assets/X/', '$1?v=X', '$1X', '/uploads/og/X', 'HOST'], isset($m[1]) ? str_replace([$m[1], htmlspecialchars($m[1])], 'CSRF', $html) : $html);

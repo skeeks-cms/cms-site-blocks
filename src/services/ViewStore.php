@@ -232,7 +232,7 @@ final class ViewStore
     }
 
     /**
-     * Советы к шаблону страницы, шапки или подвала: публикации они не мешают.
+     * Советы к шаблону: публикации они не мешают.
      *
      * @return list<\skeeks\siteblocks\template\Issue>
      */
@@ -240,11 +240,11 @@ final class ViewStore
     {
         $this->own($view, $version);
 
-        return match (true) {
+        return [...match (true) {
             $view->purpose === 'page' => $this->blocks->pageAdvice($version->parts()),
             isset(PlaceStore::AREAS[$view->purpose]) => $this->blocks->areaAdvice($view->purpose, $version->parts()),
             default => [],
-        };
+        }, ...$this->blocks->blockAdvice($version->parts())];
     }
 
     /**

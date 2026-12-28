@@ -11,10 +11,10 @@
 cd "$(dirname "$0")/../.." || exit 1
 export MSYS_NO_PATHCONV=1
 P="$(pwd -W 2>/dev/null || pwd)"; W="$(dirname "$P")"
-CMS="${SX_CMS:-$W/cms-site-header}"; THEME="${SX_THEME:-$W/cms-theme-unify-v2-site-header}"
-MCP="${SX_MCP:-$W/cms-mcp-sections}"
+CMS="${SX_CMS:-$W/cms-site-forms}"; THEME="${SX_THEME:-$W/cms-theme-unify-v2-site-forms}"
+MCP="${SX_MCP:-$W/cms-mcp-site-forms}"; FORM="${SX_FORM:-$W/cms-module-form2-site-forms}"
 SEARCH="${SX_SEARCH:-$W/cms-search-sections}"
-BASE_CMS="${BASE_CMS:-6.4.9.111}"; BASE_THEME="${BASE_THEME:-2.2.2.11}"; BASE_MCP="${BASE_MCP:-1.0.35}"; BASE_SEARCH="${BASE_SEARCH:-3.0.1.16}"
+BASE_CMS="${BASE_CMS:-6.4.9.112}"; BASE_THEME="${BASE_THEME:-2.2.2.12}"; BASE_MCP="${BASE_MCP:-1.0.35}"; BASE_SEARCH="${BASE_SEARCH:-3.0.1.16}"; BASE_FORM="${BASE_FORM:-3.0.2.17}"
 S="${SX_STAND:-sxblk}"; PORT="${SX_PORT:-8094}"
 # Откуда данные: локальный стенд или своя копия его базы (SX_SITEDB), если он остановлен.
 SITEDB="${SX_SITEDB:-skeeks-com-local-db-1}"
@@ -44,10 +44,10 @@ fi
 if ! docker inspect $S-php >/dev/null 2>&1; then
     docker run -d --name $S-php --network $S-net -p 127.0.0.1:$PORT:8094 -p 127.0.0.1:$((PORT + 1)):8095 -p 127.0.0.1:$((PORT + 2)):8096 --tmpfs /app/state:size=300m \
         -v skeeks-com-local_app-fast-data:/ro/app:ro -v skeeks-com-local_vendor-data:/ro/vendor:ro -v skeeks-com-local_shared-vendor-fast-data:/ro/shared:ro \
-        -v "$P:/wt/cms-site-blocks:ro" -v "$CMS:/wt/cms:ro" -v "$THEME:/wt/cms-theme-unify-v2:ro" -v "$MCP:/wt/cms-mcp:ro" -v "$SEARCH:/wt/cms-search:ro" \
+        -v "$P:/wt/cms-site-blocks:ro" -v "$CMS:/wt/cms:ro" -v "$THEME:/wt/cms-theme-unify-v2:ro" -v "$MCP:/wt/cms-mcp:ro" -v "$SEARCH:/wt/cms-search:ro" -v "$FORM:/wt/cms-module-form2:ro" \
         -e ENV=dev -w /app skeeks-com-local-php sleep infinity >/dev/null || exit 1
 fi
-for x in "$CMS $BASE_CMS cms" "$THEME $BASE_THEME cms-theme-unify-v2" "$MCP $BASE_MCP cms-mcp" "$SEARCH $BASE_SEARCH cms-search"; do set -- $x
+for x in "$CMS $BASE_CMS cms" "$THEME $BASE_THEME cms-theme-unify-v2" "$MCP $BASE_MCP cms-mcp" "$SEARCH $BASE_SEARCH cms-search" "$FORM $BASE_FORM cms-module-form2"; do set -- $x
     git -C "$1" archive "$2" | docker exec -i $S-php sh -c "rm -rf /base/$3; mkdir -p /base/$3; tar x -C /base/$3" || exit 1
 done
 # Composer для проверки настоящей установки: берётся из образа, сеть ему не нужна.

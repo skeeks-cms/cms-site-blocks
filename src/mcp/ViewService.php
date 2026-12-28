@@ -16,6 +16,7 @@ use skeeks\siteblocks\js\PageScript;
 use skeeks\siteblocks\SiteBlocks;
 use skeeks\siteblocks\source\ContentRecords;
 use skeeks\siteblocks\source\CurrentPage;
+use skeeks\siteblocks\source\HtmlSourceInterface;
 use skeeks\siteblocks\source\SectionRecords;
 use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\template\liquid\element\AreaPartTag;
@@ -39,7 +40,7 @@ final class ViewService extends Service
         $this->only($arguments, ['cms_site_id']);
         $this->site($arguments);
 
-        return ['items' => array_map(fn ($code) => ['source' => $code, 'title' => $this->blocks()->source($code)->title()], $this->blocks()->sourceCodes()),
+        return ['items' => array_map(fn ($code) => ['source' => $code, 'title' => $this->blocks()->anySource($code)->title()], $this->blocks()->sourceCodes()),
             // У шапки и подвала источника нет, поэтому всё о них — здесь.
             'areas' => SiteBlocks::areAreasEnabled() ? ['message' => 'Шапка и подвал сайта — шаблоны с purpose=header и purpose=footer: одна часть item, источника нет. Меню и контакты ставятся блоками, HTML законченный. Назначаются местом: cms_view_place_set с place=header или footer.',
                 'fields' => self::COMMON, 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => AreaPartTag::PARTS,
@@ -52,6 +53,9 @@ final class ViewService extends Service
         $this->only($arguments, ['source', 'with', 'cms_site_id']);
         $this->site($arguments);
         $code = $this->text($arguments, 'source', true);
+        if ($this->blocks()->anySource($code) instanceof HtmlSourceInterface) {
+            return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + ['message' => 'Готовый HTML: шаблона (view), полей и мест у этого источника нет. Блок ставится в текст страницы, секцию, шаблон страницы записи, шапки, подвала или в обёртку (wrapper) шаблона списка. В карточке, фрагменте и внутри другой <form> он не ставится.'];
+        }
         $functions = [];
         foreach (SiteFilters::SIGNATURES as $name => [$input, $output, $required, $optional]) {
             $functions[$name] = ['input' => $input, 'output' => $output === '=' ? $input : $output, 'arguments' => $required, 'optional' => $optional];
@@ -206,15 +210,16 @@ final class ViewService extends Service
             }
             $area && $this->text($arguments, 'source') !== null and throw new BlockError('view.source', 'У шапки и подвала нет источника данных: меню и контакты ставятся блоками');
             $issues = $area ? $blocks->checkArea($purpose, $parts) : $blocks->checkPage($parts, [isset($with['content']) ? $blocks->views()->places()->contentId($with['content']) : null]);
-            $advice = $area ? $blocks->areaAdvice($purpose, $parts) : $blocks->pageAdvice($parts);
+            $advice = [...($area ? $blocks->areaAdvice($purpose, $parts) : $blocks->pageAdvice($parts)), ...$blocks->blockAdvice($parts)];
 
             return ['valid' => !$issues, 'issues' => self::issues($issues)] + ($advice ? ['advice' => self::issues($advice)] : []);
         }
         $issues = $purpose === 'fragment'
             ? $blocks->checkFragment($this->text($arguments, 'code') ?? 'fragment', $parts, $this->map($arguments, 'params') ?? [])
             : $blocks->checkParts($this->text($arguments, 'source', true), $parts, $with);
+        $advice = $purpose === 'fragment' ? [] : $blocks->blockAdvice($parts);
 
-        return ['valid' => !$issues, 'issues' => self::issues($issues)];
+        return ['valid' => !$issues, 'issues' => self::issues($issues)] + ($advice ? ['advice' => self::issues($advice)] : []);
     }
 
     public function preview(array $arguments): array
