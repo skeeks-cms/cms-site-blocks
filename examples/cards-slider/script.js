@@ -1,5 +1,8 @@
 /* Кнопки «назад» и «вперёд». Листается слайдер и без них: пальцем, колесом и стрелками. */
-document.querySelectorAll('.cards-slider').forEach(function (slider) {
+/* Скрипт берёт только слайдеры с признаком data-slider="cards-slider" из своей обёртки. Копия под другим кодом с этими же файлами работает как есть.
+   Меняете в копии скрипт или вид — замените слово cards-slider на своё во всех её файлах: в обёртке, CSS и здесь. */
+document.querySelectorAll('[data-slider="cards-slider"]').forEach(function (slider) {
+    if (slider.querySelector('.cards-slider__buttons')) { return; } // кнопки уже есть: скрипт на странице не один или выполнен ещё раз
     var track = slider.querySelector('.cards-slider__track');
     var calm = window.matchMedia('(prefers-reduced-motion: reduce)');
     var panel = document.createElement('div');
