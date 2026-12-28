@@ -14,9 +14,16 @@ docker run --rm --name "${SX_STAND:-sxblk}-offline-$$" --network none -m 2g --cp
     for s in safety checker limits cases html executable sections parts mutate; do eval wait \$p_$s || code=1; echo "=== $s"; cat /tmp/$s; done; exit $code' > $LOG/offline.log 2>&1 &
 OFF=$!
 if [ "$1" != offline ]; then
-    bash tests/stand/up.sh > $LOG/up.log 2>&1 && docker exec "${SX_STAND:-sxblk}-php" sh /app/new/vendor/skeeks/cms-site-blocks/tests/stand/all.sh > $LOG/stand.log 2>&1 || { CODE=1; tail -5 $LOG/up.log; }
+    rm -f $LOG/stand.log
+    # Место — до прогона и после: если оно кончилось на середине, неверны и отказы, и «замеченные» поломки.
+    if bash tests/stand/up.sh > $LOG/up.log 2>&1 && bash tests/stand/space.sh "${SX_SPACE:-350}" >> $LOG/up.log 2>&1; then
+        docker exec "${SX_STAND:-sxblk}-php" sh /app/new/vendor/skeeks/cms-site-blocks/tests/stand/all.sh > $LOG/stand.log 2>&1 || CODE=1
+        bash tests/stand/space.sh 40 || { CODE=1; echo "МЕСТО КОНЧИЛОСЬ ВО ВРЕМЯ ПРОГОНА: итогам стенда верить нельзя"; }
+    else
+        CODE=1; tail -5 $LOG/up.log
+    fi
     [ $CODE = 0 ] && echo "OK    стенд" || echo "СБОЙ  стенд"
-    grep -hE '^(===|---|FAIL|(PHP )?Fatal|ПРОПУЩЕНО|НЕТ МЕСТА|пройдено|поломок|  \||страниц)' $LOG/stand.log
+    grep -hE '^(===|---|FAIL|(PHP )?Fatal|ПРОПУЩЕНО|НЕТ МЕСТА|пройдено|поломок|  \||страниц)' $LOG/stand.log 2>/dev/null
 fi
 wait $OFF && echo "OK    движок" || { echo "СБОЙ  движок"; CODE=1; }
 grep -hE '^(===|FAIL|(PHP )?Fatal|ПРОПУЩЕНО|НЕТ МЕСТА|пройдено|поломок)' $LOG/offline.log
