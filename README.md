@@ -8,7 +8,7 @@
 
 Новая статья, раздел или телефон появляются на странице сами. Без пакета HTML не меняется ни на байт, с пакетом — там, где нет ни блоков, ни служебных признаков `data-sx-block`, `data-sx-list`, `data-sx-item`: написанные вручную, они убираются.
 
-PHP 8.2 и новее, `skeeks/cms` 6.4.9.112 и новее. Замысел и дальнейшие шаги — направление «Сайты через API» в [плане платформы](https://github.com/skeeks-cms/platform-plan/tree/main/sites).
+PHP 8.2 и новее, `skeeks/cms` 6.4.9.114 и новее. Замысел и дальнейшие шаги — направление «Сайты через API» в [плане платформы](https://github.com/skeeks-cms/platform-plan/tree/main/sites).
 
 Установка: `composer require skeeks/cms-site-blocks`, затем миграции и `php yii rbac/init` (право «Скрипты на страницах сайта»).
 
