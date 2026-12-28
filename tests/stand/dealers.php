@@ -52,12 +52,12 @@ test('dealers.set', function () use ($api, $made, $state, $see, $cards, $buttons
     // Просмотр: части, скрипты и стили из набора, формы выключены.
     [$status, $html] = get(preg_replace('~^https?://[^/]+~', '', $made['preview']));
     same(200, $status);
-    same([6, ['Все города', 'Казань', 'Москва', 'Тверь'], 5], [count($cards($html)), $buttons($html), count($points($html))]);
+    same([7, ['Все города', 'Казань', 'Москва', 'Рязань', 'Тверь'], 5], [count($cards($html)), $buttons($html), count($points($html))]);
     ok(str_contains($html, 'choices.js') && str_contains($html, 'map.js') && str_contains($html, 'sx-form2-off') && str_contains($html, '--sx-map-height:360px') && !str_contains($html, 'form2/backend/submit'), 'просмотр');
     same($before, $see(), 'просмотр ничего не оставил');
     $api('cms_change_set_publish', ['change_set_id' => $made['set'], 'change_set_state' => $state()]);
     $after = $see();
-    same([6, 6], [count($cards($after['/dilery'][1])), count($cards($after['/dilery-slayder'][1]))]);
+    same([7, 7], [count($cards($after['/dilery'][1])), count($cards($after['/dilery-slayder'][1]))]);
     ok(str_contains($after['/dilery-slayder'][1], 'cards-slider__track') && !str_contains($after['/dilery-slayder'][1], 'sx-part-map') && !str_contains($after['/dilery-slayder'][1], 'map.js'), 'слайдер');
     ok(!str_contains($after['/v-obertke'][1], 'choices.js') && !str_contains($after['/v-obertke'][1], 'list.css'), 'скрипты частей на странице без частей');
     // Возврат — и обратно.
@@ -75,13 +75,13 @@ test('dealers.live', function () use ($api, $made, $cards, $buttons, $points, $d
         $api('cms_tree_update', ['id' => $made['pages'][$page], 'description_full' => '<main><sx-block type="content" content="dealers" limit="200" view="'.$view.'"></sx-block></main>']);
     }
     [$map, $slider] = [get('/dilery')[1], get('/dilery-slayder')[1]];
-    same([6, 6], [count($cards($map)), count($cards($slider))]);
+    same([7, 7], [count($cards($map)), count($cards($slider))]);
     // Правка записи: город, адрес и точка — сразу в списке, кнопках и на карте, на обеих страницах.
     $id = $made['ids']['Север'];
     $api('cms_content_element_update', ['id' => $id, 'properties' => ['city' => 'Астрахань', 'address' => 'ул. Новая, 7', 'coords' => '46.35,48.04']]);
     [$map, $slider] = [get('/dilery')[1], get('/dilery-slayder')[1]];
     foreach ([$map, $slider] as $html) {
-        same(['Все города', 'Астрахань', 'Казань', 'Москва'], $buttons($html));
+        same(['Все города', 'Астрахань', 'Казань', 'Москва', 'Рязань'], $buttons($html));
         ok(str_contains($html, 'ул. Новая, 7') && !str_contains($html, 'Условная'), 'адрес');
     }
     same([46.35, 48.04], array_slice(array_values(array_filter($points($map), fn ($point) => $point[0] === $id))[0], 1, 2));
@@ -94,7 +94,7 @@ test('dealers.live', function () use ($api, $made, $cards, $buttons, $points, $d
     $saved = $api('cms_view_draft_save', ['code' => 'dealer-card', 'version' => 1, 'parts' => ['item' => str_replace('class="card__text"', 'class="card__text card__text--new"', $card['parts']['item'])]]);
     $api('cms_view_publish', ['code' => 'dealer-card', 'version' => $saved['version'], 'current_version' => 1]);
     foreach (['/dilery', '/dilery-slayder'] as $path) {
-        same(5, substr_count(get($path)[1], 'card__text--new'), "$path: правка фрагмента");
+        same(6, substr_count(get($path)[1], 'card__text--new'), "$path: правка фрагмента");
     }
 });
 
@@ -108,7 +108,7 @@ test('dealers.key', function () use ($api, &$answers, $db) {
     $db->exec("DELETE FROM cms_component_settings WHERE component LIKE '%YaMapComponent'");
     exec('rm -rf /app/new/frontend/runtime/cache');
     $html = get('/dilery')[1];
-    ok(!str_contains($html, 'sx-part-map') && !str_contains($html, 'map.js') && str_contains($html, 'sx-part-choices') && substr_count($html, 'class="card"') === 5, 'без ключа');
+    ok(!str_contains($html, 'sx-part-map') && !str_contains($html, 'map.js') && str_contains($html, 'sx-part-choices') && substr_count($html, 'class="card"') === 6, 'без ключа');
     $log = implode($db->query("SELECT message FROM log_db_target ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_COLUMN));
     ok(str_contains($log, 'part.map.key') && !str_contains($log, SECRET), 'журнал');
 });

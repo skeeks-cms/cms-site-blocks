@@ -43,7 +43,7 @@ $page = function (string $code, string $name, string $html, ?int $set = null) us
     return $id;
 };
 $ids = [];
-foreach ([['Чистый дом', 'Москва', 'ул. Примерная, 5', '55.7558,37.6173'], ['Блеск', 'Москва', 'Тестовый пр-т, 12', '55.80,37.50'], ['Волга-Сервис', 'Казань', 'ул. Образцовая, 3', '55.7963,49.1088'], ['Кама', 'Казань', 'Пробный пер., 8', '55.75,49.20'], ['Север', 'Тверь', 'наб. Условная, 1', '56.8587,35.9176'], ['Выездной дилер', '', 'по всей области', '']] as $i => [$name, $city, $address, $coords]) {
+foreach ([['Чистый дом', 'Москва', 'ул. Примерная, 5', '55.7558,37.6173'], ['Блеск', 'Москва', 'Тестовый пр-т, 12', '55.80,37.50'], ['Волга-Сервис', 'Казань', 'ул. Образцовая, 3', '55.7963,49.1088'], ['Кама', 'Казань', 'Пробный пер., 8', '55.75,49.20'], ['Север', 'Тверь', 'наб. Условная, 1', '56.8587,35.9176'], ['Выездной дилер', '', 'по всей области', ''], ['Ока', 'Рязань', 'адрес уточняется', '']] as $i => [$name, $city, $address, $coords]) {
     $ids[$name] = (int) $api('cms_content_element_create', ['content_id' => $dealers, 'tree_id' => $root, 'name' => $name, 'code' => 'dealer-'.($i + 1), 'publish' => true, 'priority' => $i + 1, 'description_short' => '<p>Уборка квартир и офисов, свои средства.</p>',
         'properties' => array_filter(['city' => $city, 'address' => $address, 'phone' => '+7 (495) 000-00-0'.$i, 'coords' => $coords])])['id'];
 }
@@ -81,5 +81,12 @@ if ($isJson) { // набор публикуют и возвращают испы
 $api('cms_change_set_publish', ['change_set_id' => $set, 'change_set_state' => $api('cms_change_set_diff', ['change_set_id' => $set])['change_set']['change_set_state']]);
 // Ключ карт — настройка модуля, инструмента API для неё нет: её вписывают в админке.
 $db->createCommand()->insert('{{%cms_component_settings}}', ['component' => skeeks\cms\ya\map\YaMapComponent::class, 'value' => json_encode(['api_key' => 'stand-not-a-key']), 'cms_site_id' => $siteId])->execute();
+// Для испытаний в браузере: слайдер и его копия под другим кодом рядом с чужим слайдером того же имени; адреса сайта на карте.
+$put = fn (string $code, string $source, array $parts) => $api('cms_view_publish', ['code' => $code, 'version' => $api('cms_view_draft_save', ['code' => $code, 'name' => $code, 'source' => $source, 'parts' => $parts])['version'], 'current_version' => 0]);
+$put('dealers-slider-2', 'content', $views[2]['parts']);
+$put('addresses-map', 'contacts', ['wrapper' => '<div class="addresses">{{ items }}{% part "map" %}</div>', 'item' => '<address class="card">{{ item.phones[0].value }}</address>']);
+$block = fn (string $view) => "<sx-block type=\"content\" content=\"dealers\" limit=\"200\" view=\"$view\"></sx-block>";
+$page('dva-slaydera', 'Два слайдера', '<main class="dl"><h1>Два слайдера</h1><div class="cards-slider" id="other"><div class="cards-slider__track"><p>Чужой слайдер</p></div></div>'.$block('dealers-slider').$block('dealers-slider-2').'</main>');
+$page('adresa', 'Адреса', '<main class="dl"><h1>Адреса</h1><sx-block type="contacts" view="addresses-map"></sx-block></main>');
 exec('rm -rf '.ROOT_DIR.'/frontend/runtime/cache');
-echo implode("\n", $out), "\n  дилеры, карта и сетка: http://$host:$port/dilery\n  дилеры, слайдер: http://$host:$port/dilery-slayder\n";
+echo implode("\n", $out), "\n  дилеры, карта и сетка: http://$host:$port/dilery\n  дилеры, слайдер: http://$host:$port/dilery-slayder\n  два слайдера и чужой: http://$host:$port/dva-slaydera\n  адреса сайта на карте: http://$host:$port/adresa\n";
