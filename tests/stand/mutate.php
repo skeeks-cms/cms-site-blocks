@@ -126,11 +126,12 @@ $mutations = [
 
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
+// php mutate.php product — товары и skip.
 // php mutate.php meta — блоки в заголовках и скрытые контакты, php mutate.php kept — собранная шапка в кеше, php mutate.php data — телефон и время, меню из выбранных разделов, число записей, php mutate.php list — карта и выбор, php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };
@@ -139,9 +140,9 @@ $bad = 0;
 $tmp = '/tmp/sx-stand-mutate'.($part !== '' ? "-$part" : '');
 exec('rm -rf '.$tmp);
 foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => [$file, $from, $to, $suite, $test]) {
-    // cms:, mcp:, search: и form2: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.
+    // cms:, mcp:, search:, form2: и shop: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.
     [$package, $file] = str_contains($file, ':') ? explode(':', $file, 2) : ['', $file];
-    $code = file_get_contents($package ? dirname($root).'/'.['cms' => 'cms', 'mcp' => 'cms-mcp', 'search' => 'cms-search', 'form2' => 'cms-module-form2'][$package]."/src/$file" : "$root/src/$file");
+    $code = file_get_contents($package ? dirname($root).'/'.['cms' => 'cms', 'mcp' => 'cms-mcp', 'search' => 'cms-search', 'form2' => 'cms-module-form2', 'shop' => 'cms-shop'][$package]."/src/$file" : "$root/src/$file");
     $code = str_replace("\r\n", "\n", $code);
     if (substr_count($code, $from) !== 1) {
         echo "НЕТ МЕСТА  $name: в $file искомое встречается ".substr_count($code, $from)." раз\n";

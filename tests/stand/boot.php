@@ -10,7 +10,7 @@ require ROOT_DIR.'/vendor/skeeks/cms/bootstrap.php';
 if ($src = getenv('SX_SRC')) { // последним и в начало очереди: Composer и Yii ставят себя первыми
     spl_autoload_register(function ($class) use ($src) {
         $file = '';
-        foreach (['skeeks\\siteblocks\\' => $src, 'skeeks\\cms\\mcp\\' => dirname($src).'/mcp', 'skeeks\\cms\\search\\' => dirname($src).'/search', 'skeeks\\modules\\cms\\form2\\' => dirname($src).'/form2', 'skeeks\\cms\\' => dirname($src).'/cms'] as $prefix => $dir) {
+        foreach (['skeeks\\siteblocks\\' => $src, 'skeeks\\cms\\mcp\\' => dirname($src).'/mcp', 'skeeks\\cms\\search\\' => dirname($src).'/search', 'skeeks\\modules\\cms\\form2\\' => dirname($src).'/form2', 'skeeks\\cms\\shop\\' => dirname($src).'/shop', 'skeeks\\cms\\' => dirname($src).'/cms'] as $prefix => $dir) {
             $file = $file === '' && str_starts_with($class, $prefix) ? $dir.'/'.str_replace('\\', '/', substr($class, strlen($prefix))).'.php' : $file;
         }
         $file && is_file($file) and require $file;

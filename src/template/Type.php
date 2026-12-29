@@ -20,6 +20,8 @@ final class Type
         /** подпись и пример для описания источника; на показ не влияют */
         public readonly string $title = '',
         public readonly string $example = '',
+        /** @var array<string, string> чего здесь нет => что взять вместо; '' — что сказать, если значение пробуют пересчитать */
+        public readonly array $hints = [],
     ) {
         $this->fields = $fields;
     }
@@ -57,12 +59,18 @@ final class Type
 
     public function optional(): self
     {
-        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, true, $this->title, $this->example);
+        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, true, $this->title, $this->example, $this->hints);
     }
 
     public function about(string $title, string $example = ''): self
     {
-        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, $this->optional, $title, $example);
+        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, $this->optional, $title, $example, $this->hints);
+    }
+
+    /** Подсказки к ошибкам шаблона: автор ищет поле под другим именем или считает готовое. @param array<string, string> $hints */
+    public function hints(array $hints): self
+    {
+        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, $this->optional, $this->title, $this->example, $hints);
     }
 
     /** @return array<string, Type> */

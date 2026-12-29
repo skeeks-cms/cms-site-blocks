@@ -216,7 +216,7 @@ final class FieldChecker
                 default => ($left->isScalar() || $left->kind === 'html') && ($right->isScalar() || $right->kind === 'html'),
             };
             if (!$ok) {
-                $this->issue('condition.type', "Так не сравнивают: {$left->label()} $operator {$right->label()}");
+                $this->issue('condition.type', "Так не сравнивают: {$left->label()} $operator {$right->label()}".(self::hint($left) ?: self::hint($right)));
             }
         }
     }
@@ -309,13 +309,13 @@ final class FieldChecker
         foreach ($variable->filters as [$name, $args, $named]) {
             $signature = SiteFilters::SIGNATURES[$name] ?? null;
             if ($signature === null) {
-                $this->issue('filter.unknown', "Функции «{$name}» нет".($name === 'escape' || $name === 'h' ? ': экранирование выполняется само' : '. Есть: '.implode(', ', array_keys(SiteFilters::SIGNATURES))));
+                $this->issue('filter.unknown', "Функции «{$name}» нет".($name === 'escape' || $name === 'h' ? ': экранирование выполняется само' : '. Есть: '.implode(', ', array_keys(SiteFilters::SIGNATURES))).($value[0] ? self::hint($value[0]) : ''));
 
                 return [null, 0, ''];
             }
             [$input, $output, $required, $optional] = $signature;
             if ($value[0] !== null && !self::accepts($input, $value[0])) {
-                $this->issue('filter.type', "Функция «{$name}» не работает с этим видом: {$value[0]->label()}");
+                $this->issue('filter.type', "Функция «{$name}» не работает с этим видом: {$value[0]->label()}".self::hint($value[0]));
             }
             if ($named !== [] || count($args) < count($required) || count($args) > count($required) + count($optional)) {
                 $this->issue('filter.arguments', "Функция «{$name}»: неверное число параметров");
@@ -346,6 +346,11 @@ final class FieldChecker
         }
 
         return $value;
+    }
+
+    private static function hint(Type $type, string $name = ''): string
+    {
+        return isset($type->hints[$name]) ? '. '.$type->hints[$name] : '';
     }
 
     private static function accepts(string $kind, Type $type): bool
@@ -424,7 +429,7 @@ final class FieldChecker
             } else {
                 $fields = $type->isRecord() ? $type->fields() : [];
                 if (!isset($fields[$name])) {
-                    $this->issue('field.unknown', $fields ? "У «{$shown}» нет поля «{$name}», есть: ".implode(', ', array_keys($fields)) : "«{$shown}» — {$type->label()}, полей у него нет");
+                    $this->issue('field.unknown', $fields ? "У «{$shown}» нет поля «{$name}», есть: ".implode(', ', array_keys($fields)).self::hint($type, strtolower((string) $name)) : "«{$shown}» — {$type->label()}, полей у него нет");
 
                     return $nothing;
                 }

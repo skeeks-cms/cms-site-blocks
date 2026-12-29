@@ -1,0 +1,6 @@
+/* Сколько карточек видно, решает --products-visible: её можно задать и на странице вокруг блока. */
+.products-slider { --products-gap: 24px; display: flex; gap: var(--products-gap); overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 12px; }
+.products-slider > * { flex: 0 0 calc((100% - var(--products-gap) * (var(--products-visible, 4) - 1)) / var(--products-visible, 4)); min-width: 0; scroll-snap-align: start; }
+.products-slider:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+@media (max-width: 1199px) { .products-slider { --products-visible: 3; } }
+@media (max-width: 767px) { .products-slider { --products-visible: 2.2; --products-gap: 12px; } }

@@ -180,10 +180,16 @@
 100. Поля, входящие в набор, перечислены в `PageView::RECORD_TEXTS`: история ядра (`treeFields`, `elementFields`), `DraftTools`, `Usage`.
 101. Скрытые контакты (`is_active`) отсеивает сам `ContactsSource`: он читает таблицы мимо связей сайта. Метка та же, что у любой правки контакта, поэтому собранная шапка меняется сразу.
 
+102. **`skip` — часть списка, а не отбор**: он стоит рядом с `limit` в `ListTrait::cut()`, и `total()` о нём не знает. Умолчания у него нет, поэтому без `skip` ключи кеша прежние. Число пропущенных прибавляет `SiteBlocks::records()`: вывелось
+     меньше предела — это все, а не вывелось ничего — пропустили, может быть, больше, чем есть, и записи считаются запросом.
+103. **Просмотр через API показывает то, что видит гость** (`ViewService::asGuest()`): ключ принадлежит сотруднику, а у него своя цена, скидка и корзина. Новый показ в API обязан идти через него.
+104. Подсказка (`Type::hints()`) — только текст ошибки: полей она не добавляет. Ключ — имя, под которым поле ищут; пустой ключ — что сказать, если значение считают или сравнивают.
+105. Источник `product` лежит в `skeeks/cms-shop`, его образцы — здесь, в `mcp\Examples`: без магазина источника нет, и образцов не видно. В собранной шапке его блок всегда место (`IN_AREA`).
+
 ## Правила
 
 - `keepsuit/liquid` закреплён точно (0.14.1): `Peek` читает внутренние поля его узлов. Обновлять — только с полным набором.
-- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php`, `mutations-meta.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
+- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php`, `mutations-meta.php`, `mutations-product.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`, `cms-shop` — `shop:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
 - Инструмент API лишний параметр не пропускает (`Service::only()`), а `change_set_id` принимает только тот, у кого он есть в схеме.
 - Новый источник ядра: `params()`, `type()` с подписями, метки в `DataTags::tags()`, испытания показа, чужого сайта, кеша и числа запросов.
 - Кнопка корзины и другие рабочие элементы — наследники `ElementTag`, их передают в `LiquidEngine` третьим параметром. Подключение от пакетов — Ш3.

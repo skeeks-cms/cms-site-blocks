@@ -1,0 +1,12 @@
+{% comment %} Цена, скидка, наличие и «от» уже посчитаны для этого посетителя: их только выводят. Пусто — показывать нечего. {% endcomment %}
+<article class="product-card">
+  <a class="product-card__photo" href="{{ item.url }}">
+    {% if item.image %}<img class="product-card__image" src="{{ item.image | thumb: 480, 480 }}" alt="{{ item.name }}" width="480" height="480" loading="lazy">{% endif %}
+    {% if item.discount %}<span class="product-card__discount">{{ item.discount }}</span>{% endif %}
+    {% if item.labels.size > 0 %}<span class="product-card__labels">{% for label in item.labels %}<span class="product-card__label product-card__label--{{ label.code }}">{{ label.text }}</span>{% endfor %}</span>{% endif %}
+  </a>
+  <p class="product-card__price">{% if item.price %}<b>{{ item.price }}</b>{% if item.unit %} / {{ item.unit }}{% endif %}{% if item.old_price %} <s>{{ item.old_price }}</s>{% endif %}{% endif %}</p>
+  <h3 class="product-card__title"><a href="{{ item.url }}">{{ item.name }}</a></h3>
+  {% if item.availability %}<p class="product-card__stock product-card__stock--{{ item.availability_code }}">{{ item.availability }}</p>{% endif %}
+  <a class="product-card__button" href="{{ item.url }}">Подробнее</a>
+</article>
