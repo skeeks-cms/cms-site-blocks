@@ -354,7 +354,7 @@ final class ViewService extends Service
         }
         $fragments = new SiteFragments($blocks, $blocks->views()->fragments(), $context);
         $fragments->preload((string) $version->item_html);
-        $result = (new LiquidEngine($fragments, $blocks->limits))->render(new Template($view->code, (string) $version->item_html, $types), $data, new BlockHost($context));
+        $result = (new LiquidEngine($fragments, $blocks->limits, array_values($blocks->elements())))->render(new Template($view->code, (string) $version->item_html, $types), $data, new BlockHost($context));
 
         return ['status' => $result->ok() ? 'ok' : 'error', 'reason' => (string) $result->error?->code, 'message' => $result->ok() ? 'Фрагмент показан' : (string) $result->error,
             'notices' => array_map(fn ($issue) => ['code' => $issue->code, 'message' => $issue->message], $result->notices), 'html' => self::slice($result->html, 0), 'css' => self::slice((string) $version->css, 0)];

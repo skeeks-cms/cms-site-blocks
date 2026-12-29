@@ -19,6 +19,10 @@ abstract class ElementTag extends Tag implements HasParseTreeVisitorChildren
     public const RECORD = '';
     /** @var list<string> */
     public const ARGS = ['class', 'label'];
+    /** Что это, для описания источника и подсказок. */
+    public const TITLE = '';
+    /** @var list<string>|null поля записи, которые нужны элементу: остальные источник не загружает, и в готовый блок они не попадают. null — вся запись */
+    public const FIELDS = null;
 
     public ?VariableLookup $record = null;
     /** @var array<string, mixed> */
@@ -53,7 +57,12 @@ abstract class ElementTag extends Tag implements HasParseTreeVisitorChildren
     public function render(RenderContext $context): string
     {
         $scope = Scope::of($context);
-        $record = $scope->record($context->evaluate($this->record), static::RECORD);
+        $record = $context->evaluate($this->record);
+        if ($record === null || $record instanceof UndefinedVariable) { // записи не передали — нет и кнопки
+            return '';
+        }
+        $record = $scope->record($record, static::RECORD);
+        $record = static::FIELDS === null ? $record : array_intersect_key($record, array_flip(static::FIELDS));
         $args = [];
         foreach ($this->args as $name => $value) {
             $value = $context->evaluate($value);

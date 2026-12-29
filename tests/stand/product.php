@@ -82,7 +82,7 @@ $run = function (string $attributes = '', string $view = 'pb', array $config = [
 };
 /** Чьи карточки показаны, по порядку: первое слово названия. */
 $list = function (string $attributes = '') use ($run, &$ids): array {
-    return array_values(array_map(fn ($id) => ctype_digit($id) ? explode(' ', (string) array_search((int) $id, $ids, true))[0] : $id, array_filter(array_map('trim', explode('|', $run($attributes, 'pb-list'))), fn ($id) => $id !== '')));
+    return array_values(array_map(fn ($id) => ctype_digit($id) ? explode(' ', (string) array_search((int) $id, $ids, true))[0] : $id, array_filter(array_map('trim', explode('|', preg_replace('~<i class="far.+?18\+~su', '', $run($attributes, 'pb-list')))), fn ($id) => $id !== '')));
 };
 view('pb-list', 'product', ['item' => '{{ item.id }}|', 'wrapper' => '<div>{{ items }}</div>']);
 view('pb', 'product', ['item' => '<div>{{ item.name }}={{ item.price }};</div>', 'wrapper' => '<div>{{ items }}</div>']);
@@ -203,7 +203,8 @@ test('product.main', function () use ($run, $make, $ids, $db, $list, $add, $prop
 test('product.adult', function () use ($run, $ids, $guest) {
     view('pb-adult', 'product', ['item' => '<div>{{ item.name }};{% if item.price %}цена{% endif %};{{ item.image.src }};{% for i in item.images %}{{ i.src }}{% endfor %};{{ item.props.pbColor }}</div>', 'wrapper' => '<div>{{ items }}</div>']);
     Yii::$app->set('adult', new class extends skeeks\cms\components\Adult { public static bool $isAllowed = false; public function getIsAllowAdult() { return self::$isAllowed; } });
-    same('Г;цена;;;', $run("ids=\"{$ids['Г']}\"", 'pb-adult'), 'до подтверждения возраста — без фото и свойств');
+    $closed = $run("ids=\"{$ids['Г']}\"", 'pb-adult');
+    ok(str_ends_with($closed, 'Г;цена;;;') && !str_contains($closed, '/uploads/') && str_contains($closed, 'Товар для взрослых'), "до подтверждения возраста — без фото и свойств, со штатным закрытием: $closed");
     ok(str_contains($run("ids=\"{$ids['А']}\"", 'pb-adult'), '/uploads/'), 'обычный товар прежний');
     (get_class(Yii::$app->adult))::$isAllowed = true;
     ok(preg_match('~^Г;цена;[^;]+;[^;]+;синий$~', $got = $run("ids=\"{$ids['Г']}\"", 'pb-adult')) === 1, "после подтверждения: $got");
@@ -290,6 +291,224 @@ test('skip.lists', function () use ($run, $list, $names, $short, &$last) {
     same('6/0', preg_replace('~\s~', '', $run('skip="6" min-items="1"', 'sk-bare')) ?: '6/0');
     ok(!in_array('skip', array_keys(skeeks\siteblocks\source\Param::int('', 1, 1)->values), true) && (new skeeks\siteblocks\source\ContentSource)->params()['skip']->default === null, 'без skip в ключе кеша его нет');
 });
+/** Блок как есть, со служебными признаками; страница начинает с чистых ресурсов. */
+$raw = function (string $attributes, string $view, ?ShopUser $who = null, array $config = []) use ($guest, &$last, &$site): string {
+    $guest($who);
+    $page = Fixture::page($config);
+    $html = $page->prepare("<sx-block type=\"product\" view=\"$view\" $attributes>ЗАПАСНОЙ</sx-block>");
+    $results = $page->results();
+    $last = end($results);
+
+    return $html;
+};
+/** Покупатель с отметками: избранное и сравнение — номера товаров. */
+$buyer = function (array $favorite = [], array $compare = [], array $row = []) use ($add, $site): ShopUser {
+    $order = $add('shop_order', ['cms_site_id' => $site, 'currency_code' => 'RUB', 'created_at' => 1, 'status_at' => 1, 'delivery_floor' => '', 'delivery_apartment_number' => '', 'delivery_comment' => '', 'code' => uniqid('pb')]);
+    $id = $add('shop_user', $row + ['cms_site_id' => $site, 'shop_order_id' => $order]);
+    foreach ($favorite as $product) { $add('shop_favorite_product', ['shop_user_id' => $id, 'shop_product_id' => $product]); }
+    foreach ($compare as $product) { $add('cms_compare_element', ['shop_user_id' => $id, 'cms_content_element_id' => $product]); }
+
+    return ShopUser::findOne($id);
+};
+view('pb-buttons', 'product', ['item' => '<div>{% cart_button item, class: "buy big", label: "Купить" %}{% favorite_button item %}{% compare_button item, label: "Сравнить", label_on: "В сравнении" %}</div>', 'wrapper' => '<div>{{ items }}</div>']);
+$on = fn (string $html, string $kind) => preg_match_all('~class="sx-'.$kind.'-button is-active"[^>]*data-id="(\\d+)"~', $html, $m) ? array_map('intval', $m[1]) : [];
+
+test('buttons.html', function () use ($raw, $ids, $setting, &$last) {
+    $html = $raw("ids=\"{$ids['А']}\"", 'pb-buttons');
+    $id = $ids['А'];
+    same('ok', $last->status, $last->message);
+    ok(preg_match("~<a class=\"sx-cart-button buy big\" href=\"/[^\"]+$id\" aria-label=\"Купить: А\" data-sx-element=\"cart\" data-id=\"$id\">Купить</a>~", $html) === 1, $html);
+    ok(preg_match("~<button class=\"sx-favorite-button\" type=\"button\" aria-pressed=\"false\" aria-label=\"В избранное: А\" data-sx-element=\"favorite\" data-id=\"$id\"><svg [^>]+>.+?</svg></button>~", $html) === 1, $html);
+    ok(str_contains($html, "aria-label=\"Сравнить: А\" data-label=\"Сравнить\" data-label-on=\"В сравнении\" data-sx-element=\"compare\" data-id=\"$id\"") && str_contains($html, '<span class="sx-button-label">Сравнить</span>'), $html);
+    ok(strpos($html, 'sx-cart-button') < strpos($html, 'sx-favorite-button') && strpos($html, 'sx-favorite-button') < strpos($html, 'sx-compare-button'), 'каждая на своём месте');
+    // Товар с вариантами: ссылка на страницу, корзины и своей подписи «Купить» нет.
+    $html = $raw("ids=\"{$ids['С вариантами']}\"", 'pb-buttons');
+    ok(str_contains($html, '<a class="sx-cart-button sx-cart-button--more buy big"') && str_contains($html, '>Подробнее</a>') && !str_contains($html, 'data-sx-element="cart"'), $html);
+    $setting(['is_show_cart' => 0]);
+    ok(!str_contains($raw("ids=\"$id\"", 'pb-buttons'), 'data-sx-element="cart"'), 'корзина в магазине выключена');
+    $setting(['is_show_cart' => 1]);
+});
+test('buttons.escape', function () use ($raw, $ids) {
+    view('pb-hostile', 'product', ['item' => '<div>{% cart_button item, label: item.name %}{% favorite_button item, label: item.props.pbColor, label_on: item.name %}</div>']);
+    foreach (['Д "><script>hit()</script>{{ 1 }}[sx]w=form[/sx]', 'Б'] as $name) {
+        $html = $raw("ids=\"{$ids[$name]}\"", 'pb-hostile');
+        ok(!str_contains($html, '<script') && !str_contains($html, '[sx]') && substr_count($html, 'data-sx-element') === ($name === 'Б' && !str_contains($html, '"cart"') ? 1 : 2), $html);
+    }
+    // Настоящую кнопку в шаблоне и тексте страницы не написать: признак снимает платформа, номер берётся из показанной записи.
+    view('pb-forged', 'product', ['item' => '<div><button type="button" data-sx-element="favorite" data-id="{{ item.id }}" data-own>x</button></div>']);
+    ok(!str_contains($html = $raw("ids=\"{$ids['А']}\"", 'pb-forged'), 'data-sx-element') && str_contains($html, 'data-own'), $html);
+    same('<a  data-id="5">x</a>', str_replace('<a data-id', '<a  data-id', Fixture::page()->prepare('<a data-sx-element="cart" data-id="5">x</a>')));
+});
+test('buttons.marks', function () use ($raw, $on, $buyer, $ids, $guest, $db, $site) {
+    $one = $buyer([$ids['А'], $ids['В']], [$ids['Б']]);
+    $two = $buyer([$ids['Б']], []);
+    $count = fn () => (int) $db->createCommand('SELECT COUNT(*) FROM {{%shop_user}}')->queryScalar();
+    $before = $count();
+    foreach ([[null, [], []], [$one, [$ids['А'], $ids['В']], [$ids['Б']]], [null, [], []], [$two, [$ids['Б']], []], [$one, [$ids['А'], $ids['В']], [$ids['Б']]], [null, [], []]] as $i => [$who, $favorite, $compare]) {
+        $html = $raw('sort="popular"', 'pb-buttons', $who ? ShopUser::findOne($who->id) : null);
+        same([$favorite, $compare], [$on($html, 'favorite'), $on($html, 'compare')], "посетитель $i");
+        same(substr_count($html, 'is-active'), substr_count($html, 'aria-pressed="true"'));
+        same(count($compare), substr_count($html, '>В сравнении</span>'), 'подпись включённой');
+    }
+    same($before, $count(), 'покупатели не заведены');
+});
+test('buttons.kept', function () use ($guest, $on, $buyer, $ids) {
+    // Часть 3 положит блок в кеш. Здесь его хранит испытательный источник: собранное у всех одно и то же до байта, а отметки каждого — свои.
+    eval('final class KeptProducts implements skeeks\\siteblocks\\source\\SourceInterface, skeeks\\siteblocks\\source\\ElementSource {
+        private $real; public function __construct() { $this->real = new skeeks\\cms\\shop\\blocks\\ProductSource; }
+        public function title(): string { return "x"; } public function params(): array { return $this->real->params(); }
+        public function type(?array $p, skeeks\\siteblocks\\source\\SourceContext $c): skeeks\\siteblocks\\template\\Type { return $this->real->type($p, $c); }
+        public function load(array $p, skeeks\\siteblocks\\source\\SourceContext $c): skeeks\\siteblocks\\source\\ItemList { return $this->real->load($p, $c); }
+        public function cache(array $p, skeeks\\siteblocks\\source\\SourceContext $c): ?skeeks\\siteblocks\\source\\CacheRule { return new skeeks\\siteblocks\\source\\CacheRule(["kept"]); }
+        public function placeScopes(array $p, skeeks\\siteblocks\\source\\SourceContext $c): array { return []; }
+        public static function elements(): array { return skeeks\\cms\\shop\\blocks\\ProductSource::elements(); }
+        public function fill(array $x, skeeks\\siteblocks\\source\\SourceContext $c, ?string $v): array { return $this->real->fill($x, $c, $v); } }');
+    $one = $buyer([$ids['А']], [$ids['В']]);
+    $two = $buyer([$ids['Б']], [$ids['А']]);
+    $tag = '<sx-block type="product" view="pb-buttons" sort="popular">НЕТ</sx-block>';
+    $show = function (?ShopUser $who) use ($guest, $tag, &$result): string {
+        $guest($who ? ShopUser::findOne($who->id) : null);
+        $page = Fixture::page(['sources' => ['product' => 'KeptProducts']]);
+        $html = $page->prepare($tag);
+        $result = $page->results()[0];
+
+        return $html;
+    };
+    $entry = function (): array { // собранный блок в кеше, до подстановки; случайного числа запроса в нём быть не должно
+        $found = [];
+        $walk = function ($value) use (&$walk, &$found): void {
+            $value = is_string($value) && str_contains($value, 'questions') ? unserialize($value) : $value;
+            if (is_array($value) && isset($value['parts'], $value['questions'])) { $found[] = serialize($value['parts']); } elseif (is_array($value)) { array_map($walk, $value); }
+        };
+        $walk((function () { return $this->_cache; })->call(Yii::$app->cache));
+
+        return $found;
+    };
+    $kept = [];
+    foreach ([null, $one, $two] as $who) {
+        Yii::$app->cache->flush();
+        $show($who);
+        same([false, 1], [$result->cached, count($entry())]);
+        $kept[] = $entry()[0];
+    }
+    same(1, count(array_unique($kept)), 'готовый блок зависит от посетителя');
+    ok(!str_contains($kept[0], 'aria-pressed') && !str_contains($kept[0], 'is-active') && str_contains($kept[0], 'ElementPlace'), 'в хранимом — места, а не кнопки');
+    foreach ([[$one, [$ids['А']], [$ids['В']]], [null, [], []], [$two, [$ids['Б']], [$ids['А']]]] as [$who, $favorite, $compare]) {
+        $html = $show($who);
+        same([true, $favorite, $compare], [$result->cached, $on($html, 'favorite'), $on($html, 'compare')], 'из кеша — свои отметки');
+        ok(isset(Yii::$app->view->assetBundles[skeeks\cms\shop\assets\ProductButtonsAsset::class]), 'скрипт и из кеша');
+        Yii::$app->view->assetBundles = [];
+    }
+});
+test('buttons.queries', function () use ($guest, $buyer, $ids, $db) {
+    view('pb-plain', 'product', ['item' => '<div>{{ item.price }}{{ item.name }}{{ item.url }}{{ item.action }}</div>']);
+    view('pb-three', 'product', ['item' => '<div>{{ item.price }}{% cart_button item %}{% favorite_button item %}{% compare_button item %}</div>']);
+    $who = $buyer([$ids['А']], [$ids['Б']]);
+    $count = function (string $view, int $blocks, ?ShopUser $user) use ($guest): array {
+        $sql = [];
+        foreach ([1, 2] as $_) { // со второго раза: описания таблиц и шаблоны уже прочитаны
+            $guest($user ? ShopUser::findOne($user->id) : null);
+            $page = Fixture::page();
+            $sql = queries(fn () => $page->prepare(str_repeat("<sx-block type=\"product\" view=\"$view\" sort=\"popular\"></sx-block>", $blocks)));
+        }
+
+        return [count($sql), count(array_filter($sql, fn ($q) => str_contains($q, 'shop_favorite_product') || str_contains($q, 'cms_compare_element')))];
+    };
+    foreach ([1, 5] as $blocks) {
+        same($count('pb-plain', $blocks, null), $count('pb-three', $blocks, null), "гость без отметок, блоков $blocks: ни одного лишнего запроса");
+        [$all, $marks] = $count('pb-three', $blocks, $who);
+        same([$count('pb-plain', $blocks, $who)[0] + 2, 2], [$all, $marks], "с отметками, блоков $blocks: по одному на избранное и сравнение");
+    }
+    // Вошёл, а записи покупателя ещё нет: ради кнопок её не заводят.
+    require_once __DIR__.'/key.php';
+    $anna = person('Анна');
+    $guest();
+    $buyers = fn () => (int) $db->createCommand('SELECT COUNT(*) FROM {{%shop_user}} WHERE cms_user_id='.$anna->id)->queryScalar();
+    same(['favorite' => [], 'compare' => []], skeeks\cms\shop\helpers\ProductCardData::visitorMarks(Yii::$app->shop));
+    same(0, $buyers());
+    $db->createCommand()->insert('{{%shop_user}}', ['cms_site_id' => Fixture::$other->id, 'cms_user_id' => $anna->id])->execute();
+    $db->createCommand()->insert('{{%shop_favorite_product}}', ['shop_user_id' => $db->lastInsertID, 'shop_product_id' => $ids['А']])->execute();
+    same([], skeeks\cms\shop\helpers\ProductCardData::visitorMarks(Yii::$app->shop)['favorite'], 'отметки с другого сайта');
+    $own = $buyer([$ids['В']], [], ['cms_user_id' => $anna->id]);
+    same([$ids['В'] => true], skeeks\cms\shop\helpers\ProductCardData::visitorMarks(Yii::$app->shop)['favorite'], 'вошедший видит своё');
+    Yii::$app->user->setIdentity(null);
+    $guest();
+    same([], skeeks\cms\shop\helpers\ProductCardData::visitorMarks(Yii::$app->shop)['favorite'], 'после выхода отметок нет');
+});
+test('buttons.preview', function () use ($raw, $buyer, $ids, $db) {
+    $who = $buyer([$ids['А']], [$ids['А']]);
+    $before = $db->createCommand('SELECT COUNT(*) FROM {{%shop_user}}')->queryScalar();
+    Yii::$app->view->assetBundles = [];
+    foreach ([['isolated' => true], []] as $config) {
+        $config or Yii::$app->params['siteBlocks']['preview'] = 'просмотр';
+        try { $html = $raw("ids=\"{$ids['А']}\"", 'pb-buttons', ShopUser::findOne($who->id), $config); } finally { unset(Yii::$app->params['siteBlocks']['preview']); }
+        ok(!str_contains($html, 'data-sx-element') && !str_contains($html, 'aria-pressed="true"') && substr_count($html, 'aria-disabled="true"') === 3 && str_contains($html, 'title="Это просмотр черновика'), $html);
+    }
+    same([$before, []], [$db->createCommand('SELECT COUNT(*) FROM {{%shop_user}}')->queryScalar(), Yii::$app->view->assetBundles]);
+});
+test('buttons.script', function () use ($raw, $ids) {
+    $view = Yii::$app->view;
+    // Тема здесь не магазина, и вида строк корзины у неё нет: страница из-за этого не падает.
+    $clean = function () use ($view) { $view->js = $view->jsFiles = $view->assetBundles = []; unset($view->params[skeeks\cms\shop\blocks\ProductButtons::class]); skeeks\cms\shop\widgets\ShopGlobalWidget::$isRegisteredAssets = false; $view->off(yii\web\View::EVENT_END_BODY); };
+    $clean();
+    $raw('sort="popular"', 'pb-buttons');
+    $raw('sort="new"', 'pb-buttons');
+    ok(isset($view->assetBundles[skeeks\cms\shop\assets\ProductButtonsAsset::class], $view->assetBundles[skeeks\cms\shop\assets\ShopAsset::class]), 'скрипты');
+    $view->trigger(yii\web\View::EVENT_END_BODY);
+    same(1, substr_count(serialize($view->js), 'new sx.classes.shop.App('), 'штатный магазин подключён один раз');
+    // Показ отменили вместе с подключённым: штатный виджет не должен считать, что уже сработал.
+    $clean();
+    $page = Fixture::page();
+    (function () use ($page) { $before = $this->remembered(); $this->prepare('<sx-block type="product" view="pb-buttons"></sx-block>'); $this->restore($before); })->call($page);
+    $view->trigger(yii\web\View::EVENT_END_BODY);
+    same([false, []], [skeeks\cms\shop\widgets\ShopGlobalWidget::$isRegisteredAssets, $view->assetBundles]);
+    $clean();
+});
+test('buttons.closed', function () use ($raw, $ids, $guest) {
+    $class = get_class(Yii::$app->adult);
+    $class::$isAllowed = false;
+    $card = "ids=\"{$ids['Г']},{$ids['А']}\"";
+    $html = $raw($card, 'pb-buttons');
+    ok(preg_match('~^<div[^>]*><div data-sx-item="[^"]+" data-sx-closed><div class="sx-adult-cover sx-adult"><div class="sx-adult-block">~', $html) === 1 && substr_count($html, 'sx-adult-cover') === 1 && substr_count($html, ' data-sx-closed') === 1, $html);
+    ok(str_contains($html, "data-sx-element=\"cart\" data-id=\"{$ids['Г']}\""), 'корзина — как у штатной карточки');
+    // Что бы ни вывел шаблон, закрытие на месте: текст, несколько тегов, картинка, ссылка целиком, свой признак.
+    foreach (['{{ item.name }}' => 1, '<b>1</b><i>2</i>' => 1, '<img src="/x.png" alt="">' => 1, '<a href="{{ item.url }}">x</a>' => 1, '<div class="sx-adult-cover" data-sx-closed>x</div>' => 2] as $item => $times) {
+        view('pb-any', 'product', ['item' => $item]);
+        $html = $raw("ids=\"{$ids['Г']}\"", 'pb-any');
+        same([1, 1, $times], [substr_count($html, ' data-sx-closed'), substr_count($html, 'class="sx-adult-block"'), substr_count($html, 'sx-adult-cover')], $html);
+    }
+    // Строку таблицы закрывать нечем: браузер вынес бы блок наружу. Фото в ней и так нет.
+    view('pb-any', 'product', ['item' => '<tr><td>{{ item.name }}{{ item.image.src }}</td></tr>', 'wrapper' => '<table>{{ items }}</table>']);
+    ok(!str_contains($html = $raw("ids=\"{$ids['Г']}\"", 'pb-any'), 'sx-adult') && !str_contains($html, '/uploads/'), $html);
+    $class::$isAllowed = true;
+    ok(!str_contains($raw($card, 'pb-buttons'), 'sx-adult'), 'после подтверждения — обычная карточка');
+    $class::$isAllowed = false;
+});
+test('buttons.check', function () {
+    $check = fn (array $parts, string $source = 'product') => array_map(fn ($issue) => "$issue->code $issue->message", Fixture::page()->checkParts($source, $parts));
+    $tag = '{% cart_button item %}';
+    same([], $check(['item' => "<div><a href=\"{{ item.url }}\">{{ item.name }}</a>$tag</div>"]));
+    foreach (["<a onclick=\"sx.Shop.addProduct(1)\">x</a>" => ['html.handler', $tag], '<button class="buy">В корзину</button>' => ['element.button', $tag], '{% cart_button item.id %}' => ['element.record', $tag], '{% cart_button 5 %}' => ['element.record', 'item'], '{% favorite_button item.image %}' => ['element.record', $tag],
+        '{% cart_button item, id: 5 %}' => ['element.argument', 'class, label'], '{% cart_button item, class: item %}' => ['element.argument', ''], "<a href=\"{{ item.url }}\"><b>{{ item.name }}</b>$tag</a>" => ['element.nested', '<a>'], "{% if item.price %}<a href=\"{{ item.url }}\">$tag</a>{% endif %}" => ['element.nested', ''],
+        "<b title=\"$tag\">x</b>" => ['html.place', ''], '{% buy_button item %}' => ['tag.forbidden', 'cart_button, favorite_button, compare_button']] as $item => [$code, $text]) {
+        $got = $check(['item' => $item]);
+        ok($got && str_starts_with($got[0], "$code ") && ($text === '' || str_contains($got[0], $text)), "$item: ".implode(' | ', $got));
+    }
+    // Кнопка со своим скриптом, для общего скрипта сайта и та, что работает сама, — не ошибка.
+    foreach ([['item' => '<button class="quick">Быстрый просмотр</button>', 'js' => 'console.log(1);'], ['item' => '<button data-quick>x</button>'], ['item' => '<button popovertarget="q">x</button>'], ['item' => '<button type="submit">x</button>']] as $parts) { same([], $check($parts), json_encode($parts)); }
+    // У записей без рабочих элементов всё по-прежнему, а чужую запись тег не берёт.
+    same([], $check(['item' => '<button>x</button>'], 'content'));
+    ok(str_starts_with($got = $check(['item' => $tag], 'content')[0], 'element.record') && str_contains($got, '«product», здесь запись «content»'), $got);
+    // Без источника с кнопками тега нет вовсе.
+    $page = Fixture::page(['sources' => ['product' => false]]);
+    ok(str_contains((string) $page->checkParts('content', ['item' => $tag])[0], 'приносит источник'), 'без магазина');
+    // Во фрагменте — то же самое.
+    same([], Fixture::page()->checkFragment('f', ['item' => $tag], ['item' => 'product']));
+    same('element.button', Fixture::page()->checkFragment('f', ['item' => '<button>x</button>'], ['item' => 'product'])[0]->code);
+    $about = Fixture::page()->describe('product')['elements'];
+    same(['cart_button', 'favorite_button', 'compare_button'], array_keys($about));
+    ok(str_contains($about['favorite_button']['tag'], 'label_on') && !isset(Fixture::page()->describe('content')['elements']), json_encode($about, JSON_UNESCAPED_UNICODE));
+});
 test('product.examples', function () use (&$last, $ids) {
     foreach (Examples::of('product') as $code => $_) {
         $example = Examples::get('product', $code);
@@ -303,7 +522,7 @@ test('product.examples', function () use (&$last, $ids) {
         view($code, 'product', $example['parts']);
         $page = Fixture::page();
         $html = $page->prepare("<sx-block type=\"product\" view=\"$code\" sort=\"popular\">НЕТ</sx-block>");
-        same([6, 'ok', []], [substr_count($html, 'class="product-card"'), $page->results()[0]->status, $page->results()[0]->notices], $code);
+        same([6, 6, 'ok', []], [substr_count($html, 'class="product-card"'), substr_count($html, 'data-sx-element="favorite"'), $page->results()[0]->status, $page->results()[0]->notices], $code);
     }
     $about = Fixture::page()->describe('product');
     ok(str_contains($about['fields']['item.price'], 'например: ') && isset($about['fields']['item.labels[].code'], $about['fields']['item.props.pbColor'], $about['params']['skip'], $about['params']['brand']), json_encode($about['fields'], JSON_UNESCAPED_UNICODE));

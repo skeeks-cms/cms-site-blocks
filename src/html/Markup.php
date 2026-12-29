@@ -56,6 +56,34 @@ final class Markup
         return '<span'.$text.self::attributes($wrapperOnly).' style="display:contents">'.$html.'</span>';
     }
 
+    /**
+     * Кладёт готовый HTML внутрь внешнего тега, первым. Внешних тегов несколько или внутрь нельзя (картинка) — вокруг ставится <div>.
+     *
+     * @return string|null null — строка таблицы и пункт списка выбора: внутрь нельзя, а <div> вокруг браузер вынес бы наружу
+     */
+    public static function cover(string $html, string $cover): ?string
+    {
+        $stack = [];
+        $roots = [];
+        $isPlain = true;
+        foreach (HtmlLexer::tokens($html) as $token) {
+            if ($token['type'] === 'text') {
+                $isPlain = $isPlain && ($stack || trim(substr($html, $token['start'], $token['end'] - $token['start'])) === '');
+            } elseif ($token['type'] === 'open') {
+                $isClosed = self::isClosed($token, $stack);
+                $stack or $roots[] = [$token['name'], $token['end'], $isClosed];
+                $isClosed or $stack[] = [$token['name']];
+            } elseif ($token['type'] === 'close') {
+                $isPlain = $isPlain && $stack && array_pop($stack)[0] === $token['name'];
+            }
+        }
+        if ($roots && !array_diff_key(array_flip(array_column($roots, 0)), self::NO_WRAP)) {
+            return null;
+        }
+
+        return $isPlain && !$stack && count($roots) === 1 && !$roots[0][2] && !str_starts_with($roots[0][0], 'sx-') ? substr_replace($html, $cover, $roots[0][1], 0) : "<div>$cover$html</div>";
+    }
+
     /** Тег без содержимого. «/» закрывает тег только в SVG и MathML: <div/> браузер читает как открытый. @param list<array{0: string}> $stack */
     private static function isClosed(array $token, array $stack): bool
     {

@@ -1,4 +1,5 @@
-{% comment %} Цена, скидка, наличие и «от» уже посчитаны для этого посетителя: их только выводят. Пусто — показывать нечего. {% endcomment %}
+{% comment %} Цена, скидка, наличие и «от» уже посчитаны для этого посетителя: их только выводят. Пусто — показывать нечего.
+Кнопки — готовые теги: скрипт у них свой, отметки посетителя ставит сайт. {% endcomment %}
 <article class="product-card">
   <a class="product-card__photo" href="{{ item.url }}">
     {% if item.image %}<img class="product-card__image" src="{{ item.image | thumb: 480, 480 }}" alt="{{ item.name }}" width="480" height="480" loading="lazy">{% endif %}
@@ -8,5 +9,5 @@
   <p class="product-card__price">{% if item.price %}<b>{{ item.price }}</b>{% if item.unit %} / {{ item.unit }}{% endif %}{% if item.old_price %} <s>{{ item.old_price }}</s>{% endif %}{% endif %}</p>
   <h3 class="product-card__title"><a href="{{ item.url }}">{{ item.name }}</a></h3>
   {% if item.availability %}<p class="product-card__stock product-card__stock--{{ item.availability_code }}">{{ item.availability }}</p>{% endif %}
-  <a class="product-card__button" href="{{ item.url }}">Подробнее</a>
+  <div class="product-card__actions">{% cart_button item, class: "product-card__button" %}{% favorite_button item, class: "product-card__mark" %}{% compare_button item, class: "product-card__mark" %}</div>
 </article>

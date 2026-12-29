@@ -126,12 +126,12 @@ $mutations = [
 
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
-// php mutate.php product — товары и skip.
+// php mutate.php product — товары и skip, php mutate.php buttons — кнопки корзины, избранного и сравнения, закрытие 18+.
 // php mutate.php meta — блоки в заголовках и скрытые контакты, php mutate.php kept — собранная шапка в кеше, php mutate.php data — телефон и время, меню из выбранных разделов, число записей, php mutate.php list — карта и выбор, php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };

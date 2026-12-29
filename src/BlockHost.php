@@ -13,7 +13,14 @@ use skeeks\siteblocks\template\TemplateError;
 /** Уменьшенные картинки: штатный механизм ядра, только для файлов этого показа. */
 final class BlockHost implements RenderHost
 {
-    public function __construct(private readonly SourceContext $context) {}
+    /** @var list<ElementPlace> */
+    private array $places = [];
+
+    /**
+     * @param list<class-string<template\liquid\element\ElementTag>> $elements рабочие элементы источника этого блока
+     * @param string $mark случайное для каждого запроса
+     */
+    public function __construct(private readonly SourceContext $context, private readonly array $elements = [], private readonly string $mark = '') {}
 
     public function thumb(array $image, int $width, int $height, ?string $crop = null): string
     {
@@ -44,8 +51,32 @@ final class BlockHost implements RenderHost
         ]), $name)->src;
     }
 
+    /** На месте элемента в выводе движка — метка, как у готовой части: сам он рисуется при показе (ElementSource). */
     public function element(string $name, array $record, array $args): string
     {
+        foreach ($this->elements as $element) {
+            if ($element::tagName() === $name) {
+                $this->places[] = new ElementPlace($name, $record, $args);
+                $i = array_key_last($this->places);
+
+                return "<sx-{$this->mark}-e$i></sx-{$this->mark}-e$i>";
+            }
+        }
         throw new TemplateError('element.unknown', "Рабочий элемент «{$name}» ни один пакет не подключил");
+    }
+
+    /** @return list<string|ElementPlace> куски HTML и места элементов по порядку */
+    public function split(string $html): array
+    {
+        $pieces = [];
+        foreach ($this->places ? Pcre::split("~<sx-{$this->mark}-e(\\d+)></sx-{$this->mark}-e\\1>~", $html, -1, PREG_SPLIT_DELIM_CAPTURE) : [$html] as $i => $piece) {
+            if ($i % 2) {
+                $pieces[] = $this->places[(int) $piece];
+            } elseif ($piece !== '') {
+                $pieces[] = $piece;
+            }
+        }
+
+        return $pieces;
     }
 }

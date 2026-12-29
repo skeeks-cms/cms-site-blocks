@@ -11,7 +11,8 @@ final class AuthorHtml
 
     /** Ставит только платформа: по ним помощник отличает живой текст от написанного, а скрипты готовых частей находят свои карточки. */
     public const RESERVED = ['data-sx-block' => 1, 'data-sx-list' => 1, 'data-sx-item' => 1,
-        'data-sx-part' => 1, 'data-sx-choice' => 1, 'data-sx-points' => 1, 'data-sx-hidden' => 1, 'data-sx-marked' => 1];
+        'data-sx-part' => 1, 'data-sx-choice' => 1, 'data-sx-points' => 1, 'data-sx-hidden' => 1, 'data-sx-marked' => 1,
+        'data-sx-element' => 1, 'data-sx-closed' => 1];
 
     /** Быстрая проверка: на странице без блоков и признаков разбирать нечего. */
     public static function isPlain(string $html): bool

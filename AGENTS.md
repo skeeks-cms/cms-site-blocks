@@ -186,13 +186,19 @@
 104. Подсказка (`Type::hints()`) — только текст ошибки: полей она не добавляет. Ключ — имя, под которым поле ищут; пустой ключ — что сказать, если значение считают или сравнивают.
 105. Источник `product` лежит в `skeeks/cms-shop`, его образцы — здесь, в `mcp\Examples`: без магазина источника нет, и образцов не видно. В собранной шапке его блок всегда место (`IN_AREA`).
 
+106. **Рабочий элемент в собранном блоке — место (`ElementPlace`), а не HTML.** Его рисует `ElementSource::fill()` при каждом показе, и из кеша тоже (`SiteBlocks::fill()`), до склейки с соседями. В месте только `ElementTag::FIELDS`: лишнее поле утекло бы в кеш.
+     Всё личное обязано решаться в `fill()`; `buttons.kept` хранит блок испытательным источником и сверяет собранное у трёх посетителей до байта.
+107. Теги дают классы источников (`SiteBlocks::elements()`), о магазине пакет не знает. Они есть во всех движках, чтобы отказ был одинаковый: чужую запись не пропустит `element.record`.
+108. `data-sx-element` и `data-sx-closed` — признаки платформы (`AuthorHtml::RESERVED`): по ним скрипт отличает настоящую кнопку и закрытую карточку. Написанные автором снимаются.
+109. **Закрытие (`ItemList::$covers`) кладёт `Markup::cover()`** внутрь внешнего тега карточки, после движка: шаблон его не видит. Строке таблицы и пункту списка выбора закрытие не ставится, поэтому фото и характеристики закрытого товара не отдаёт сам источник.
+
 ## Правила
 
 - `keepsuit/liquid` закреплён точно (0.14.1): `Peek` читает внутренние поля его узлов. Обновлять — только с полным набором.
-- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php`, `mutations-meta.php`, `mutations-product.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`, `cms-shop` — `shop:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
+- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php`, `mutations-meta.php`, `mutations-product.php`, `mutations-buttons.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`, `cms-shop` — `shop:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
 - Инструмент API лишний параметр не пропускает (`Service::only()`), а `change_set_id` принимает только тот, у кого он есть в схеме.
 - Новый источник ядра: `params()`, `type()` с подписями, метки в `DataTags::tags()`, испытания показа, чужого сайта, кеша и числа запросов.
-- Кнопка корзины и другие рабочие элементы — наследники `ElementTag`, их передают в `LiquidEngine` третьим параметром. Подключение от пакетов — Ш3.
+- Кнопка корзины и другие рабочие элементы — наследники `ElementTag`, их называет источник: `ElementSource::elements()`.
 - `UrlRuleTree::$models` и `UrlRuleContentElement::$models` запоминают модели, у которых спросили адрес. Поэтому в неполной выборке (`select`) всегда
   есть поля адреса: `code`, `dir`, `level`, `cms_site_id`, `redirect`, `redirect_tree_id`.
 

@@ -9,6 +9,7 @@ use Keepsuit\Liquid\Nodes\Raw;
 use Keepsuit\Liquid\Nodes\Text;
 use Keepsuit\Liquid\ParsedTemplate;
 use Keepsuit\Liquid\Tags;
+use skeeks\siteblocks\template\liquid\element\ElementTag;
 use skeeks\siteblocks\template\liquid\element\PartTag;
 
 /**
@@ -19,6 +20,8 @@ final class HtmlSamples
 {
     /** На месте готовой части и блока: что там встанет, решает показ. */
     public const PLACE = '<sx-block></sx-block>';
+    /** На месте рабочего элемента: ссылка или кнопка. */
+    public const ELEMENT = '<sx-element></sx-element>';
     private const MAX = 10;
 
     private int $branches = 1;
@@ -68,6 +71,9 @@ final class HtmlSamples
 
             case $node instanceof OutputNode:
                 return ['x', false];
+
+            case $node instanceof ElementTag:
+                return [self::ELEMENT, false];
 
             case $node instanceof PartTag:
                 return [$node->sample(), false];

@@ -104,7 +104,7 @@ final class LiquidEngine implements TemplateEngine
             $result = $checker->check($template, $parsed);
 
             return $this->collect ? new CheckResult([...$extension->pass()->takeIssues(), ...$result->issues], $result->uses, $result->fragments, parts: $result->parts, raw: $result->raw,
-                partArgs: $result->partArgs, samples: array_filter($this->elements, fn ($tag) => is_a($tag, element\PartTag::class, true)) ? HtmlSamples::of($parsed, $this->environment, $this->limits->fragmentDepth) : []) : $result;
+                partArgs: $result->partArgs, samples: $this->elements ? HtmlSamples::of($parsed, $this->environment, $this->limits->fragmentDepth) : []) : $result;
         } catch (\Throwable $error) {
             $issues = $this->collect ? $extension->pass()->takeIssues() : [];
 
@@ -184,6 +184,9 @@ final class LiquidEngine implements TemplateEngine
         }
         if ($error instanceof SyntaxException && $error->tagName !== null && str_starts_with($error->getMessage(), 'Unknown tag')) {
             $hint = SiteExtension::HINTS[$error->tagName] ?? null;
+
+            $elements = array_map(fn ($element) => $element::tagName(), array_filter($this->elements, fn ($element) => is_a($element, element\ElementTag::class, true)));
+            $hint ??= str_ends_with($error->tagName, '_button') ? ($elements ? 'готовые кнопки — '.implode(', ', $elements) : 'готовые кнопки приносит источник вместе со своими записями, на этом сайте таких источников нет') : null;
 
             return new Issue('tag.forbidden', "Тега «{$error->tagName}» нет".($hint ? ": $hint" : ''), $name, $line);
         }

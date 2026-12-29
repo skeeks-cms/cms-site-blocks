@@ -153,11 +153,11 @@ final class FieldChecker
 
             case $node instanceof ElementTag:
                 [$type, , $path] = $this->lookup($node->record, $env);
-                if ($path !== '') { // элементу пакета может понадобиться любое поле записи
-                    $this->uses[$path.'.*'] = true;
+                foreach ($path === '' ? [] : ($node::FIELDS ?? ['*']) as $field) { // «*» — элементу может понадобиться любое поле записи
+                    $this->uses["$path.$field"] = true;
                 }
                 if ($type !== null && !($type->kind === 'object' && $type->name === $node::RECORD)) {
-                    $this->issue('element.record', "{$node->debugLabel()} принимает запись «".$node::RECORD."», здесь {$type->label()}");
+                    $this->issue('element.record', "{$node->debugLabel()} принимает запись «".$node::RECORD."», здесь {$type->label()}".($type->kind === 'object' ? '' : ". Запись передают целиком: {% {$node::tagName()} item %}"));
                 }
                 foreach ($node->args as $name => $value) {
                     [$type] = $this->expression($value, $env);

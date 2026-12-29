@@ -55,7 +55,7 @@ test('product.rest', function () use ($api, $add, $tree, $local, $plain, $db, $i
     $links = $api('cms_change_set_preview', ['change_set_id' => $set])['links'];
     same(7, count($calls), 'вызовы: '.implode(' ', $calls));
     [$status, $html, $headers] = http($local($links[0]['url']));
-    ok($status === 200 && substr_count($html, 'class="product-card"') === 4 && str_contains($plain($html), '1 000 ₽') && str_contains($html, 'Товар 1 &lt;b&gt;') && stripos($headers, 'set-cookie') === false, "предпросмотр: $status");
+    ok($status === 200 && substr_count($html, 'class="product-card"') === 4 && !str_contains($html, 'data-sx-element') && substr_count($html, 'aria-disabled="true"') === 12 && str_contains($plain($html), '1 000 ₽') && str_contains($html, 'Товар 1 &lt;b&gt;') && stripos($headers, 'set-cookie') === false, "предпросмотр: $status");
     ok(!str_contains(http('/sxp-shop')[1], 'product-card'), 'сайт прежний');
     $check = $api('cms_change_set_validate', ['change_set_id' => $set]);
     same([true, []], [$check['valid'], $check['errors']], json_encode($check, JSON_UNESCAPED_UNICODE));
@@ -63,6 +63,22 @@ test('product.rest', function () use ($api, $add, $tree, $local, $plain, $db, $i
     $html = http('/sxp-shop')[1];
     preg_match_all('~<h3 class="product-card__title"><a href="[^"]+">([^<]+)</a>~', $html, $m);
     same(array_map(fn ($i) => "Товар $i &lt;b&gt;", [1, 2, 3, 4]), $m[1], 'первый и остальные без повтора');
+    same([4, 1], [substr_count($html, 'data-sx-element="cart"'), preg_match_all('~ProductButtons[^"]*\\.js~', $html)], 'кнопки и один скрипт');
+    ok(str_contains($html, 'new sx.classes.shop.App('), 'магазин подключён и без темы магазина');
+    // Нажатие: прежнее действие сервера, корзина и отметки посетителя, и отметка в следующем показе.
+    $jar = tempnam('/tmp', 'jar');
+    $own = http('/sxp-shop', [CURLOPT_COOKIEFILE => $jar, CURLOPT_COOKIEJAR => $jar])[1];
+    preg_match('~name="csrf-token" content="([^"]+)"~', $own, $token);
+    $post = fn (string $path, array $data) => json_decode(http($path, [CURLOPT_POSTFIELDS => http_build_query($data), CURLOPT_HTTPHEADER => ['Host: stand.test', 'X-Requested-With: XMLHttpRequest', 'Accept: application/json', 'X-CSRF-Token: '.$token[1]], CURLOPT_COOKIEFILE => $jar, CURLOPT_COOKIEJAR => $jar])[1], true);
+    preg_match('~"backend-add-product":"([^"]+)"~', $html, $cart);
+    preg_match('~"backend-favorite-add-product":"([^"]+)"~', $html, $favorite);
+    $answer = $post(stripslashes($cart[1]), ['product_id' => $ids[1], 'quantity' => 1]);
+    same([true, 1.0], [$answer['success'], (float) $answer['data']['quantity']], json_encode($answer, JSON_UNESCAPED_UNICODE));
+    ok(($refused = json_decode(http(stripslashes($favorite[1]), [CURLOPT_POSTFIELDS => 'product_id='.$ids[3], CURLOPT_HTTPHEADER => ['Host: stand.test', 'X-Requested-With: XMLHttpRequest'], CURLOPT_COOKIEFILE => $jar])[1], true)) && !$refused['success'] && !isset($refused['data']['total']), 'без подписи избранное не меняется');
+    same(1, (int) $post(stripslashes($favorite[1]), ['product_id' => $ids[3]])['data']['total']);
+    $own = http('/sxp-shop', [CURLOPT_COOKIEFILE => $jar])[1];
+    ok(preg_match_all('~sx-favorite-button is-active[^>]*data-id="(\\d+)"~', $own, $marked) === 1 && (int) $marked[1][0] === $ids[3], 'своя отметка');
+    ok(!str_contains(http('/sxp-shop')[1], 'is-active" type="button"'), 'другому гостю её не видно');
     // Цена изменена мимо сайта: другой процесс, общий файловый кеш — следующий показ уже новый.
     $db->createCommand()->update('{{%shop_product_price}}', ['price' => 7654], ['product_id' => $ids[2]])->execute();
     ok(str_contains($html = $plain(http('/sxp-shop')[1]), '7 654 ₽') && !str_contains($html, '2 000 ₽'), 'новая цена');
