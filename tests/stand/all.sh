@@ -9,10 +9,11 @@ for s in show attack links current fragments cache load processes api sets asset
 timeout 110 php tests/stand/run.php logos > /tmp/r_logos 2>&1 & p_logos=$!
 timeout 110 php tests/stand/run.php form > /tmp/r_form 2>&1 & p_form=$!
 timeout 110 php tests/stand/run.php lists > /tmp/r_lists 2>&1 & p_lists=$!
+timeout 110 php tests/stand/run.php signed > /tmp/r_signed 2>&1 & p_signed=$!
 timeout 110 php tests/stand/run.php kept > /tmp/r_kept 2>&1 & p_kept=$!
 timeout 110 php tests/stand/run.php product > /tmp/r_product 2>&1 & p_product=$!
 timeout 110 php tests/stand/run.php sarea > /tmp/r_sarea 2>&1 || code=1
-wait $p_logos || code=1; wait $p_form || code=1; wait $p_lists || code=1; wait $p_kept || code=1; wait $p_product || code=1
+wait $p_logos || code=1; wait $p_form || code=1; wait $p_lists || code=1; wait $p_kept || code=1; wait $p_product || code=1; wait $p_signed || code=1
 # Гонки — отдельно: им нужны свободные процессоры, иначе одновременности не выйдет.
 timeout 60 php tests/stand/run.php race > /tmp/r_race 2>&1 || code=1
 timeout 60 php tests/stand/run.php srace > /tmp/r_srace 2>&1 || code=1
@@ -51,7 +52,8 @@ timeout 200 env SX_JOBS=10 php tests/stand/mutate.php data > /tmp/r_mutate_data 
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php meta > /tmp/r_mutate_meta 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php product > /tmp/r_mutate_product 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php buttons > /tmp/r_mutate_buttons 2>&1 || code=1
+timeout 200 env SX_JOBS=10 php tests/stand/mutate.php signed > /tmp/r_mutate_signed 2>&1 || code=1
 timeout 200 env SX_JOBS=1 php tests/stand/mutate.php race > /tmp/r_mutate_race 2>&1 || code=1
 timeout 400 php tests/stand/mutate-preview.php > /tmp/r_mutate_preview 2>&1 || code=1
-for s in show attack links current fragments cache load processes api sets race assets crop core edges sections ssets admin search record same places area meta form lists logos sarea kept product srace prace migration neighbors composer pages records rest srest arest prest areas visitor whole forms dealers product_rest bench bench_list bench_record bench_area mutate mutate_sets mutate_record mutate_sections mutate_admin mutate_area mutate_sarea mutate_form mutate_list mutate_kept mutate_data mutate_meta mutate_product mutate_buttons mutate_race mutate_preview; do echo "=== $s"; cat /tmp/r_$s; done
+for s in show attack links current fragments cache load processes api sets race assets crop core edges sections ssets admin search record same places area meta form lists logos sarea kept signed product srace prace migration neighbors composer pages records rest srest arest prest areas visitor whole forms dealers product_rest bench bench_list bench_record bench_area mutate mutate_sets mutate_record mutate_sections mutate_admin mutate_area mutate_sarea mutate_form mutate_list mutate_kept mutate_data mutate_meta mutate_product mutate_buttons mutate_signed mutate_race mutate_preview; do echo "=== $s"; cat /tmp/r_$s; done
 exit $code

@@ -24,7 +24,7 @@ return [
     'отметки: всем одни' => [$PS, '$this->marks ??= ProductCardData::visitorMarks(\Yii::$app->shop)', '$this->marks ??= (static function () { static $all; return $all ??= ProductCardData::visitorMarks(\Yii::$app->shop); })()', 'product', 'buttons.marks'],
     'отметки: запрос на каждый блок' => [$PS, '$this->marks ??= ProductCardData', '$this->marks = ProductCardData', 'product', 'buttons.queries'],
     'отметки: гостю без корзины — запрос' => [$SC, 'return $this->_shopUser->isNewRecord ? null : $this->_shopUser;', 'return $this->_shopUser;', 'product', 'buttons.queries'],
-    'отметки: вошедшему заводят корзину' => [$SC, "return \$id ? \$this->getShopUser() : ShopUser::findOne(['cms_user_id' => \\Yii::\$app->user->id, 'cms_site_id' => \\Yii::\$app->skeeks->site->id]);", 'return $this->getShopUser();', 'product', 'buttons.queries'],
+    'отметки: вошедшему заводят корзину' => [$SC, "return \$id ? \$this->getShopUser() : \$this->_shopUser = ShopUser::findOne(['cms_user_id' => \\Yii::\$app->user->id, 'cms_site_id' => \\Yii::\$app->skeeks->site->id]);", 'return $this->getShopUser();', 'product', 'buttons.queries'],
     'отметки: с другого сайта' => [$SC, ", 'cms_site_id' => \\Yii::\$app->skeeks->site->id]);", ']);', 'product', 'buttons.queries'],
     'кнопка: корзина там, где «подробнее»' => [$PB, "\$isCart = \$item['action'] === ProductCard::ACTION_CART;", '$isCart = true;', 'product', 'buttons.html'],
     'кнопка: адрес не товара' => [$PB, "'href'       => \$item['url'],", "'href'       => '#',", 'product', 'buttons.html'],

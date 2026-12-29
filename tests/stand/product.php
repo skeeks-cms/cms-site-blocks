@@ -25,7 +25,10 @@ $setting = function (array $values) use ($db, $site): void { // как посл�
     Yii::$app->cms->cmsSite = Fixture::$site;
 };
 $guest = function (?ShopUser $who = null) use ($shop): void { // новый посетитель: память магазина о прежнем сброшена
-    (function () use ($who) { $this->_shopUser = $who; $this->_stores = $this->_supplierStores = null; $this->_cms_content_sticker_property = false; })->call($shop);
+    (function () use ($who) { $this->_shopUser = $who; $this->_stores = $this->_supplierStores = $this->_shopTypePrices = $this->_baseTypePrice = null; $this->_cms_content_sticker_property = false; })->call($shop);
+    (function () { self::$_shopDiscounts = false; })->bindTo(null, skeeks\cms\shop\helpers\ProductPriceHelper::class)();
+    (function () { self::$models = []; })->bindTo(null, skeeks\cms\money\models\MoneyCurrency::class)();
+    unset(Yii::$app->skeeks->site->shopSite);
 };
 $store = $add('shop_store', ['cms_site_id' => $site, 'name' => 'Склад']);
 $retail = $add('shop_type_price', ['cms_site_id' => $site, 'name' => 'Розничная', 'is_default' => 1]);
@@ -73,6 +76,7 @@ foreach ([[$ids['А'], $set], [$ids['А'], $setFirst], [$ids['А'], $setOff], [$
 $names = ['А', 'Б', 'В', 'Г', 'Д', 'С вариантами'];
 $run = function (string $attributes = '', string $view = 'pb', array $config = []) use (&$last, $guest): string {
     $guest();
+    Yii::$app->cache->flush(); // состав списка живёт до пяти минут; кеш проверяет product.kept
     $page = Fixture::page($config);
     $html = trim(preg_replace(['~ data-sx-(block|list|item)(="[^"]*")?~', '~</?(div|span)[^>]*>~', '~\s+~'], ['', '', ' '], $page->prepare("<sx-block type=\"product\" view=\"$view\" $attributes>ЗАПАСНОЙ</sx-block>")));
     $results = $page->results();
@@ -256,10 +260,10 @@ test('product.need', function () use ($ids, $guest) {
     // Чего шаблон не назвал, того источник не читает: ни цен, ни складов, ни отметок, ни фото.
     $sql = function (string $item) use ($ids, $guest): string {
         view('pb-need', 'product', ['item' => $item]);
-        Fixture::page()->prepare('<sx-block type="product" view="pb-need" sort="popular"></sx-block>'); $guest();
+        Fixture::page()->prepare('<sx-block type="product" view="pb-need" sort="popular"></sx-block>'); $guest(); Yii::$app->cache->flush();
         $page = Fixture::page();
 
-        return implode("\n", array_filter(queries(fn () => $page->prepare('<sx-block type="product" view="pb-need" sort="popular"></sx-block>')), fn ($sql) => !str_contains($sql, '`shopProduct`.`product_type`')));
+        return implode("\n", array_filter(queries(fn () => $page->prepare('<sx-block type="product" view="pb-need" sort="popular"></sx-block>')), fn ($sql) => !str_contains($sql, '`shopProduct`.`product_type`') && !preg_match('~^SELECT (product_id|shop_product_id), ~', $sql))); // кроме отбора магазина и подписи
     };
     $name = $sql('{{ item.name }}');
     foreach (['shop_product_price', 'shop_store_product', 'shop_favorite', 'cms_compare', 'cms_storage_file', 'shop_brand', 'shop_product2collection', 'cms_content_element_property'] as $table) { ok(!str_contains($name, $table), "название: $table"); }
@@ -399,6 +403,176 @@ test('buttons.kept', function () use ($guest, $on, $buyer, $ids) {
         ok(isset(Yii::$app->view->assetBundles[skeeks\cms\shop\assets\ProductButtonsAsset::class]), 'скрипт и из кеша');
         Yii::$app->view->assetBundles = [];
     }
+});
+test('product.kept', function () use ($guest, $buyer, $add, $db, $ids, $site, $content, $retail, $store, $catalog, $chairs, $setting, $brand) {
+    view('pk', 'product', ['item' => '{{ item.name | truncate: 6, "" }}={{ item.price }};{{ item.old_price }};{{ item.availability_code }};{{ item.action }}|', 'wrapper' => '<div>{{ items }}</div>', 'empty' => 'пусто']);
+    $show = function (?ShopUser $who = null, string $more = 'sort="popular"', string $view = 'pk') use ($guest, &$result): string {
+        $guest($who ? ShopUser::findOne($who->id) : null);
+        $page = Fixture::page();
+        $html = preg_replace(['~<div class="sx-adult-cover.+?</div></div></div>~s', '~</?(div|span)[^>]*>|[\s\x{a0}]+~u'], '', $page->prepare("<sx-block type=\"product\" view=\"$view\" $more>НЕТ</sx-block>"));
+        $result = $page->results()[0];
+
+        return $html;
+    };
+    $sql = fn (string $text) => $db->createCommand($text)->execute();
+    $live = "ids=\"{$ids['А']},{$ids['Б']},{$ids['С вариантами']}\""; // без товара 18+
+    Yii::$app->cache->flush();
+    $before = $db->createCommand('SELECT (SELECT COUNT(*) FROM {{%shop_user}}) + (SELECT COUNT(*) FROM {{%shop_order}})')->queryScalar();
+    $first = $show(null, $live);
+    same([false, ''], [$result->cached, $result->live]);
+    same([$first, true], [$show(null, $live), $result->cached], 'гость — из кеша, до байта');
+    // Прямые запросы мимо моделей: первый же показ новый, следующий — снова из кеша.
+    foreach ([
+        'цена' => ["UPDATE {{%shop_product_price}} SET price=1777 WHERE product_id={$ids['А']} AND type_price_id=$retail", '1777'],
+        'цена варианта' => ["UPDATE {{%shop_product_price}} SET price=555 WHERE product_id={$ids['НЕЛЬЗЯ вариант 1']}", 'от555'],
+        'остаток' => ["UPDATE {{%shop_store_product}} SET quantity=0 WHERE shop_product_id={$ids['А']}", 'on_order'],
+        'название' => ["UPDATE {{%cms_content_element}} SET name='Новое' WHERE id={$ids['А']}", 'Новое='],
+        'настройка' => ["UPDATE {{%shop_site}} SET is_show_prices=0 WHERE id=$site", 'Новое=;;'],
+    ] as $what => [$change, $text]) {
+        $sql($change);
+        ok(str_contains($got = $show(null, $live), $text) && !$result->cached, "$what: $got");
+        same([$got, true], [$show(null, $live), $result->cached], $what);
+    }
+    $sql("UPDATE {{%shop_site}} SET is_show_prices=1 WHERE id=$site");
+    $sql("UPDATE {{%cms_content_element}} SET name='А' WHERE id={$ids['А']}");
+    // Товар выключили, перенесли в другой раздел, «только в наличии» — в списке его уже нет.
+    $where = 'section="chairs"';
+    ok(str_contains($got = $show(null, $where), 'А='), $got);
+    $show(null, $where);
+    $sql("UPDATE {{%cms_content_element}} SET tree_id={$catalog->id} WHERE id={$ids['А']}");
+    same(['пусто', false], [$show(null, $where), $result->cached], 'перенесён');
+    $sql("UPDATE {{%shop_site}} SET is_show_cart=0 WHERE id=$site");
+    same(['пусто', 'empty', ''], [$show(null, $where), $result->status, $result->live], 'пустой список ищется заново');
+    $sql("UPDATE {{%shop_site}} SET is_show_cart=1 WHERE id=$site");
+    $sql("UPDATE {{%cms_content_element}} SET tree_id={$chairs->id} WHERE id={$ids['А']}");
+    $sql("UPDATE {{%cms_content_element}} SET active='N' WHERE id={$ids['Б']}");
+    ok(!str_contains($show(null, $live), 'Б=') && !$result->cached, 'выключен');
+    $sql("UPDATE {{%cms_content_element}} SET active='Y' WHERE id={$ids['Б']}");
+    $sql("UPDATE {{%shop_site}} SET is_show_product_only_quantity=1 WHERE id=$site");
+    ok(!str_contains($got = $show(null, $live), 'Б=') && !str_contains($got, 'А='), "только в наличии: $got");
+    // И в списке, который ищется по каталогу: настройка сменила состав — он новый сразу, а не через пять минут.
+    $wide = "sort=\"popular\" exclude=\"{$ids['Г']}\"";
+    $sql("UPDATE {{%shop_site}} SET is_show_product_only_quantity=0 WHERE id=$site");
+    ok(str_contains($got = $show(null, $wide), 'Б='), $got);
+    $sql("UPDATE {{%shop_site}} SET is_show_product_only_quantity=1 WHERE id=$site");
+    ok(!str_contains($got = $show(null, $wide), 'Б=') && !str_contains($show(null, $wide), 'Б=') && $result->cached, $got);
+    $sql("DELETE FROM {{%shop_store_product}} WHERE shop_product_id={$ids['Б']}");
+    $sql("INSERT INTO {{%shop_store_product}} (shop_store_id, shop_product_id, quantity, name, external_id) VALUES ($store, {$ids['Б']}, 0, 'Б', '{$ids['Б']}')");
+    $sql("UPDATE {{%shop_site}} SET is_show_product_only_quantity=0 WHERE id=$site");
+    ok(str_contains($got = $show(null, $wide), 'Б='), "настройка и поиск по каталогу: $got");
+    ok(str_contains($got = $show(null, $live), 'Б=') && str_contains($got, 'А='), "настройку вернули — вернулись и товары: $got");
+    $sql("UPDATE {{%shop_store_product}} SET quantity=5 WHERE shop_product_id={$ids['А']}");
+    same($before, $db->createCommand('SELECT (SELECT COUNT(*) FROM {{%shop_user}}) + (SELECT COUNT(*) FROM {{%shop_order}})')->queryScalar(), 'показ покупателя и заказ не создаёт');
+
+    // Скидка по роли: у каждого своё, и оба — из кеша.
+    require_once __DIR__.'/key.php';
+    $anna = person('Анна');
+    Yii::$app->user->setIdentity(null);
+    $sale = $add('shop_discount', ['cms_site_id' => $site, 'name' => 'Своим', 'is_active' => 1, 'value' => 10, 'value_type' => 'P', 'currency_code' => 'RUB', 'assignment_type' => 'product', 'priority' => 1, 'is_last' => 0, 'max_discount' => 0]);
+    $add('shop_discount2auth_item', ['shop_discount_id' => $sale, 'auth_item_name' => 'guest']);
+    ok(str_contains($got = $show(null, $live), '₽;1777₽') && !$result->cached, "скидка появилась: $got");
+    $order = $add('shop_order', ['cms_site_id' => $site, 'status_at' => time(), 'currency_code' => 'RUB', 'delivery_floor' => '', 'delivery_apartment_number' => '', 'delivery_comment' => '', 'code' => Yii::$app->security->generateRandomString()]);
+    $one = $buyer([], [], ['shop_order_id' => $order]);
+    same([$got, true], [$show($one, $live), $result->cached], 'гость с пустой корзиной видит то же');
+    $draft = fn () => ['currency_code' => 'RUB', 'status_at' => time(), 'delivery_floor' => '', 'delivery_apartment_number' => '', 'delivery_comment' => '', 'code' => Yii::$app->security->generateRandomString()];
+    // Своя цена по роли: два посетителя по очереди, у каждого своё и оба из кеша.
+    $whole = $add('shop_type_price', ['cms_site_id' => $site, 'name' => 'Оптовая']);
+    $add('shop_type_price2auth_item', ['shop_type_price_id' => $whole, 'auth_item_name' => 'root']);
+    $add('shop_product_price', ['product_id' => $ids['А'], 'type_price_id' => $whole, 'price' => 400, 'currency_code' => 'RUB']);
+    $hers = $buyer([], [], ['cms_user_id' => $anna->id, 'shop_order_id' => $add('shop_order', ['cms_site_id' => $site, 'cms_user_id' => $anna->id] + $draft())]);
+    $turn = function (bool $isHer) use ($show, $anna, $hers, $live): string { Yii::$app->user->setIdentity($isHer ? $anna : null); try { return $show($isHer ? $hers : null, $live); } finally { Yii::$app->user->setIdentity(null); } };
+    [$whole, $retailed] = [$turn(true), $turn(false)];
+    ok(str_contains($whole, 'А=400₽') && !str_contains($retailed, '400'), "$whole | $retailed");
+    foreach ([true, false, false, true] as $isHer) { same([$isHer ? $whole : $retailed, true], [$turn($isHer), $result->cached], 'по очереди'); }
+    $got = $retailed;
+    // Купон — личное: блок посчитан, не сохранён, а чужой не взят.
+    $coupon = $add('shop_discount_coupon', ['shop_discount_id' => $add('shop_discount', ['cms_site_id' => $site, 'name' => 'Купон', 'is_active' => 1, 'value' => 50, 'value_type' => 'P', 'currency_code' => 'RUB', 'assignment_type' => 'product', 'priority' => 2, 'is_last' => 0, 'max_discount' => 0]), 'coupon' => Fixture::$key, 'is_active' => 1]);
+    $add('shop_order2discount_coupon', ['order_id' => $order, 'discount_coupon_id' => $coupon]);
+    foreach ([1, 2] as $_) {
+        $mine = $show($one, $live);
+        same([false, 'у посетителя введён купон', false], [$result->cached, $result->live, $mine === $got]);
+        same([$got, true], [$show(null, $live), $result->cached], 'а у гостя прежнее');
+    }
+    $db->createCommand()->delete('{{%shop_order2discount_coupon}}', ['order_id' => $order])->execute();
+    same([$got, true], [$show($one, $live), $result->cached], 'купон убран');
+    // Условие, которое подпись не покрывает, — без хранения; по полю записи и товара — с хранением.
+    foreach (['element.show_counter' => false, 'element.cmsTree' => false, 'element.tree_id' => true, 'shop.brand_id' => true, 'element.treeIds' => true] as $field => $isKept) {
+        $db->createCommand()->update('{{%shop_discount}}', ['conditions' => json_encode(['type' => 'group', 'condition' => 'equal', 'rules_type' => 'and', 'rules' => [['type' => 'rule', 'condition' => 'equal', 'field' => $field, 'value' => ['1']]]])], ['id' => $sale])->execute();
+        $field === 'element.cmsTree' || $show(null, $live);
+        $field === 'element.cmsTree' ? $show(null, "ids=\"{$ids['А']}\"") : $show(null, $live);
+        same([$isKept, $isKept ? '' : 'условие скидки смотрит на то, чего нет в подписи'], [$result->cached, $result->live], $field);
+    }
+    $db->createCommand()->delete('{{%shop_discount}}', ['cms_site_id' => $site])->execute();
+
+    // 18+: пока такой товар в списке, блок не хранится; признак сняли — хранится.
+    $adult = "ids=\"{$ids['А']},{$ids['Г']}\"";
+    $show(null, $adult); $show(null, $adult);
+    same([false, 'в списке товар 18+'], [$result->cached, $result->live]);
+    $sql("UPDATE {{%cms_content_element}} SET is_adult=0 WHERE id={$ids['Г']}");
+    $show(null, $adult); $show(null, $adult);
+    same(true, $result->cached);
+    $sql("UPDATE {{%cms_content_element}} SET is_adult=1 WHERE id={$ids['Г']}");
+    $show(null, $adult);
+    same(false, $result->cached, 'стал 18+');
+
+    // Блок с товаром 18+ не мешает хранить соседний.
+    $guest();
+    $page = Fixture::page();
+    $page->prepare("<sx-block type=\"product\" view=\"pk\" $adult>НЕТ</sx-block><sx-block type=\"product\" view=\"pk\" $live>НЕТ</sx-block>");
+    same(['в списке товар 18+', ''], array_map(fn ($one) => $one->live, $page->results()));
+
+    // Расчёт в проекте свой: доказать набор цен нельзя.
+    Yii::$container->set(skeeks\cms\shop\helpers\ProductPriceHelper::class, skeeks\cms\shop\helpers\ProductPriceHelper::class);
+    $show(null, $live);
+    same([false, 'расчёт цены в проекте свой'], [$result->cached, $result->live]);
+    Yii::$container->clear(skeeks\cms\shop\helpers\ProductPriceHelper::class);
+    $own = fn () => null;
+    foreach ([skeeks\cms\shop\models\ShopProductPrice::class, yii\db\BaseActiveRecord::class] as $class) {
+        yii\base\Event::on($class, 'afterFind', $own);
+        $show(null, $live);
+        same('расчёт цены в проекте свой', $result->live, $class);
+        yii\base\Event::off($class, 'afterFind', $own);
+    }
+    $shop = Yii::$app->shop;
+    Yii::$app->set('shop', new class extends skeeks\cms\shop\components\ShopComponent {});
+    $page = Fixture::page(); $page->prepare("<sx-block type=\"product\" view=\"pk\" $live>НЕТ</sx-block>");
+    Yii::$app->set('shop', $shop);
+    same(['ok', 'расчёт цены в проекте свой'], [$page->results()[0]->status, $page->results()[0]->live]);
+    // Доступ к записям выдаётся отдельно: что видно, зависит от человека.
+    $sql("UPDATE {{%cms_content}} SET is_access_check_element=1 WHERE id=$content");
+    Yii::$app->cache->flush();
+    $show(null, $live);
+    $said = $result->live;
+    $sql("UPDATE {{%cms_content}} SET is_access_check_element=0 WHERE id=$content");
+    Yii::$app->cache->flush();
+    same('доступ к записям выдаётся отдельно', $said);
+
+    // Метки и бренд, изменённые мимо моделей; валюта магазина.
+    view('pk-brand', 'product', ['item' => '{{ item.brand.name }}|', 'wrapper' => '<div>{{ items }}</div>']);
+    $show(null, $live, 'pk-brand'); $show(null, $live, 'pk-brand');
+    same(true, $result->cached);
+    $sql("UPDATE {{%shop_brand}} SET name='Переименован' WHERE id=$brand");
+    ok(str_contains($got = $show(null, $live, 'pk-brand'), 'Переименован'), $got);
+    $sql("UPDATE {{%shop_brand}} SET name='Марка <b>' WHERE id=$brand");
+    $show(null, $live); $show(null, $live);
+    $was = Yii::$app->formatter->currencyCode;
+    Yii::$app->formatter->currencyCode = 'USD';
+    $got = $show(null, $live);
+    $isKept = $result->cached;
+    Yii::$app->formatter->currencyCode = $was;
+    ok(!$isKept && str_contains($got, '$'), "другая валюта сайта: $got");
+    // Подпись читает базу при каждом показе и в пределах одной страницы: изменение посреди сборки прежней не останется.
+    $guest();
+    $source = Fixture::page()->source('product');
+    $context = new skeeks\siteblocks\source\SourceContext(Fixture::$site, new skeeks\siteblocks\cache\BlockCache(Yii::$app->cache, 60));
+    $signature = fn () => $source->signature([$ids['А']], [], $context);
+    $old = $signature();
+    same($old, $signature());
+    $sql("UPDATE {{%shop_product_price}} SET price=1888 WHERE product_id={$ids['А']}");
+    ok($old !== null && $old !== $signature(), 'подпись из памяти');
+    $sql("UPDATE {{%shop_product_price}} SET price=1555 WHERE product_id={$ids['А']} AND type_price_id=$retail");
+    foreach ([$one] as $user) { $db->createCommand()->delete('{{%shop_user}}', ['id' => $user->id])->execute(); }
+    $db->createCommand()->delete('{{%shop_order}}', ['id' => $order])->execute();
 });
 test('buttons.queries', function () use ($guest, $buyer, $ids, $db) {
     view('pb-plain', 'product', ['item' => '<div>{{ item.price }}{{ item.name }}{{ item.url }}{{ item.action }}</div>']);

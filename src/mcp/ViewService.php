@@ -262,7 +262,7 @@ final class ViewService extends Service
         $result = self::asGuest(fn () => $blocks->render(new BlockTag(['type' => $view->source, 'view' => $view->code] + $with, '', "<sx-block type=\"{$view->source}\" view=\"{$view->code}\">")));
         $about = ['ok' => 'Блок показан', 'empty' => 'Показывать нечего: по этим параметрам нет записей. На странице блок пустой', 'off' => 'Сейчас вне срока from — until: на странице блока нет', 'error' => 'Блок не показан: посетитель увидел бы запасной текст'];
 
-        return $data + ['status' => $result->status, 'reason' => $result->code, 'message' => $about[$result->status].($result->message === '' ? '' : '. '.$result->message),
+        return $data + ['status' => $result->status, 'reason' => $result->code, 'cache' => $result->live === '' ? 'Просмотр считается заново, на сайте готовый блок хранится' : "Не хранится: {$result->live}", 'message' => $about[$result->status].($result->message === '' ? '' : '. '.$result->message),
             'issues' => self::issues($blocks->views()->check($view, $version, array_diff_key($with, ['from' => 1, 'until' => 1]))), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices), 'html' => self::slice($result->html, 0), 'css' => self::slice($blocks->takeCss(), 0),
             'js' => self::slice(PageScript::compose($blocks->views()->scripts([$view->code])), 0)];
     }

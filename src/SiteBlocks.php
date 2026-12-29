@@ -7,6 +7,7 @@ use skeeks\cms\models\CmsSite;
 use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\cache\BlockCache;
 use skeeks\siteblocks\cache\DataTags;
+use skeeks\siteblocks\cache\SignedList;
 use skeeks\siteblocks\changes\Access;
 use skeeks\siteblocks\css\CssCheck;
 use skeeks\siteblocks\css\Stylesheets;
@@ -53,6 +54,7 @@ use skeeks\siteblocks\source\MenuSource;
 use skeeks\siteblocks\source\PageParams;
 use skeeks\siteblocks\source\Param;
 use skeeks\siteblocks\source\SectionSource;
+use skeeks\siteblocks\source\SignedSource;
 use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\source\SourceInterface;
 use skeeks\siteblocks\template\Budget;
@@ -95,6 +97,8 @@ class SiteBlocks extends Component
     public int $maxDepth = 2;
     /** Секунд. Правки видны сразу: срок — запас для изменений мимо моделей (счётчик просмотров, запросы к базе, правка из консоли). */
     public int $cacheDuration = 600;
+    /** Секунд. Сколько живёт состав списка у источника с подписью (SignedSource): новая запись, которую добавили мимо моделей, появится не позже. */
+    public int $listDuration = 300;
     /** Сколько помнится ошибка шаблона: блок, который упёрся в предел, не должен тратить этот предел на каждой странице. */
     public int $errorDuration = 60;
     /** @var Limits|array пределы одного блока */
@@ -1234,8 +1238,11 @@ class SiteBlocks extends Component
             foreach ($listParts->notices ?? [] as $notice) {
                 $context->notice(...$notice);
             }
+            // Дальше причина ошибки может быть в самих записях. Помнить её можно только вместе с их подписью и видом для этого посетителя.
+            $signed = $source instanceof SignedSource ? $source : null;
+            $signed and $errorKey = null;
             $rule = $source->cache($params, $context);
-            $key = $dependency = null;
+            $key = $dependency = $list = null;
             $entry = false;
             $depend = fn () => $cache->depend([...$rule->tags, ...$tags, ...($facts['logo'] ? [DataTags::files(), DataTags::theme((int) $site->id)] : [])]);
             if ($this->trace) {
@@ -1257,12 +1264,30 @@ class SiteBlocks extends Component
                     array_diff_key($variables, ['site' => 1]), $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()];
                 $entry = $cache->get($key);
             }
+            if ($rule && $signed) {
+                $kept = $entry['list'] ?? null;
+                $list = $this->signedList($signed, $kept, $params, $facts, $context, function () use (&$dependency, $depend) { $dependency ??= $depend(); });
+                $entry = $list === $kept ? $entry : false;
+                if ($list->signature === null) {
+                    $rule = $dependency = null;
+                } elseif ($entry === false) {
+                    $errorKey = ['error', (int) $site->id, $view['version'], $views->fragments(), $params, $pageMatters ? $page->key() : '', $rule->variant, $list->signature];
+                    $error = $cache->get($errorKey);
+                    if ($error !== false) {
+                        throw new BlockError(...$error);
+                    }
+                }
+            }
             $cached = $entry !== false;
             if ($cached) {
                 $this->page->bytes(array_sum(array_map(fn ($part) => is_string($part) ? strlen($part) : 0, $entry['parts'])));
             } else {
                 $dependency ??= $rule ? $depend() : null;
-                [$entry, $until] = $this->build($view, $source, $params, $minItems, $variables, $facts, $context, $listParts);
+                [$entry, $until] = $this->build($view, $source, $params, $minItems, $variables, $facts, $context, $listParts, $list);
+                if ($list) {
+                    $entry['list'] = $list;
+                    $until = min($until ?? PHP_INT_MAX, $list->until);
+                }
                 // Шапка, в которую войдёт этот кусок, живёт не дольше него.
                 $entry['until'] = min($until ?? PHP_INT_MAX, time() + $this->cacheDuration);
                 $this->trace && $context->incomplete and $this->trace->isLive = true;
@@ -1273,7 +1298,7 @@ class SiteBlocks extends Component
             }
         } catch (TemplateError|BlockError $error) {
             // Предел страницы — беда этой страницы, а не блока. Нет открытой записи — беда именно её: страница есть в ключе.
-            if (!$this->pageIsFull()) {
+            if ($errorKey && !$this->pageIsFull()) {
                 $cache->set($errorKey, [$error->issueCode, $error->getMessage()], $cache->depend([DataTags::schema(), ...$tags]), null, $this->errorDuration);
             }
             throw $error;
@@ -1293,7 +1318,11 @@ class SiteBlocks extends Component
             }
         }
 
-        return new BlockResult($html, $entry['empty'] ? 'empty' : 'ok', '', '', $notices, $cached);
+        return new BlockResult($html, $entry['empty'] ? 'empty' : 'ok', '', '', $notices, $cached, match (true) {
+            $cached => '',
+            $context->incomplete => 'блок вышел неполным из-за предела страницы',
+            default => $rule ? '' : ($context->live ?: 'источник не хранится'),
+        });
     }
 
     /**
@@ -1467,7 +1496,7 @@ class SiteBlocks extends Component
     }
 
     /** @return array{0: array{parts: list<string|BlockTag>, empty: bool, notices: list<array{0: string, 1: string}>, css: list<array>, js: list<array>, questions: array<string, array>}, 1: int|null} */
-    private function build(array $view, SourceInterface $source, array $params, int $minItems, array $variables, array $facts, SourceContext $context, ?ListParts $listParts = null): array
+    private function build(array $view, SourceInterface $source, array $params, int $minItems, array $variables, array $facts, SourceContext $context, ?ListParts $listParts = null, ?SignedList $signed = null): array
     {
         $site = $context->site;
         $parts = $this->text($view, $site);
@@ -1477,7 +1506,7 @@ class SiteBlocks extends Component
         $itemTemplate = self::template($view['code'], $itemBlocks->source, 'item', $source->type($params, $context));
         $variables = self::withLogos($variables, $facts, $context);
 
-        [$list, $total] = $this->records($source, $params, $facts, $context);
+        [$list, $total] = $this->records($source, $params, $facts, $context, $signed);
         $count = $facts['bare'] ? min(max(0, $total - ($params['skip'] ?? 0)), $params['limit'] ?? $total) : count($list->items);
         // Набралось меньше min-items — всё равно что ничего.
         $empty = $count < $minItems;
@@ -1528,12 +1557,46 @@ class SiteBlocks extends Component
     }
 
     /**
+     * Состав и подпись для этого показа. Вернулся тот же объект — готовый блок верен. Подпись изменилась, но все записи ещё подходят, — состав остаётся:
+     * при частых обменах искать его заново по всему каталогу незачем.
+     *
+     * @param callable $before метки читаются до данных
+     */
+    private function signedList(SignedSource $source, ?SignedList $kept, array $params, array $facts, SourceContext $context, callable $before): SignedList
+    {
+        if ($kept) { // срок состава — срок самой записи в кеше
+            $signature = $source->signature($kept->ids, $params, $context);
+            if ($signature !== null && $signature === $kept->signature) {
+                return $kept;
+            }
+            $before();
+            if ($signature !== null && $kept->ids && $source->visible($kept->ids, $params, $context) === $kept->ids) {
+                return new SignedList($kept->ids, $kept->total, $kept->until, $signature);
+            }
+        }
+        $before();
+        $ids = $facts['bare'] ? [] : $source->ids($params, $context);
+        $total = !$facts['bare'] && self::isWhole($source, $params, $facts, count($ids)) || !$source instanceof CountedSource ? ($params['skip'] ?? 0) + count($ids) : $source->total($params, $context);
+        $signature = $source->signature($ids, $params, $context);
+        // Запись могла выпасть из списка, пока снималась подпись: в подписи этого не видно, и блок застрял бы с ней.
+        if ($signature !== null && $ids && $source->visible($ids, $params, $context) !== $ids) {
+            $signature = $context->live('список изменился во время сборки');
+        }
+        $until = $signature === null ? $context->now : min($context->now + $this->listDuration, ContentRecords::nextChange($context) ?? PHP_INT_MAX);
+
+        return new SignedList($ids, $total, $until, $signature);
+    }
+
+    /**
      * Записи блока и сколько их всего. Обёртке, которая элементов не выводит, записи не нужны: их только считают.
      *
      * @return array{0: ItemList, 1: int}
      */
-    private function records(SourceInterface $source, array $params, array $facts, SourceContext $context): array
+    private function records(SourceInterface $source, array $params, array $facts, SourceContext $context, ?SignedList $signed = null): array
     {
+        if ($signed) {
+            return [$facts['bare'] ? new ItemList([]) : $source->loadIds($signed->ids, $params, $context), $signed->total];
+        }
         if ($facts['bare'] && $source instanceof CountedSource) {
             $total = $source->total($params, $context);
 
@@ -1541,11 +1604,14 @@ class SiteBlocks extends Component
         }
         $list = $source->load($params, $context);
         $count = count($list->items);
-        $skip = $params['skip'] ?? 0;
-        // Выведено меньше предела — это и есть все, вместе с пропущенными. Не вывелось ничего — пропустили, может быть, больше, чем есть.
-        $isWhole = !$facts['total'] || !$source instanceof CountedSource || $count < ($params['limit'] ?? PHP_INT_MAX) && ($count || !$skip);
 
-        return [$list, $isWhole ? $skip + $count : $source->total($params, $context)];
+        return [$list, self::isWhole($source, $params, $facts, $count) ? ($params['skip'] ?? 0) + $count : $source->total($params, $context)];
+    }
+
+    /** Считать отдельно незачем: выведено меньше предела — это и есть все, вместе с пропущенными. Не вывелось ничего — пропустили, может быть, больше, чем есть. */
+    private static function isWhole(SourceInterface $source, array $params, array $facts, int $count): bool
+    {
+        return !$facts['total'] || !$source instanceof CountedSource || $count < ($params['limit'] ?? PHP_INT_MAX) && ($count || !($params['skip'] ?? 0));
     }
 
     private function addFiles(ViewStore $views, array $css, array $js): void
@@ -2622,6 +2688,7 @@ class SiteBlocks extends Component
     /** Одинаковое — не чаще раза в 10 минут. */
     private function log(BlockTag $tag, BlockResult $result): void
     {
+        \Yii::info($tag->source.': '.($result->status === 'error' ? 'ошибка' : ($result->cached ? 'из кеша' : ($result->live === '' ? 'собран и сохранён' : "собран, не хранится: {$result->live}"))), self::LOG.'\show');
         $lines = $result->status === 'error' ? [[$result->code, $result->message]] : $result->notices;
         foreach ($lines as [$code, $message]) {
             try {

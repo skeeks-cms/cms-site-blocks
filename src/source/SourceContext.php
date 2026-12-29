@@ -25,6 +25,8 @@ final class SourceContext
     public readonly LinkLimits $links;
     /** Блок вышел неполным из-за предела страницы: хранить его для других страниц нельзя. */
     public bool $incomplete = false;
+    /** Почему готовый блок не хранится; пусто — причины нет. */
+    public string $live = '';
     /** @var array<int, true> */
     private array $watched = [];
 
@@ -123,6 +125,14 @@ final class SourceContext
     public function file(int $id): ?array
     {
         return $this->files[$id] ?? null;
+    }
+
+    /** Источник не дал хранить блок: причина видна в журнале и в просмотре через API, посетителю — нет. */
+    public function live(string $why): null
+    {
+        $this->live = $why;
+
+        return null;
     }
 
     public function notice(string $code, string $message): void

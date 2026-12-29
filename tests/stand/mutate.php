@@ -57,7 +57,7 @@ $mutations = [
     'чужой раздел записи' => [$S.'SectionRecords.php', "\"\$table.cms_site_id\" => (int) \$context->site->id, ", '', 'show', 'content.section.off'],
     'раздел не сбрасывает' => ['cache/DataTags.php', "return array_map(fn (\$site) => self::tree(", "return [] ?: array_map(fn (\$site) => 'x'.self::tree(", 'cache', 'cache.menu'],
     'удаление не сбрасывает' => ['cache/DataTags.php', 'BaseActiveRecord::EVENT_AFTER_UPDATE, BaseActiveRecord::EVENT_AFTER_DELETE]', 'BaseActiveRecord::EVENT_AFTER_UPDATE]', 'cache', 'cache.contacts'],
-    'ошибка не помнится' => ['SiteBlocks.php', 'if (!$this->pageIsFull()) {', 'if (false) {', 'cache', 'cache.error'],
+    'ошибка не помнится' => ['SiteBlocks.php', 'if ($errorKey && !$this->pageIsFull()) {', 'if (false) {', 'cache', 'cache.error'],
     'запрос на каждую запись' => [$S.'ContentRecords.php', ": Url::to(['/cms/content-element/view', 'model' => \$model]);", ": \$model->cmsTree?->name.Url::to(['/cms/content-element/view', 'model' => \$model]);", 'load', 'load.content'],
     'загружается лишнее' => [$S.'SourceContext.php', 'if ($this->uses === null) {', 'if (true) {', 'load', 'load.uses'],
     // --- часть «б»: связи
@@ -127,11 +127,11 @@ $mutations = [
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
 // php mutate.php product — товары и skip, php mutate.php buttons — кнопки корзины, избранного и сравнения, закрытие 18+.
-// php mutate.php meta — блоки в заголовках и скрытые контакты, php mutate.php kept — собранная шапка в кеше, php mutate.php data — телефон и время, меню из выбранных разделов, число записей, php mutate.php list — карта и выбор, php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
+// php mutate.php signed — источник с подписью и кеш товаров, php mutate.php meta — блоки в заголовках и скрытые контакты, php mutate.php kept — собранная шапка в кеше, php mutate.php data — телефон и время, меню из выбранных разделов, число записей, php mutate.php list — карта и выбор, php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };
@@ -151,8 +151,8 @@ foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_co
     }
     $dir = $tmp.'/'.count($queue);
     exec("mkdir -p $dir && cp -r $root/src $dir");
-    // Вид виджета ищут рядом с его классом, поэтому модуль форм копируется целиком.
-    $package === 'form2' and exec('cp -r '.dirname($root)."/cms-module-form2/src $dir/form2");
+    // Вид виджета ищут рядом с его классом, а магазин сверяет, что расчёт цены весь из одного пакета: эти копируются целиком.
+    in_array($package, ['form2', 'shop'], true) and exec('cp -r '.dirname($root).'/'.['form2' => 'cms-module-form2', 'shop' => 'cms-shop'][$package]."/src $dir/$package");
     $target = $dir.'/'.($package ?: 'src').'/'.$file;
     is_dir(dirname($target)) || mkdir(dirname($target), 0777, true);
     file_put_contents($target, str_replace($from, $to, $code));

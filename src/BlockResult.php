@@ -13,5 +13,7 @@ final class BlockResult
         public readonly string $message = '',
         public readonly array $notices = [],
         public readonly bool $cached = false,
+        /** Почему блок собран без хранения; пусто — хранится. */
+        public readonly string $live = '',
     ) {}
 }
