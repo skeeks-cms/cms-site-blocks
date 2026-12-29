@@ -69,7 +69,7 @@ final class ViewService extends Service
 
         return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + [
             'common' => [...self::COMMON, 'loop.index', 'loop.first', 'loop.last', 'loop.count'],
-            'wrapper' => ['items' => 'элементы', 'count' => 'сколько выведено', 'total' => 'сколько подходит всего, без limit; обёртка с одним числом, без items, записей не загружает'],
+            'wrapper' => ['items' => 'элементы', 'count' => 'сколько выведено', 'total' => 'сколько подходит всего, без limit и skip; обёртка с одним числом, без items, записей не загружает'],
             'tags' => ['if', 'unless', 'case', 'for', 'tablerow', 'break', 'continue', 'assign', 'render', 'raw', 'comment'],
             'functions' => $functions,
             'example' => ['item' => '<article class="card"><a href="{{ item.url }}">{{ item.name }}</a></article>', 'wrapper' => '<div class="cards">{{ items }}</div>',
@@ -259,12 +259,25 @@ final class ViewService extends Service
             return $data + $this->areaPreview($blocks, $view, $version);
         }
         $with = array_diff_key($this->map($arguments, 'with') ?? [], ['type' => 1, 'view' => 1]);
-        $result = $blocks->render(new BlockTag(['type' => $view->source, 'view' => $view->code] + $with, '', "<sx-block type=\"{$view->source}\" view=\"{$view->code}\">"));
+        $result = self::asGuest(fn () => $blocks->render(new BlockTag(['type' => $view->source, 'view' => $view->code] + $with, '', "<sx-block type=\"{$view->source}\" view=\"{$view->code}\">")));
         $about = ['ok' => 'Блок показан', 'empty' => 'Показывать нечего: по этим параметрам нет записей. На странице блок пустой', 'off' => 'Сейчас вне срока from — until: на странице блока нет', 'error' => 'Блок не показан: посетитель увидел бы запасной текст'];
 
         return $data + ['status' => $result->status, 'reason' => $result->code, 'message' => $about[$result->status].($result->message === '' ? '' : '. '.$result->message),
             'issues' => self::issues($blocks->views()->check($view, $version, array_diff_key($with, ['from' => 1, 'until' => 1]))), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices), 'html' => self::slice($result->html, 0), 'css' => self::slice($blocks->takeCss(), 0),
             'js' => self::slice(PageScript::compose($blocks->views()->scripts([$view->code])), 0)];
+    }
+
+    /** Просмотр показывает то, что увидит гость: ключ принадлежит сотруднику, а у него своя цена, скидка и корзина. */
+    private static function asGuest(callable $show): mixed
+    {
+        $user = \Yii::$app->user;
+        $identity = $user->getIdentity(false);
+        $user->setIdentity(null);
+        try {
+            return $show();
+        } finally {
+            $user->setIdentity($identity);
+        }
     }
 
     /** Видна ли страница, решают правила источников. Есть ли закрытая, из ответа не узнать. */
@@ -298,7 +311,7 @@ final class ViewService extends Service
                 \Yii::$app->breadcrumbs->setPartsByTree($record->cmsTree);
                 \Yii::$app->breadcrumbs->append(['url' => $record->url, 'name' => $record->name]);
             }
-            $html = $blocks->recordPage($record, ['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true]);
+            $html = self::asGuest(fn () => $blocks->recordPage($record, ['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true]));
         } finally {
             \Yii::$app->breadcrumbs->parts = $crumbs;
         }
@@ -314,7 +327,7 @@ final class ViewService extends Service
     private function areaPreview(SiteBlocks $blocks, CmsSiteView $view, CmsSiteViewVersion $version): array
     {
         $blocks->views()->places()->assertKind($blocks->views()->places()->areaKey($view->purpose), $view);
-        $result = $blocks->areaPreview($view->purpose, ['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true]);
+        $result = self::asGuest(fn () => $blocks->areaPreview($view->purpose, ['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true]));
         $page = $blocks->opened?->page();
 
         return ['page' => $page && $page['url'] !== null ? $page : null, 'status' => $result->status, 'reason' => $result->code,

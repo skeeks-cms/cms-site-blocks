@@ -365,6 +365,10 @@ test('sarea.preview', function () use ($save, $clean, $anna) {
     $shown = call('cms_view_preview', ['code' => 'head']);
     same(['ok', null, '.h{color:red}'], [$shown['status'], $shown['page'], trim($shown['css']['text'])]);
     ok(str_contains($clear($shown), '<b>|other</b>') && str_contains($clear($shown), 'sx-part-login--guest') && !str_contains($clear($shown), 'login--user'), $clear($shown));
+    // И без API: просмотр шапки гостевой сам по себе, кто бы ни вошёл.
+    $view = Fixture::page()->views()->find('head');
+    $direct = Fixture::page()->withDrafts([(int) $view->id => (int) $view->getVersions()->max('id')])->areaPreview('header', ['id' => (int) $view->id, 'code' => 'head', 'source' => '', 'purpose' => 'header', 'version' => (int) $view->getVersions()->max('id'), 'active' => true]);
+    ok(str_contains($direct->html, 'sx-part-login--guest'), $direct->message.$direct->html);
     $tree = Fixture::$trees[Fixture::$site->id.'/blog'];
     $shown = call('cms_view_preview', ['code' => 'head', 'page' => ['object' => 'cms_tree', 'id' => (int) $tree->id]]);
     ok(str_contains($clear($shown), '<b>Блог|section</b>') && $shown['page']['name'] === 'Блог', $clear($shown));
