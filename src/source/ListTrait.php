@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\source;
 
+use skeeks\cms\models\CmsTree;
 use yii\db\ActiveQuery;
 
 /** Отбор и порядок, одинаковые у всех списков. */
@@ -8,8 +9,10 @@ trait ListTrait
 {
     /** Записей у шаблона с картой или выбором: посетитель отбирает из них сам, без запроса. */
     private const WIDE = 200;
+    /** Дальше — уже не «кроме первых», а страницы списка. */
+    private const SKIP = 1000;
 
-    /** Сколько записей подходит под параметры блока, без предела limit. */
+    /** Сколько записей подходит под параметры блока, без пределов limit и skip. */
     public function total(array $params, SourceContext $context): int
     {
         return (int) $this->select($params, $context)->limit(null)->orderBy([])->count();
@@ -24,6 +27,7 @@ trait ListTrait
             'has' => Param::enum('Только элементы с картинкой', ['image']),
             'sort' => Param::enum('Порядок: own — свой, date и popular — сначала новые и популярные', $sorts),
             'limit' => Param::int('Сколько вывести, до 60; если в обёртке шаблона есть часть map или choices — до '.self::WIDE, $limit, 60, self::WIDE),
+            'skip' => Param::int('Пропустить первые N: они уже выведены другим блоком с тем же отбором и порядком', null, self::SKIP, min: 0),
             'filter-*' => Param::values('Значение дополнительного поля, несколько — через «|»; у поля-ссылки — номер, код или current'.($same ? '. same — то же значение, что у открытой записи' : ''), $same),
         ];
     }
@@ -46,6 +50,20 @@ trait ListTrait
                 $properties->filter($query, "$table.id", substr($name, 7), $values, $context);
             }
         }
+    }
+
+    /** Основной раздел записи или дополнительный. */
+    private function inSection(ActiveQuery $query, string $table, CmsTree $section, bool $deep): void
+    {
+        $ids = [(int) $section->id, ...($deep ? array_keys(Sections::below($section)) : [])];
+        $query->andWhere(['or', ["$table.tree_id" => $ids],
+            ["$table.id" => (new \yii\db\Query)->select('element_id')->from('{{%cms_content_element_tree}}')->andWhere(['tree_id' => $ids])]]);
+    }
+
+    /** Какую часть списка вывести. Порядок однозначен, поэтому «первая крупно, остальные сеткой» запись не повторяют и не теряют. */
+    private function cut(ActiveQuery $query, array $params): ActiveQuery
+    {
+        return $query->limit($params['limit'])->offset(($params['skip'] ?? 0) ?: null);
     }
 
     /** При равных значениях порядок решает номер записи: иначе элементы повторяются и пропадают. */

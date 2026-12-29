@@ -62,7 +62,7 @@ final class SectionSource implements SourceInterface, CountedSource
         // Одно поле на всех уровнях: item.intro и item.items[].intro читаются вместе.
         $paths = ['', 'items[]', 'items[].items[]'];
         $columns = SectionRecords::columns($context, $paths);
-        $top = $this->select($params, $context)->select($columns)->limit($params['limit'])->all();
+        $top = $this->cut($this->select($params, $context), $params)->select($columns)->all();
 
         // Уровни вложенности — по одному запросу на каждый названный в шаблоне.
         $all = $children = [];

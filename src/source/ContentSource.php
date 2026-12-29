@@ -2,7 +2,6 @@
 namespace skeeks\siteblocks\source;
 
 use skeeks\cms\models\CmsContentElement;
-use skeeks\cms\models\CmsTree;
 use skeeks\cms\query\CmsContentElementActiveQuery;
 use skeeks\siteblocks\BlockError;
 use skeeks\siteblocks\cache\DataTags;
@@ -82,7 +81,7 @@ final class ContentSource implements SourceInterface, PageParams, CountedSource
         $table = CmsContentElement::tableName();
         $query = ContentRecords::visible(CmsContentElement::find(), $context, $contentId);
         if (isset($params['section'])) {
-            $this->inSection($query, Sections::find($params['section'], (int) $context->site->id), $params['subsections']);
+            $this->inSection($query, $table, Sections::find($params['section'], (int) $context->site->id), $params['subsections']);
         }
         $this->filterList($query, $params, $table, Properties::content((int) $context->site->id, $contentId, $context), $context, $context->page->element?->id);
         $this->sortList($query, $params, $table, [
@@ -101,7 +100,7 @@ final class ContentSource implements SourceInterface, PageParams, CountedSource
     public function load(array $params, SourceContext $context): ItemList
     {
         $contentId = ContentTypes::get($params['content'], $context)['id'];
-        $rows = ContentRecords::rows($this->select($params, $context)->select(ContentRecords::columns($context, ''))->limit($params['limit'])->all(), $contentId, $context, '');
+        $rows = ContentRecords::rows($this->cut($this->select($params, $context), $params)->select(ContentRecords::columns($context, ''))->all(), $contentId, $context, '');
 
         return new ItemList(array_values($rows), array_map(fn ($id) => "content_element:$id", array_keys($rows)), ContentRecords::nextChange($context),
             isset($params['schema']) ? $this->questions($rows, $context) : []);
@@ -119,15 +118,6 @@ final class ContentSource implements SourceInterface, PageParams, CountedSource
         $scopes = isset($params['section']) ? [['tree', (int) Sections::find($params['section'], (int) $context->site->id)->id]] : [];
 
         return [...$scopes, ['content', ContentTypes::get($params['content'], $context)['id']]];
-    }
-
-    /** Основной раздел записи или дополнительный. */
-    private function inSection(CmsContentElementActiveQuery $query, CmsTree $section, bool $deep): void
-    {
-        $ids = [(int) $section->id, ...($deep ? array_keys(Sections::below($section)) : [])];
-        $table = CmsContentElement::tableName();
-        $query->andWhere(['or', ["$table.tree_id" => $ids],
-            ["$table.id" => (new \yii\db\Query)->select('element_id')->from('{{%cms_content_element_tree}}')->andWhere(['tree_id' => $ids])]]);
     }
 
     /**

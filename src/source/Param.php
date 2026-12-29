@@ -20,6 +20,8 @@ final class Param
         public readonly bool $same = false,
         /** предел, если в обёртке шаблона есть готовая часть (карта, выбор); 0 — тот же */
         public readonly int $wide = 0,
+        /** наименьшее число */
+        public readonly int $min = 1,
     ) {}
 
     /** Символьный код, путь раздела или номер. */
@@ -34,8 +36,11 @@ final class Param
     /** Простой текст: подпись, код с любыми знаками. HTML в нём — тоже текст: экранирует его источник. */
     public static function text(string $title, int $max): self { return new self('text', $title, [], null, false, $max); }
 
-    /** @param int $wide предел для шаблона с картой или выбором: там посетитель отбирает сам, и записей нужно больше */
-    public static function int(string $title, int $default, int $max, int $wide = 0): self { return new self('int', $title, [], $default, false, $max, wide: $wide); }
+    /**
+     * @param int|null $default null — параметр не указан, и в ключ кеша он не входит
+     * @param int $wide предел для шаблона с картой или выбором: там посетитель отбирает сам, и записей нужно больше
+     */
+    public static function int(string $title, ?int $default, int $max, int $wide = 0, int $min = 1): self { return new self('int', $title, [], $default, false, $max, wide: $wide, min: $min); }
 
     /** Номера через запятую. */
     public static function ids(string $title, int $max, bool $current = false): self { return new self('ids', $title, [], null, false, $max, $current); }
@@ -48,7 +53,7 @@ final class Param
     /** Несколько значений через «|». Имя такого параметра в описании источника кончается на «*»: filter-*. */
     public static function values(string $title, bool $same = false): self { return new self('values', $title, [], null, false, 0, true, $same); }
 
-    public function required(): self { return new self($this->kind, $this->title, $this->values, $this->default, true, $this->max, $this->current, $this->same, $this->wide); }
+    public function required(): self { return new self($this->kind, $this->title, $this->values, $this->default, true, $this->max, $this->current, $this->same, $this->wide, $this->min); }
 
     public function parse(string $name, string $text): mixed
     {
@@ -86,8 +91,8 @@ final class Param
                 return $text;
 
             case 'int':
-                if (!Pcre::match('~^[1-9]\d{0,8}$~D', $text)) {
-                    throw new BlockError('param.value', "Параметр $name: ожидается число от 1");
+                if (!Pcre::match('~^(0|[1-9]\d{0,8})$~D', $text) || (int) $text < $this->min) {
+                    throw new BlockError('param.value', "Параметр $name: ожидается число от {$this->min}");
                 }
                 if ((int) $text > max($this->max, $this->wide)) {
                     throw new BlockError('limit.items', "Параметр $name: не больше ".max($this->max, $this->wide));

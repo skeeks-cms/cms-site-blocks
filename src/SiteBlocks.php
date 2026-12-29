@@ -1430,7 +1430,7 @@ class SiteBlocks extends Component
         $variables = self::withLogos($variables, $facts, $context);
 
         [$list, $total] = $this->records($source, $params, $facts, $context);
-        $count = $facts['bare'] ? min($total, $params['limit'] ?? $total) : count($list->items);
+        $count = $facts['bare'] ? min(max(0, $total - ($params['skip'] ?? 0)), $params['limit'] ?? $total) : count($list->items);
         // Набралось меньше min-items — всё равно что ничего.
         $empty = $count < $minItems;
         $notices = $fragments = [];
@@ -1492,10 +1492,11 @@ class SiteBlocks extends Component
         }
         $list = $source->load($params, $context);
         $count = count($list->items);
-        // Выведено меньше предела — это и есть все.
-        $isWhole = !$facts['total'] || !$source instanceof CountedSource || $count < ($params['limit'] ?? PHP_INT_MAX);
+        $skip = $params['skip'] ?? 0;
+        // Выведено меньше предела — это и есть все, вместе с пропущенными. Не вывелось ничего — пропустили, может быть, больше, чем есть.
+        $isWhole = !$facts['total'] || !$source instanceof CountedSource || $count < ($params['limit'] ?? PHP_INT_MAX) && ($count || !$skip);
 
-        return [$list, $isWhole ? $count : $source->total($params, $context)];
+        return [$list, $isWhole ? $skip + $count : $source->total($params, $context)];
     }
 
     private function addFiles(ViewStore $views, array $css, array $js): void
@@ -1889,7 +1890,7 @@ class SiteBlocks extends Component
         $values = array_merge(...array_map(fn ($value) => (array) $value, array_values($params)));
         // Отбор по открытой странице до показа не сосчитать.
         if (($source instanceof ContentSource || $source instanceof SectionSource) && !in_array('current', $values, true) && !in_array('same', $values, true)) {
-            $total = $source->total($params, $this->plainContext());
+            $total = $source->total($params, $this->plainContext()) - ($params['skip'] ?? 0);
             $total > $params['limit'] and $advice[] = ['part.more', "Подходит записей: $total, а выводится {$params['limit']}: посетитель выбирает только из выведенных. Увеличьте limit (до {$source->params()['limit']->wide}) или отберите записи параметрами блока"];
         }
 
@@ -2174,7 +2175,7 @@ class SiteBlocks extends Component
         $fields = function (Type $type, string $path = 'item') use (&$fields): array {
             $result = [];
             foreach ($type->fields() as $name => $field) {
-                $result["$path.$name"] = trim($field->label().($field->kind === 'list' ? ' из: '.$field->item->label() : '').(($field->item ?? $field)->link ? ', связь' : '').($field->title === '' ? '' : ' — '.$field->title));
+                $result["$path.$name"] = trim($field->label().($field->kind === 'list' ? ' из: '.$field->item->label() : '').(($field->item ?? $field)->link ? ', связь' : '').($field->title === '' ? '' : ' — '.$field->title).($field->example === '' ? '' : ", например: {$field->example}"));
                 $inner = $field->kind === 'list' ? $field->item : $field;
                 // Вложенные разделы и пункты меню повторяют те же поля, а связанная запись — поля своего источника.
                 if ($inner->isRecord() && !$inner->link && !($field->kind === 'list' && $inner->name === $type->name)) {
