@@ -206,11 +206,15 @@
 118. Срок данных источник отдаёт через `SourceContext::expire()`, читает его `ContentRecords::nextChange()`. Блок, список и собранная шапка не живут дольше. Новое место, которое хранит готовое, обязано спросить `nextChange()`.
 119. `{{ item.images.size }}` тоже называет поле: `FieldChecker` записывает список в `uses`, даже если выведено только число. Иначе источник его не загрузит и выйдет ноль.
 120. Виды записей `brand` и `collection` в источниках названы `shop_brand` и `shop_collection`: связь `item.brand` у товара короче, и фрагмент под полную запись её не примет.
+121. **Части шапки от другого пакета — `PartSource`**, перечень собирает `MoreParts`. В готовой шапке такая часть, как и свои, — место (`PagePart`): её `html()` выполняется при каждом показе. Личное решается только там.
+122. Свои части ставятся по одной, чужие — сколько угодно раз: корзина бывает и в шапке, и в панели. Поэтому метка места (`PageHost`) — порядковый номер, а не имя, и `id` в чужой части быть не должно.
+123. Параметр вида `PartTag::FLAG` — `true` или `false` без кавычек, в `$args` он логический.
+124. Образцы шапки и подвала — `Examples::area()`: вместе с шаблонами своих блоков (`views`), одним ответом. Образец, части которого на сайте нет, не предлагается.
 
 ## Правила
 
 - `keepsuit/liquid` закреплён точно (0.14.1): `Peek` читает внутренние поля его узлов. Обновлять — только с полным набором.
-- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php`, `mutations-meta.php`, `mutations-product.php`, `mutations-buttons.php`, `mutations-refs.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`, `cms-shop` — `shop:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
+- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php`, `mutations-meta.php`, `mutations-product.php`, `mutations-buttons.php`, `mutations-refs.php`, `mutations-hparts.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`, `cms-shop` — `shop:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
 - Инструмент API лишний параметр не пропускает (`Service::only()`), а `change_set_id` принимает только тот, у кого он есть в схеме.
 - Новый источник ядра: `params()`, `type()` с подписями, метки в `DataTags::tags()`, испытания показа, чужого сайта, кеша и числа запросов.
 - Кнопка корзины и другие рабочие элементы — наследники `ElementTag`, их называет источник: `ElementSource::elements()`.

@@ -592,6 +592,27 @@ $store->advice($view, $version);             // советы: h1, нет ссы�
 | `login` | `sx-part-login` (ссылка), `--guest`, `--user` |
 | `mobile-menu` | `sx-part-menu` (открыто — `[open]`), `__button`, `__icon`, `__label`, `__panel`, `__list`, `__item`, `__item--parent`, `__item--open`, `__link`, `__sub`, `__toggle` |
 
+### Корзина, избранное, сравнение
+
+С магазином `skeeks/cms-shop` новее 3.2.7.60 в шапке и подвале есть ещё три части:
+
+```liquid
+{% part "favorites", class: "head__icon" %} {% part "compare" %} {% part "cart", total: true %}
+```
+
+| Часть | Параметры | Классы |
+|---|---|---|
+| `cart` | `class`, `label`, `total: true` — ещё и сумма | `sx-part-cart`, `__icon`, `__label`, `__count`, `__total` |
+| `favorites`, `compare` | `class`, `label` | `sx-part-favorites`, `sx-part-compare` и те же `__icon`, `__label`, `__count` |
+
+- Это ссылка со значком, подписью и числом. Вида нет: его задаёт шаблон. Не пусто — у ссылки есть класс `is-filled`; ноль и пустая сумма скрыты, ссылка остаётся.
+- Числа ставит сервер при каждом показе, в готовую шапку они не попадают. После нажатия в блоке, карточке каталога, на странице товара и в корзине их меняет магазин, сразу во всех местах. Свой скрипт не нужен.
+- Эти части можно ставить сколько угодно раз: в шапке, в подвале и в закреплённой панели.
+- Корзина выключена в настройках магазина — части нет, цены скрыты — нет суммы. Об этом скажет проверка до публикации.
+- Со своей шапкой нижняя панель темы для телефона не выводится. Готовая замена — в образце подвала `shop-footer`: снизу, слева или справа, отдельно для телефона и компьютера. Место меняют одним классом: `shop-panel--phone-bottom`, `shop-panel--desktop-right`, `…-none`.
+
+Образцы `shop-header` и `shop-footer` приходят одним ответом: `cms_view_source_get` с `source=header` и `example=shop-header`.
+
 Поиск и вход приходят без вида. У меню вид есть: панель справа на `--site-color-bg` и `--site-color-text`, свои стили подключаются позже и его заменяют. Раскрывает меню сам HTML (`<details>`), скрипт добавляет Esc, щелчок мимо,
 фокус внутри панели и неподвижную страницу под ней. На широком экране прячете его вы: `@media (min-width: 1200px) { .head__burger { display: none } }`. Панель и затемнение — `position: fixed`, поэтому у шапки не должно быть
 `transform`, `filter` и `backdrop-filter`: внутри них браузер отсчитывает место от самой шапки.
@@ -625,6 +646,12 @@ $store->advice($view, $version);             // советы: h1, нет ссы�
 
 ```php
 'params' => ['siteBlocks' => ['fields' => ['section' => ['shop' => \skeeks\cms\shop\blocks\SectionCounts::class]]]],
+```
+
+Готовую часть шапки и подвала другой пакет добавляет классом `skeeks\siteblocks\page\PartSource`: `parts()` — имена, параметры и образец HTML, `problem()` — почему часть сейчас не выведется, `html()` — сам вывод. Он выполняется при каждом показе и в общий кеш не попадает. Сбой части шапку не роняет.
+
+```php
+'params' => ['siteBlocks' => ['parts' => ['shop' => \skeeks\cms\shop\blocks\HeaderParts::class]]],
 ```
 
 Источник, который отдаёт не записи, а готовый HTML (форма), реализует `skeeks\siteblocks\source\HtmlSourceInterface` и подключается той же настройкой: `params()`, `html()`, `check()` — проверка до публикации и советы, `sample()` — из каких
@@ -669,7 +696,7 @@ SX_STAND=sxcs SX_PORT=8104 bash tests/run.sh           # свой стенд р�
 SX_STAND=sxcs bash tests/stand/quick.sh api sets       # только названные наборы на поднятом стенде, для работы
 ```
 
-Стенду нужны ещё worktree `cms-mcp` (`SX_MCP`), `cms-search` (`SX_SEARCH`), `cms-shop` (`SX_SHOP`) и `theme-unify-shop` (`SX_SHOP_THEME`). `refs` — бренды, коллекции, показатели и числа товаров, `product` — товары, кнопки и `skip`, `product_rest` — они же через HTTP, `mutate_product` и `mutate_buttons` — поломки. `admin`, `search` — экран «Секции», копия раздела, поиск; `arest` — они же через HTTP; `mutate_admin` — их намеренные поломки.
+Стенду нужны ещё worktree `cms-mcp` (`SX_MCP`), `cms-search` (`SX_SEARCH`), `cms-shop` (`SX_SHOP`) и `theme-unify-shop` (`SX_SHOP_THEME`). `hparts` — корзина, избранное и сравнение в своей шапке, `refs` — бренды, коллекции, показатели и числа товаров, `product` — товары, кнопки и `skip`, `product_rest` — они же через HTTP, `mutate_product` и `mutate_buttons` — поломки. `admin`, `search` — экран «Секции», копия раздела, поиск; `arest` — они же через HTTP; `mutate_admin` — их намеренные поломки.
 Посмотреть экран глазами: `docker exec <стенд>-php php /app/new/vendor/skeeks/cms-site-blocks/tests/stand/example.php <порт>` — страница-пример и адреса со входом. `api`, `sets`, `race`, `core`, `crop` — шаблоны через API, набор, гонки процессов, точки ядра, картинки; `rest` — весь путь через HTTP с
 ключом OAuth и ссылками просмотра; `neighbors` — прежние наборы ядра и `cms-mcp`; `mutate_sets`, `mutate_race` и `mutate_preview` — намеренные поломки. `assets` — общие CSS и JS, скрипты, палитра, право. `edges` — закрытые страницы, ключ без права чтения, правки одновременно, отказ базы, реплика, враждебные тексты.
 `record` — своя страница записи, `records` — она же через HTTP против прежнего ядра, `bench_record` — её скорость, `mutate_record` — поломки. `same` — отбор «как у открытой записи», `places` — места через API и набором, `prace` — они же
