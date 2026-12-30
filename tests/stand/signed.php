@@ -14,6 +14,7 @@ final class SignedStock implements SourceInterface, SignedSource, CountedSource
     public static bool $isSigned = true;
     /** @var array<string, Closure> что случится посреди показа */
     public static array $on = [];
+    public static ?SourceContext $context = null;
 
     private static function called(string $name): void
     {
@@ -36,6 +37,8 @@ final class SignedStock implements SourceInterface, SignedSource, CountedSource
         return $ids;
     }
 
+    public function prepare(array $params, SourceContext $context): void { self::called('prepare'); }
+
     public function visible(array $ids, array $params, SourceContext $context): array
     {
         self::called('visible');
@@ -52,6 +55,7 @@ final class SignedStock implements SourceInterface, SignedSource, CountedSource
 
     public function loadIds(array $ids, array $params, SourceContext $context): ItemList
     {
+        self::$context = $context;
         self::called('load');
         $rows = array_filter(array_map(fn ($id) => isset(self::$rows[$id]) ? ['id' => $id, 'v' => self::$rows[$id]] : null, $ids));
 
@@ -80,15 +84,15 @@ $start = function (): void {
 
 test('signed.hit', function () use ($show, $start, &$result) {
     $start();
-    same(['а б в', false, '', ['ids', 'signature', 'visible', 'load']], [$show(), $result->cached, $result->live, SignedStock::$calls]);
+    same(['а б в', false, '', ['prepare', 'ids', 'signature', 'load']], [$show(), $result->cached, $result->live, SignedStock::$calls]);
     same(['а б в', true, '', ['signature']], [$show(), $result->cached, $result->live, SignedStock::$calls], 'из кеша — одна подпись');
     // Изменилась запись: меток никто не сбрасывал, показ уже новый, а список заново не ищется.
     SignedStock::$rows[2] = 'Б';
-    same(['а Б в', false, ['signature', 'visible', 'load']], [$show(), $result->cached, SignedStock::$calls]);
+    same(['а Б в', false, ['signature', 'prepare', 'visible', 'signature', 'load']], [$show(), $result->cached, SignedStock::$calls]);
     same(['а Б в', true], [$show(), $result->cached]);
     // Запись выпала: место занимает следующая.
     unset(SignedStock::$rows[1]);
-    same(['Б в г', ['signature', 'visible', 'ids', 'signature', 'visible', 'load']], [$show(), SignedStock::$calls]);
+    same(['Б в г', ['signature', 'prepare', 'visible', 'ids', 'signature', 'load']], [$show(), SignedStock::$calls]);
     // Чего в списке нет, того подпись не касается.
     SignedStock::$rows[5] = 'д';
     same(['Б в г', true], [$show(), $result->cached]);
@@ -126,17 +130,54 @@ test('signed.race', function () use ($show, $start, &$result) {
     $show();
     SignedStock::$rows[1] = 'новое';
     same('новое б в', $show());
-    // Запись выпала, пока снималась подпись: такой список не хранится.
+    // Вид посетителя сменился, пока готовились: под прежним ключом блок не хранится.
     $start();
-    SignedStock::$on['ids'] = function () { unset(SignedStock::$rows[1]); SignedStock::$on = []; };
+    SignedStock::$on['prepare'] = fn () => SignedStock::$variant = 'опт';
     $show();
-    same('список изменился во время сборки', $result->live);
-    same('б в г', $show());
+    same('вид посетителя изменился во время сборки', $result->live);
+    SignedStock::$on = [];
+    $show();
+    same(false, $result->cached);
     // Метку сбросили посреди сборки: блок с прежней не остаётся.
     $start();
     SignedStock::$on['ids'] = function () { DataTags::invalidate([DataTags::content(1, 1)]); SignedStock::$rows = [9 => 'первый'] + SignedStock::$rows; SignedStock::$on = []; };
     $show();
     same(['первый а б', false], [$show(), $result->cached], 'метка прочитана до списка');
+});
+test('signed.snapshot', function () use ($show, $start, &$result) {
+    $db = Yii::$app->db;
+    $inside = null;
+    $start();
+    SignedStock::$on['load'] = function () use ($db, &$inside) {
+        $inside = [$db->getTransaction() !== null, $db->enableQueryCache];
+        SignedStock::$context->cache->remember(['signed-test'], [DataTags::site()], fn () => 'из снимка');
+    };
+    $show();
+    same([true, false], $inside, 'сборка — на снимке базы');
+    same([null, true], [$db->getTransaction(), $db->enableQueryCache], 'после сборки всё как было');
+    same(false, (new skeeks\siteblocks\cache\BlockCache(Yii::$app->cache, 60))->get(['signed-test']), 'из снимка в общий кеш не пишут');
+    SignedStock::$on = [];
+    $show();
+    same(true, $result->cached);
+    // Показ из кеша транзакции не открывает.
+    $count = 0;
+    $db->on('beginTransaction', $on = function () use (&$count) { $count++; });
+    $show();
+    same([true, 0], [$result->cached, $count]);
+    // Ошибка посреди сборки: транзакция закрыта.
+    $start();
+    SignedStock::$on['load'] = fn () => throw new BlockError('stock.broken', 'сломано');
+    $show();
+    same([1, null, true], [$count, $db->getTransaction(), $db->enableQueryCache]);
+    $db->off('beginTransaction', $on);
+    // Открыта чужая транзакция: своего снимка нет — блок показан, не сохранён, чужая не тронута.
+    $start();
+    $foreign = $db->beginTransaction();
+    foreach ([1, 2] as $_) { same(['а б в', false, 'база занята чужой транзакцией'], [$show(), $result->cached, $result->live]); }
+    same(true, $foreign->getIsActive());
+    $foreign->rollBack();
+    $show(); $show();
+    same(true, $result->cached);
 });
 test('signed.duration', function () use ($show, $start, &$result) {
     $start();
@@ -150,20 +191,20 @@ test('signed.duration', function () use ($show, $start, &$result) {
     usleep(1100000);
     SignedStock::$rows[1] = 'А';
     $show('', 'sg', ['listDuration' => 100]);
-    same(['signature', 'visible', 'load'], SignedStock::$calls);
+    same(['signature', 'prepare', 'visible', 'signature', 'load'], SignedStock::$calls);
     SignedStock::$rows = [9 => 'первый'] + SignedStock::$rows;
     usleep(1900000);
     same('первый А б', $show());
 });
 test('signed.total', function () use ($show, $start, &$result) {
     $start();
-    same(['4:а б в', ['ids', 'total', 'signature', 'visible', 'load']], [$show('', 'sg-total'), SignedStock::$calls]);
+    same(['4:а б в', ['prepare', 'ids', 'total', 'signature', 'load']], [$show('', 'sg-total'), SignedStock::$calls]);
     same(['4:а б в', true], [$show('', 'sg-total'), $result->cached]);
     same(['4:а б в г', false], [$show('limit="9"', 'sg-total'), in_array('total', SignedStock::$calls, true)], 'показаны все — считать незачем');
     same('4:в г', $show('skip="2" limit="9"', 'sg-total'), 'число — вместе с пропущенными');
     same('4:г', $show('skip="3"', 'sg-total'));
     same(['4:г', true], [$show('skip="3"', 'sg-total'), $result->cached]);
-    same(['всего 4', ['total', 'signature']], [$show('', 'sg-bare'), SignedStock::$calls]);
+    same(['всего 4', ['prepare', 'total', 'signature']], [$show('', 'sg-bare'), SignedStock::$calls]);
     same(['всего 4', true], [$show('', 'sg-bare'), $result->cached]);
     SignedStock::$rows[1] = 'А';
     same('4:А б в', $show('', 'sg-total'), 'число — от прежнего списка');

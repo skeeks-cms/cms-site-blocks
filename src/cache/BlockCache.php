@@ -10,6 +10,8 @@ final class BlockCache
 
     /** @var array<string, mixed> прочитанное этим блоком: одно и то же описание полей нужно ему много раз */
     private array $memo = [];
+    /** Идёт сборка на снимке базы: remember() читает кеш, но не пишет. Snapshot */
+    public bool $isReadOnly = false;
 
     public function __construct(private readonly CacheInterface $cache, private readonly int $duration) {}
 
@@ -46,9 +48,9 @@ final class BlockCache
         }
         $value = $this->get($key);
         if ($value === false) {
-            $dependency = $this->depend($tags);
+            $dependency = $this->isReadOnly ? null : $this->depend($tags);
             $value = $load();
-            $this->set($key, $value, $dependency);
+            $dependency && $this->set($key, $value, $dependency);
         }
 
         return $this->memo[$name] = $value;

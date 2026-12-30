@@ -8,6 +8,7 @@ use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\cache\BlockCache;
 use skeeks\siteblocks\cache\DataTags;
 use skeeks\siteblocks\cache\SignedList;
+use skeeks\siteblocks\cache\Snapshot;
 use skeeks\siteblocks\changes\Access;
 use skeeks\siteblocks\css\CssCheck;
 use skeeks\siteblocks\css\Stylesheets;
@@ -1264,26 +1265,43 @@ class SiteBlocks extends Component
                     array_diff_key($variables, ['site' => 1]), $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()];
                 $entry = $cache->get($key);
             }
-            if ($rule && $signed) {
-                $kept = $entry['list'] ?? null;
-                $list = $this->signedList($signed, $kept, $params, $facts, $context, function () use (&$dependency, $depend) { $dependency ??= $depend(); });
-                $entry = $list === $kept ? $entry : false;
-                if ($list->signature === null) {
-                    $rule = $dependency = null;
-                } elseif ($entry === false) {
-                    $errorKey = ['error', (int) $site->id, $view['version'], $views->fragments(), $params, $pageMatters ? $page->key() : '', $rule->variant, $list->signature];
-                    $error = $cache->get($errorKey);
-                    if ($error !== false) {
-                        throw new BlockError(...$error);
-                    }
-                }
+            $kept = $entry['list'] ?? null;
+            if ($kept && !$this->isSame($signed, $kept, $params, $context)) {
+                $entry = false;
             }
             $cached = $entry !== false;
             if ($cached) {
                 $this->page->bytes(array_sum(array_map(fn ($part) => is_string($part) ? strlen($part) : 0, $entry['parts'])));
             } else {
+                // Метки — до данных и до снимка базы.
                 $dependency ??= $rule ? $depend() : null;
-                [$entry, $until] = $this->build($view, $source, $params, $minItems, $variables, $facts, $context, $listParts, $list);
+                $build = fn (?SignedList $list = null) => $this->build($view, $source, $params, $minItems, $variables, $facts, $context, $listParts, $list);
+                $made = null;
+                if ($rule && $signed) {
+                    $work = function () use ($signed, $kept, $params, $facts, $context, $build, $cache, $rule, $site, $view, $views, $pageMatters, $page, &$list, &$errorKey, &$made) {
+                        // Вид посетителя сверяется внутри снимка ещё раз: расчёт спросит те же роли.
+                        $isKnown = $signed->cache($params, $context)?->variant === $rule->variant || $context->live('вид посетителя изменился во время сборки');
+                        $list = $this->signedList($signed, $kept, $params, $facts, $context, $isKnown);
+                        if ($list->signature !== null) {
+                            $errorKey = ['error', (int) $site->id, $view['version'], $views->fragments(), $params, $pageMatters ? $page->key() : '', $rule->variant, $list->signature];
+                            $error = $cache->get($errorKey);
+                            if ($error !== false) {
+                                throw new BlockError(...$error);
+                            }
+                        }
+                        $made = $build($list);
+                    };
+                    $signed->prepare($params, $context);
+                    // Просмотр черновика идёт в своей транзакции и ничего не хранит: снимок ему не нужен.
+                    $isTaken = $this->isolated || $this->drafts ? [$work()] : Snapshot::run(\Yii::$app->db, $cache, $work);
+                    if (!$isTaken) {
+                        $context->live('база занята чужой транзакцией');
+                    }
+                    if (!$isTaken || $list->signature === null) {
+                        $rule = $dependency = null;
+                    }
+                }
+                [$entry, $until] = $made ?? $build();
                 if ($list) {
                     $entry['list'] = $list;
                     $until = min($until ?? PHP_INT_MAX, $list->until);
@@ -1556,32 +1574,25 @@ class SiteBlocks extends Component
         return [['parts' => $result, 'empty' => $empty, 'notices' => array_values($notices), 'css' => $css, 'js' => $js, 'questions' => $questions], $list->until];
     }
 
-    /**
-     * Состав и подпись для этого показа. Вернулся тот же объект — готовый блок верен. Подпись изменилась, но все записи ещё подходят, — состав остаётся:
-     * при частых обменах искать его заново по всему каталогу незачем.
-     *
-     * @param callable $before метки читаются до данных
-     */
-    private function signedList(SignedSource $source, ?SignedList $kept, array $params, array $facts, SourceContext $context, callable $before): SignedList
+    private function isSame(SignedSource $source, SignedList $kept, array $params, SourceContext $context): bool
     {
-        if ($kept) { // срок состава — срок самой записи в кеше
-            $signature = $source->signature($kept->ids, $params, $context);
-            if ($signature !== null && $signature === $kept->signature) {
-                return $kept;
-            }
-            $before();
-            if ($signature !== null && $kept->ids && $source->visible($kept->ids, $params, $context) === $kept->ids) {
-                return new SignedList($kept->ids, $kept->total, $kept->until, $signature);
-            }
+        $signature = $source->signature($kept->ids, $params, $context);
+
+        return $signature !== null && $signature === $kept->signature;
+    }
+
+    /**
+     * Состав и подпись для сборки, на снимке базы. Прежние записи все ещё подходят — состав остаётся со своим сроком: при частых обменах искать его заново
+     * по всему каталогу незачем.
+     */
+    private function signedList(SignedSource $source, ?SignedList $kept, array $params, array $facts, SourceContext $context, bool $isKnown): SignedList
+    {
+        if ($kept?->ids && $source->visible($kept->ids, $params, $context) === $kept->ids) {
+            return new SignedList($kept->ids, $kept->total, $kept->until, $isKnown ? $source->signature($kept->ids, $params, $context) : null);
         }
-        $before();
         $ids = $facts['bare'] ? [] : $source->ids($params, $context);
         $total = !$facts['bare'] && self::isWhole($source, $params, $facts, count($ids)) || !$source instanceof CountedSource ? ($params['skip'] ?? 0) + count($ids) : $source->total($params, $context);
-        $signature = $source->signature($ids, $params, $context);
-        // Запись могла выпасть из списка, пока снималась подпись: в подписи этого не видно, и блок застрял бы с ней.
-        if ($signature !== null && $ids && $source->visible($ids, $params, $context) !== $ids) {
-            $signature = $context->live('список изменился во время сборки');
-        }
+        $signature = $isKnown ? $source->signature($ids, $params, $context) : null;
         $until = $signature === null ? $context->now : min($context->now + $this->listDuration, ContentRecords::nextChange($context) ?? PHP_INT_MAX);
 
         return new SignedList($ids, $total, $until, $signature);

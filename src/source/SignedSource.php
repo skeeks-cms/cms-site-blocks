@@ -7,10 +7,17 @@ namespace skeeks\siteblocks\source;
  *
  * Что бывает у посетителей разным, источник кладёт в CacheRule::$variant. Не может ответить точно — cache() отвечает null, и блок считается без хранения.
  *
- * Порядок показа: ids() — signature() — visible() — loadIds(). Подпись снята до загрузки, поэтому изменение посреди сборки увидит следующий показ.
+ * Показ из кеша спрашивает только signature(). Сборка идёт на снимке базы (cache\Snapshot): cache(), visible() или ids(), signature() и loadIds() видят одно
+ * состояние, поэтому изменение посреди сборки в готовый блок не попадает, даже если оно ушло и вернулось.
  */
 interface SignedSource
 {
+    /**
+     * Перед сборкой, до снимка базы: завести то, что расчёт завёл бы сам (запись покупателя), и забыть запомненный вид посетителя — cache() спросят ещё раз.
+     * В снимке писать нельзя.
+     */
+    public function prepare(array $params, SourceContext $context): void;
+
     /** @return list<int> записи блока по порядку: состав списка. Хранится не дольше SiteBlocks::$listDuration */
     public function ids(array $params, SourceContext $context): array;
 

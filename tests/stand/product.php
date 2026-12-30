@@ -574,6 +574,31 @@ test('product.kept', function () use ($guest, $buyer, $add, $db, $ids, $site, $c
     foreach ([$one] as $user) { $db->createCommand()->delete('{{%shop_user}}', ['id' => $user->id])->execute(); }
     $db->createCommand()->delete('{{%shop_order}}', ['id' => $order])->execute();
 });
+final class SnapshotCommand extends yii\db\Command { public static ?Closure $hook = null; protected function queryInternal($method, $mode = null) { $result = parent::queryInternal($method, $mode); self::$hook && (self::$hook)($this->getRawSql()); return $result; } }
+test('product.snapshot', function () use ($guest, $db, $ids, $retail) {
+    // Обмен обнулил и вернул, пока блок собирался: подпись потом совпадёт, а карточка обязана быть верной. Правки — другим соединением, как в жизни.
+    $was = $db->commandMap;
+    $db->commandMap['mysql'] = SnapshotCommand::class;
+    $other = new PDO($db->dsn, $db->username, $db->password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $tag = "<sx-block type=\"product\" view=\"pk\" ids=\"{$ids['А']}\">НЕТ</sx-block>";
+    $show = function () use ($guest, $tag, &$result): string { $guest(); $page = Fixture::page(); $html = preg_replace('~</?(div|span)[^>]*>|[\s\x{a0}]+~u', '', $page->prepare($tag)); $result = $page->results()[0]; return $html; };
+    foreach ([["shop_store_product", 'quantity', 'shop_product_id', 0, 'shop_product_id, shop_store_id'], ['shop_product_price', 'price', 'product_id', 77, 'product_id, type_price_id']] as [$table, $field, $by, $value, $signature]) {
+        Yii::$app->cache->flush();
+        $right = $show();
+        Yii::$app->cache->flush();
+        $old = $other->query("SELECT id, $field FROM $table WHERE $by={$ids['А']}")->fetchAll(PDO::FETCH_KEY_PAIR);
+        $back = function () use ($other, $table, $field, $old) { foreach ($old as $id => $x) { $other->exec("UPDATE $table SET $field=$x WHERE id=$id"); } };
+        $stage = 0;
+        SnapshotCommand::$hook = function (string $sql) use (&$stage, $other, $table, $field, $by, $value, $signature, $ids, $back) {
+            if ($stage === 0 && str_starts_with($sql, "SELECT $signature")) { $stage = 1; $other->exec("UPDATE $table SET $field=$value WHERE $by={$ids['А']}"); }
+            elseif ($stage === 1 && preg_match("~^SELECT .*\\* .*FROM .$table.~", $sql)) { $stage = 2; $back(); }
+        };
+        try { $during = $show(); } finally { SnapshotCommand::$hook = null; $back(); }
+        same([2, $right, ''], [$stage, $during, $result->live], $table);
+        same([$right, true], [$show(), $result->cached], "$table: следующий показ");
+    }
+    $db->commandMap = $was;
+});
 test('buttons.queries', function () use ($guest, $buyer, $ids, $db) {
     view('pb-plain', 'product', ['item' => '<div>{{ item.price }}{{ item.name }}{{ item.url }}{{ item.action }}</div>']);
     view('pb-three', 'product', ['item' => '<div>{{ item.price }}{% cart_button item %}{% favorite_button item %}{% compare_button item %}</div>']);
