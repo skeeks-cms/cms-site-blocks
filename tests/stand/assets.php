@@ -57,6 +57,9 @@ $js = function (string $html) use ($folder): string {
 $save = fn (string $kind, string $text, array $more = [], ?TestKey $key = null) => call('cms_site_asset_save', $more + ['kind' => $kind, 'text' => $text], $key ?? scripter());
 
 test('shared.save', function () use ($save) {
+    $both = call('cms_site_asset_get');
+    same([['css', 0], ['js', 0], ['css', 'js']], [[$both['css']['kind'], $both['css']['version']], [$both['js']['kind'], $both['js']['version']], array_keys($both)], 'без вида — и то и другое');
+    denied('kind', fn () => call('cms_site_asset_get', ['version' => 1]));
     $empty = call('cms_site_asset_get', ['kind' => 'css']);
     same([0, array_keys(Palette::VARIABLES)], [$empty['version'], $empty['variables']]);
     $one = $save('css', '.shared{color:red}');

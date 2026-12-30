@@ -64,7 +64,7 @@ final class ToolProvider implements McpToolProviderInterface
             $this->tool('cms_view_usage_list', 'Где стоит шаблон или фрагмент: другие шаблоны, места и страницы.', 'cms.view.read', [$views, 'usage'], ['code' => $code] + $page, ['code']),
 
             $this->tool('cms_site_asset_get', 'Общие CSS и JS сайта: текст, редакции и имена переменных палитры. Подключаются на каждой странице: тема, общие, фрагменты, шаблоны.', 'cms.view.read', [$assets, 'get'],
-                ['kind' => $kind, 'version' => $int('Номер редакции; без него — та, что на сайте, или последняя.'), 'text_offset' => $int('Продолжение длинного текста: next_offset из ответа.')], ['kind']),
+                ['kind' => ['description' => 'css или js; без него — и то и другое.'] + $kind, 'version' => $int('Номер редакции; без него — та, что на сайте, или последняя.'), 'text_offset' => $int('Продолжение длинного текста: next_offset из ответа.')]),
             $this->tool('cms_site_asset_save', 'Сохранить общий CSS или JS сайта целиком. Без change_set_id виден на сайте сразу, с ним — черновик набора. Правка — с version, которую читали. Вернуть прежнюю редакцию: publish_version и version, которая на сайте. Для js нужно право cms.view.script.', 'cms.view.write', [$assets, 'save'],
                 ['kind' => $kind, 'text' => $string('Весь текст; пустая строка убирает его со страниц.'), 'version' => $int('Редакция, которую вы читали; первый раз не нужна.'), 'latest_version' => $int('Последняя редакция, если правите не её: только после отказа с этим номером.'),
                     'publish_version' => $int('Поставить на сайт готовую редакцию вместо text.'), 'note' => $string('Что изменено, одной строкой.'), 'change_set_id' => $setId], ['kind']),

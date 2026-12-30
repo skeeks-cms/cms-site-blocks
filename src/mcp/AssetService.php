@@ -14,6 +14,9 @@ final class AssetService extends Service
     {
         $this->only($arguments, ['kind', 'version', 'text_offset', 'cms_site_id']);
         $this->site($arguments);
+        if (!array_key_exists('kind', $arguments) && !isset($arguments['version']) && !isset($arguments['text_offset'])) {
+            return ['css' => $this->get($arguments + ['kind' => 'css']), 'js' => $this->get($arguments + ['kind' => 'js'])];
+        }
         [$kind, $code] = $this->kind($arguments);
         $view = $this->blocks()->views()->find($code);
         $number = $this->number($arguments, 'version');
