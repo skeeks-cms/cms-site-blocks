@@ -28,6 +28,7 @@ run site-revision-migration SITE_REVISION_MIGRATION_TEST=local php cms/tests/sit
 run change-set-argument CHANGE_SET_TEST=local php cms-mcp/tests/change-set-argument.php
 run html-patch HTML_PATCH_TEST=local php cms-mcp/tests/html-patch.php
 run content-create CONTENT_CREATE_TEST=local php cms-mcp/tests/content-create.php
+[ ! -f cms-mcp/tests/required-properties.php ] || run required-properties REQUIRED_PROPERTIES_TEST=local php cms-mcp/tests/required-properties.php
 run theme-activate THEME_ACTIVATE_TEST=local php cms-mcp/tests/theme-activate.php
 run page-templates PAGE_TEMPLATES_TEST=local php cms-mcp/tests/page-templates.php
 run content-properties CONTENT_PROPERTIES_TEST=local php cms-mcp/tests/content-properties.php

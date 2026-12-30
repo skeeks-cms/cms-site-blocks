@@ -142,6 +142,24 @@ HTML-поле записи, где теги вложены глубже 200 ур
 
 Готовые образцы без скриптов: `collections-slider`, `collections-grid`, `brand-logos`, `shop-numbers`.
 
+### Поля «Бренд» и «Коллекция»
+
+У записей, товаров и разделов бывает дополнительное поле «Бренд магазина» или «Коллекция магазина», с одним значением или списком. В шаблоне поле отдаёт саму запись справочника:
+
+```liquid
+{% for brand in item.props.brands %}<a href="{{ brand.url }}">{{ brand.name }}</a>{% endfor %}
+{{ item.props.collection.name }}, {{ item.props.collection.brand.name }}
+```
+
+Поля те же, что у блоков `brand` и `collection`. Поле заполняет автор, поэтому бренд выводится и без товаров на этом сайте; `products_count` — число товаров именно этого сайта. Выключенный и удалённый бренд — пустое значение, в списке он пропускается. Правка названия, логотипа и выключение видны при следующем показе.
+
+```html
+<sx-block type="content" content="dealers" filter-brands="kerama|vitra" view="dealer-brands"></sx-block>
+<sx-block type="content" content="dealers" filter-brands="current" view="dealer-brands"></sx-block>
+```
+
+В отборе — код или номер, несколько через «|»; `current` — бренд, чья страница открыта: такой блок ставят в описание бренда, и список у каждого бренда свой; `same` — те же бренды, что у открытой записи. Неизвестный код в шаблоне страницы — отказ публикации, в тексте — предупреждение. Готовый пример с полями — `dealer-brands`.
+
 ## Форма заявки
 
 ```html
@@ -647,6 +665,14 @@ $store->advice($view, $version);             // советы: h1, нет ссы�
 'params' => ['siteBlocks' => ['fields' => ['section' => ['shop' => \skeeks\cms\shop\blocks\SectionCounts::class]]]],
 ```
 
+Дополнительное поле, которое ссылается на записи другого пакета (бренд, коллекция), читает класс `skeeks\siteblocks\source\LinkSource`; ключ настройки — вид поля. `fields()` — поля записи, `rows()` — сами записи одной загрузкой на блок, `ids()` — записи по кодам для `filter-…`,
+`visible()` — какие из них доступны посетителю, `current()` — чья страница открыта, `rule()` — от чего зависит вид: метки и отпечаток данных, которые меняют мимо моделей. Отпечаток входит в ключ блока, поэтому `rule()` спрашивают при каждом показе: запрос в нём должен быть коротким. Дальше поле работает как поле-ссылка, с теми же пределами связей.
+Блок с таким полем в шапке и подвале собирается при каждом показе из своего кеша.
+
+```php
+'params' => ['siteBlocks' => ['links' => [\skeeks\cms\shop\properties\BrandPropertyType::class => \skeeks\cms\shop\blocks\BrandLinks::class]]],
+```
+
 Готовую часть шапки и подвала другой пакет добавляет классом `skeeks\siteblocks\page\PartSource`: `parts()` — имена, параметры и образец HTML, `problem()` — почему часть сейчас не выведется, `html()` — сам вывод. Он выполняется при каждом показе и в общий кеш не попадает. Сбой части шапку не роняет.
 
 ```php
@@ -694,6 +720,8 @@ bash tests/stand/up.sh down  # убрать стенд
 SX_STAND=sxcs SX_PORT=8104 bash tests/run.sh           # свой стенд рядом с другим: контейнеры sxcs-php и sxcs-db, порты 8104–8106
 SX_STAND=sxcs bash tests/stand/quick.sh api sets       # только названные наборы на поднятом стенде, для работы
 ```
+
+`bfields` — поля «Бренд» и «Коллекция» и обязательные поля в API, `mutate_bfields` — их поломки, `browser-bfields.py` — выбор бренда в админке, в настоящем Chrome.
 
 Стенду нужны ещё worktree `cms-mcp` (`SX_MCP`), `cms-search` (`SX_SEARCH`), `cms-shop` (`SX_SHOP`) и `theme-unify-shop` (`SX_SHOP_THEME`). `hparts` — корзина, избранное и сравнение в своей шапке, `refs` — бренды, коллекции, показатели и числа товаров, `product` — товары, кнопки и `skip`, `product_rest` — они же через HTTP, `mutate_product` и `mutate_buttons` — поломки. `admin`, `search` — экран «Секции», копия раздела, поиск; `arest` — они же через HTTP; `mutate_admin` — их намеренные поломки.
 Посмотреть экран глазами: `docker exec <стенд>-php php /app/new/vendor/skeeks/cms-site-blocks/tests/stand/example.php <порт>` — страница-пример и адреса со входом. `api`, `sets`, `race`, `core`, `crop` — шаблоны через API, набор, гонки процессов, точки ядра, картинки; `rest` — весь путь через HTTP с
