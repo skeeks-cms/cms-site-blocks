@@ -515,11 +515,13 @@ test('product.kept', function () use ($guest, $buyer, $add, $db, $ids, $site, $c
     $show(null, $adult);
     same(false, $result->cached, 'стал 18+');
 
-    // Блок с товаром 18+ не мешает хранить соседний.
+    // Блок с товаром 18+ не мешает соседнему ни храниться, ни прийти из кеша.
+    $show(null, $live);
     $guest();
     $page = Fixture::page();
     $page->prepare("<sx-block type=\"product\" view=\"pk\" $adult>НЕТ</sx-block><sx-block type=\"product\" view=\"pk\" $live>НЕТ</sx-block>");
     same(['в списке товар 18+', ''], array_map(fn ($one) => $one->live, $page->results()));
+    same(true, $page->results()[1]->cached);
 
     // Расчёт в проекте свой: доказать набор цен нельзя.
     Yii::$container->set(skeeks\cms\shop\helpers\ProductPriceHelper::class, skeeks\cms\shop\helpers\ProductPriceHelper::class);
