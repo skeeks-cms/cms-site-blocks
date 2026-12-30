@@ -27,10 +27,11 @@ return [
     'поле: подсказка вида без списка' => [$RP, '. Несколько значений — component_settings {"fieldElement": "selectMulti"}', '', 'bfields', 'bfields.api'],
     // блоки
     'связь: удалённый и выключенный выводятся' => [$RL, "'is_active' => 1])->column", "])->column", 'bfields', 'bfields.truth'],
+    'связь: отпечаток по чужим полям' => [$P, "->from(\$this->valueTable)->where(['property_id' => \$field['ids']])->andWhere(['>', 'value_enum', 0])", "->from(\$this->valueTable)->where('0=1')", 'bfields', 'bfields.fresh'],
     'связь: отпечаток не входит в ключ' => [$P, '$rule and $context->vary($rule->variant);', '', 'bfields', 'bfields.fresh'],
     'связь: отпечаток без имени' => [$RL, "['is_active', 'code', 'name', ...", "['is_active', 'code', ...", 'bfields', 'bfields.fresh'],
     'связь: отпечаток без названных полей' => [$RL, ', ...array_merge(...array_values(array_filter(static::columns(), $uses, ARRAY_FILTER_USE_KEY)))', '', 'bfields', 'bfields.fresh'],
-    'связь: отпечаток без связанных таблиц' => [$RL, ', ...$this->more($uses)];', '];', 'bfields', 'bfields.fresh'],
+    'связь: отпечаток без связанных таблиц' => [$RL, ', ...$this->more($uses, $named)];', '];', 'bfields', 'bfields.fresh'],
     'связь: отпечаток без номера' => [$RL, "CONCAT_WS('|', id, ", "CONCAT_WS('|', ", 'bfields', 'bfields.swap'],
     'связь: шапка хранится со старым именем' => ['SiteBlocks.php', '!$rule || $context->isVaried() || $facts', '!$rule || $facts', 'bfields', 'bfields.area'],
     'связь: правило прежнего блока' => ['source/SourceContext.php', '$this->variants = [];', '', 'bfields', 'bfields.midway'],

@@ -282,7 +282,7 @@ final class Properties
             $more = match ($field['kind']) {
                 'content' => ContentRecords::tags($field['target'], $context, $path),
                 'section' => SectionRecords::tags($context, $path),
-                'link' => self::linkTags($field['target'], $context, $path),
+                'link' => $this->linkTags($field, $context, $path),
             };
             if ($more === null) {
                 return null;
@@ -294,10 +294,10 @@ final class Properties
     }
 
     /** @return list<string>|null */
-    private static function linkTags(string $target, SourceContext $context, string $path): ?array
+    private function linkTags(array $field, SourceContext $context, string $path): ?array
     {
-        $source = $context->linkSource($target);
-        $rule = $source ? $source->rule($context, $path) : new CacheRule([]);
+        $source = $context->linkSource($field['target']);
+        $rule = $source ? $source->rule($context, $path, (new Query)->select('value_enum')->distinct()->from($this->valueTable)->where(['property_id' => $field['ids']])->andWhere(['>', 'value_enum', 0])) : new CacheRule([]);
         $rule and $context->vary($rule->variant);
 
         return $rule?->tags;

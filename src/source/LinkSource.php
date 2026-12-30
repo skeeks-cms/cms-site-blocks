@@ -2,6 +2,7 @@
 namespace skeeks\siteblocks\source;
 
 use skeeks\siteblocks\template\Type;
+use yii\db\Query;
 
 /**
  * Дополнительное поле, которое ссылается на записи другого пакета: бренд и коллекция магазина. Класс принадлежит пакету-владельцу и подключается настройкой,
@@ -32,9 +33,10 @@ interface LinkSource
     /**
      * От чего зависят названные в шаблоне поля. Спрашивают при каждом показе, до кеша: правку мимо моделей источник отдаёт в CacheRule::$variant.
      *
+     * @param Query $named номера, которые стоят в этом поле у всех записей: подзапрос. Сверять весь справочник не нужно — в общей базе он бывает огромным
      * @return CacheRule|null null — такой блок хранить нельзя, причина — SourceContext::live()
      */
-    public function rule(SourceContext $context, string $path): ?CacheRule;
+    public function rule(SourceContext $context, string $path, Query $named): ?CacheRule;
 
     /**
      * Записи, названные в filter-…: кодом или номером.
