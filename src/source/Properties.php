@@ -501,6 +501,21 @@ final class Properties
         }
     }
 
+    /**
+     * Кого сейчас значат коды в отборе по записям другого пакета: бренд выключили или сменили ему код — прежний готовый блок не годится, даже если самих
+     * брендов шаблон не выводит.
+     *
+     * @throws BlockError такой записи уже нет
+     */
+    public function markFilter(string $name, array $values, SourceContext $context): void
+    {
+        [, $field] = $this->field($name) ?? [null, null];
+        $values = isset($values['same']) ? [] : array_values(array_diff($values, ['current']));
+        if ($field && $field['kind'] === 'link' && $values) {
+            $context->vary("$name:".implode(',', $this->named($field['target'], $values, $name, $context)));
+        }
+    }
+
     /** @return list<int> записи другого пакета */
     private function named(string $target, array $values, string $name, SourceContext $context): array
     {

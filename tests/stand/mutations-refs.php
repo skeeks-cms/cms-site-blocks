@@ -60,7 +60,7 @@ return [
     'бренд: пустые коллекции в числе' => [$BS, "isset(\$shown[(int)\$row['id']]) && ", '', 'refs', 'refs.brand'],
     'бренд: краткий текст без чистки' => [$BS, '$context->html($model->description_short)', '(string)$model->description_short', 'refs', 'refs.brand'],
     'коллекция: бренд не отбирает' => [$CS, "if (isset(\$params['brand'])) {", 'if (false) {', 'refs', 'refs.collection'],
-    'коллекция: чужой бренд по связи' => [$CS, 'array_intersect(array_unique($ids), array_keys($this->counts($context)->brands()))', 'array_unique($ids)', 'refs', 'refs.collection'],
+    'коллекция: чужой бренд по связи' => [$CS, 'array_intersect($ids, array_keys($this->counts($context)->brands()))', '$ids', 'refs', 'refs.collection'],
     'коллекция: выключенный бренд по связи' => [$CS, "ShopBrand::find()->andWhere(['id' => \$ids, 'is_active' => 1])", "ShopBrand::find()->andWhere(['id' => \$ids])", 'refs', 'refs.collection'],
     'коллекция: просмотры в подписи' => [$CS, "'new' => ['created_at']][\$sort]", "'new' => ['created_at'], 'popular' => ['show_counter']][\$sort]", 'refs', 'refs.fresh'],
     'коллекция: дата не подписана' => [$CS, "'new' => ['created_at']][\$sort]", "'new' => []][\$sort]", 'refs', 'refs.fresh'],

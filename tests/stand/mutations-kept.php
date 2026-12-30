@@ -7,8 +7,8 @@ $VS = 'services/ViewStore.php';
 
 return [
     'шапка: чужой источник хранится' => [$SB, '!in_array(get_class($source), self::IN_AREA, true) || ', '', 'kept', 'kept.oracle.plain'],
-    'шапка: закрытые записи хранятся' => [$SB, "if (!\$rule || \$facts['page'] || \$facts['section'] || (\$facts['parts'] ?? [])) {", "if (\$facts['page'] || \$facts['section'] || (\$facts['parts'] ?? [])) {", 'kept', 'kept.private'],
-    'шапка: блок с данными страницы хранится' => [$SB, "!\$rule || \$facts['page'] || \$facts['section'] ||", '!$rule ||', 'kept', 'kept.oracle.plain'],
+    'шапка: закрытые записи хранятся' => [$SB, "if (!\$rule || \$context->isVaried() || \$facts['page'] || \$facts['section'] || (\$facts['parts'] ?? [])) {", "if (\$facts['page'] || \$facts['section'] || (\$facts['parts'] ?? [])) {", 'kept', 'kept.private'],
+    'шапка: блок с данными страницы хранится' => [$SB, "!\$rule || \$context->isVaried() || \$facts['page'] || \$facts['section'] ||", '!$rule ||', 'kept', 'kept.oracle.plain'],
     'шапка: current хранится' => [$SB, ' || self::isAboutPage($params))) {', ')) {', 'kept', 'kept.oracle.plain'],
     'шапка: блок со сроком хранится' => [$SB, " || isset(\$tag->attributes['from']) || isset(\$tag->attributes['until'])", '', 'kept', 'kept.fresh'],
     'шапка: блок с ошибкой хранится' => [$SB, "            \$this->trace and \$this->trace->isLive = true;\n        }\n        \$this->trace and \$this->trace->results", "        }\n        \$this->trace and \$this->trace->results", 'kept', 'kept.broken'],

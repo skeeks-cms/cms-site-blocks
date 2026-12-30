@@ -113,7 +113,9 @@ final class ContentSource implements SourceInterface, PageParams, CountedSource,
 
     public function cache(array $params, SourceContext $context): ?CacheRule
     {
-        $tags = ContentRecords::tags(ContentTypes::get($params['content'], $context)['id'], $context, '');
+        $contentId = ContentTypes::get($params['content'], $context)['id'];
+        $this->markFilters($params, Properties::content((int) $context->site->id, $contentId, $context), $context);
+        $tags = ContentRecords::tags($contentId, $context, '');
 
         return $tags === null ? null : new CacheRule([...$tags, DataTags::tree((int) $context->site->id), DataTags::files()]);
     }

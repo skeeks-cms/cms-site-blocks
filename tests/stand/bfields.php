@@ -206,6 +206,23 @@ test('bfields.fresh', function () use ($seed, $text, $truth, $sql, $B, $key, $li
     $sql("UPDATE shop_brand SET name='Керама', country_alpha2='IT', logo_image_id=".Fixture::$image." WHERE id={$B['Керама']}");
     CmsContentElement::findOne($id)->delete();
 });
+test('bfields.filter', function () use ($seed, $sql, $B, $key, $list) {
+    // Шаблон брендов не выводит, но отобран по ним: код отдали другому бренду, потом бренд выключили.
+    $seed();
+    view('bf-only', 'content', ['item' => '{{ item.name }} ', 'wrapper' => '<b>{{ items }}</b>', 'empty' => 'пусто']);
+    $see = fn () => trim(strip_tags(show(block($list("filter-brands=\"$key-iddis\"", 'bf-only')))));
+    Yii::$app->cache->flush();
+    $was = $see();
+    same($was, $see());
+    $sql("UPDATE shop_brand SET code=IF(id={$B['Идис']}, '$key-Vitra', '$key-iddis') WHERE id IN ({$B['Идис']}, {$B['Витра']})");
+    $now = $see();
+    ok($was !== '' && $now !== $was, "$was / $now");
+    $sql("UPDATE shop_brand SET is_active=0 WHERE id={$B['Витра']}");
+    same('ЗАПАСНОЙ', $see(), 'выключенный бренд: ошибка, а не прежний список');
+    $sql("UPDATE shop_brand SET is_active=1, code=IF(id={$B['Идис']}, '$key-iddis', '$key-Vitra') WHERE id IN ({$B['Идис']}, {$B['Витра']})");
+    Yii::$app->cache->flush();
+    same($was, $see());
+});
 test('bfields.counts', function () use ($add, $B, $key, $list, $dealer, $site) {
     $id = $dealer('яя', ['mainBrand' => "$key-kerama"]);
     view('bf-n', 'content', '{{ item.props.mainBrand.products_count }}');

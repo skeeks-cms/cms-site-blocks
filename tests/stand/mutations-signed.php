@@ -30,7 +30,7 @@ return [
     'подпись: счёт без нужды' => [$SB, "\$total = !\$facts['bare'] && self::isWhole(\$source, \$params, \$facts, count(\$ids)) ||", '$total =', 'signed', 'signed.total'],
     'подпись: обёртка с числом загружает список' => [$SB, "\$ids = \$facts['bare'] ? [] : \$source->ids(\$params, \$context);", '$ids = $source->ids($params, $context);', 'signed', 'signed.total'],
     'ошибка: под общим ключом' => [$SB, '$signed and $errorKey = null;', '', 'signed', 'signed.errors'],
-    'ошибка: без вида посетителя' => [$SB, "\$page->key() : '', \$rule->variant, \$list->signature];", "\$page->key() : '', \$list->signature];", 'signed', 'signed.errors'],
+    'ошибка: без вида посетителя' => [$SB, "\$pageKey, \$rule->variant, \$list->signature];", "\$pageKey, \$list->signature];", 'signed', 'signed.errors'],
     'ошибка: без подписи' => [$SB, '$rule->variant, $list->signature];', '$rule->variant];', 'signed', 'signed.errors'],
     'ошибка: не помнится' => [$SB, "                            \$error = \$cache->get(\$errorKey);\n                            if (\$error !== false) {", "                            \$error = false;\n                            if (\$error !== false) {", 'signed', 'signed.errors'],
     'причина: не сказана' => [$SB, "\$rule ? '' : (\$context->live ?: 'источник не хранится')", "''", 'signed', 'signed.visitors'],

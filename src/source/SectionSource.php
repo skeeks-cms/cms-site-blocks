@@ -101,6 +101,7 @@ final class SectionSource implements SourceInterface, CountedSource, CheckedPara
 
     public function cache(array $params, SourceContext $context): ?CacheRule
     {
+        $this->markFilters($params, Properties::tree($context), $context);
         $tags = [DataTags::files()];
         foreach (['', 'items[]', 'items[].items[]'] as $path) {
             $more = SectionRecords::tags($context, $path);

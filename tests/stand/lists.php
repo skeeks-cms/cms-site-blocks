@@ -265,7 +265,7 @@ test('lists.old', function () use ($see) {
 test('lists.examples', function () use ($see) {
     // Примеры принимаются как есть, в том виде, в каком их отдаёт API и читает команда site-blocks/save.
     person();
-    same(['cards-slider', 'cards-grid'], array_keys(call('cms_view_source_get', ['source' => 'content'])['examples']));
+    same(['cards-slider', 'cards-grid', 'dealer-brands'], array_keys(call('cms_view_source_get', ['source' => 'content'])['examples']));
     denied('Примера «nope»', fn () => call('cms_view_source_get', ['source' => 'content', 'example' => 'nope']));
     denied('ни одного', fn () => call('cms_view_source_get', ['source' => 'menu', 'example' => 'cards-grid']));
     // Ключу без права на скрипты часть js не отдаётся, а остальные образцы на той же карточке приходят сразу.

@@ -2013,13 +2013,14 @@ class SiteBlocks extends Component
     private function listAdvice(BlockTag $tag, SourceInterface $source): array
     {
         if ($source instanceof CheckedParams) {
-            return $source->check($this->params($source, $tag->attributes), $this->plainContext());
+            $checked = $source->check($this->params($source, $tag->attributes), $this->plainContext());
         }
+        $advice = $checked ?? [];
         $listParts = $this->listParts($tag, $source);
         if (!$listParts) {
-            return [];
+            return $advice;
         }
-        $advice = isset($listParts['map']) ? array_filter([ListParts::mapProblem()]) : [];
+        $advice = isset($listParts['map']) ? array_filter([...$advice, ListParts::mapProblem()]) : $advice;
         $params = $this->params($source, $tag->attributes);
         $values = array_merge(...array_map(fn ($value) => (array) $value, array_values($params)));
         // Отбор по открытой странице до показа не сосчитать.

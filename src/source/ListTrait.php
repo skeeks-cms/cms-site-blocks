@@ -64,6 +64,15 @@ trait ListTrait
         return [];
     }
 
+    private function markFilters(array $params, Properties $properties, SourceContext $context): void
+    {
+        foreach ($params as $name => $values) {
+            if (str_starts_with($name, 'filter-')) {
+                $properties->markFilter(substr($name, 7), (array) $values, $context);
+            }
+        }
+    }
+
     /** Основной раздел записи или дополнительный. */
     private function inSection(ActiveQuery $query, string $table, CmsTree $section, bool $deep): void
     {
