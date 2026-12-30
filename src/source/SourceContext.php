@@ -29,6 +29,10 @@ final class SourceContext
     public string $live = '';
     /** @var array<int, true> */
     private array $watched = [];
+    /** @var array<string, LinkSource|null> */
+    private array $linkSources = [];
+    /** @var array<string, true> чем сейчас отличаются данные, за которыми метки не уследят: vary() */
+    private array $variants = [];
     /** До какой минуты верны данные блока; null — срока нет. */
     private ?int $until = null;
 
@@ -44,6 +48,12 @@ final class SourceContext
         $this->now = time();
         $this->page = $page ?? CurrentPage::detect((int) $site->id);
         $this->links = $links ?? new LinkLimits(20, 500);
+    }
+
+    /** Источник записей другого пакета: один на блок, чтобы он мог помнить прочитанное. */
+    public function linkSource(string $class): ?LinkSource
+    {
+        return array_key_exists($class, $this->linkSources) ? $this->linkSources[$class] : $this->linkSources[$class] = MoreLinks::source($class);
     }
 
     /** Вид содержимого, от сроков публикации которого зависит блок. */
@@ -138,6 +148,27 @@ final class SourceContext
     public function file(int $id): ?array
     {
         return $this->files[$id] ?? null;
+    }
+
+    /** Готовый блок верен, пока эти данные такие же: отпечаток того, что меняется мимо моделей. Входит в ключ блока. */
+    public function vary(string $mark): void
+    {
+        $mark === '' or $this->variants[$mark] = true;
+    }
+
+    /** Правило хранения вместе с отпечатками, которые источник назвал, пока его составлял. */
+    public function ruleOf(SourceInterface $source, array $params): ?CacheRule
+    {
+        $this->variants = [];
+        $rule = $source->cache($params, $this);
+        ksort($this->variants);
+
+        return $rule && $this->variants ? new CacheRule($rule->tags, $rule->variant.'|'.implode('|', array_keys($this->variants))) : $rule;
+    }
+
+    public function isVaried(): bool
+    {
+        return (bool) $this->variants;
     }
 
     /** Источник не дал хранить блок: причина видна в журнале и в просмотре через API, посетителю — нет. */

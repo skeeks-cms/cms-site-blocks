@@ -1,0 +1,8 @@
+.dealers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 20px; }
+.dealer { box-sizing: border-box; padding: 20px; border: 1px solid rgba(128, 128, 128, .25); border-radius: var(--site-radius, 12px); }
+.dealer__name { margin: 0 0 8px; font-size: 1.125rem; overflow-wrap: anywhere; }
+.dealer__name a, .dealer__line a { color: inherit; }
+.dealer__line { margin: 0 0 4px; font-size: .9375rem; }
+.dealer__brands { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.dealer__brand { display: flex; align-items: center; box-sizing: border-box; height: 100%; min-height: 40px; padding: 6px 12px; border-radius: 8px; background: rgba(128, 128, 128, .12); color: inherit; font-size: .875rem; text-decoration: none; }
+.dealer__brand img { display: block; max-width: 96px; max-height: 28px; }

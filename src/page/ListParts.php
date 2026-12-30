@@ -23,7 +23,7 @@ use yii\web\View;
  */
 final class ListParts
 {
-    private const CHOICES = ['string', 'enum', 'content', 'section'];
+    private const CHOICES = ['string', 'enum', 'content', 'section', 'link'];
     /** Подписи на языке сайта; для остальных языков — английские. */
     private const LABELS = ['ru' => ['all' => 'Все', 'map' => 'Карта'], 'en' => ['all' => 'All', 'map' => 'Map']];
     private const SERVICE = 'https://api-maps.yandex.ru/2.1/';
@@ -63,7 +63,7 @@ final class ListParts
             }
             $path = "item.props.$field".($properties->about($field)['multiple'] ? '[]' : '');
             // У связи нужны номер и название, у простого поля — оно само.
-            $uses[] = in_array($properties->about($field)['kind'], ['content', 'section'], true) ? "$path.name" : $path;
+            $uses[] = in_array($properties->about($field)['kind'], ['content', 'section', 'link'], true) ? "$path.name" : $path;
             $name === 'map' and array_push($uses, 'item.name', 'item.url');
         }
 

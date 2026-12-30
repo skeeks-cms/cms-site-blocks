@@ -10,6 +10,7 @@ final class Examples
     private const LIST = [
         'cards-slider' => ['title' => 'Слайдер карточек: листается пальцем и без скрипта, часть js добавляет кнопки и требует права cms.view.script', 'source' => 'content', 'fragments' => ['card']],
         'cards-grid' => ['title' => 'Сетка карточек с тем же фрагментом', 'source' => 'content', 'fragments' => ['card']],
+        'dealer-brands' => ['title' => 'Дилеры карточками вместе с брендами: логотип или название, ссылка на бренд. Нужны поля записи: city, phone — текст, brands — «Бренд магазина», несколько значений (component_settings {"fieldElement": "selectMulti"})', 'source' => 'content', 'fragments' => []],
         'products-slider' => ['title' => 'Слайдер товаров: листается пальцем, колесом и клавишами, скрипта нет', 'source' => 'product', 'fragments' => ['product-card']],
         'products-grid' => ['title' => 'Сетка товаров с тем же фрагментом «карточка товара»', 'source' => 'product', 'fragments' => ['product-card']],
         'products-sale' => ['title' => 'Только товары со скидкой, вместе с заголовком: нет скидок — нет и его. Ставить с limit="60": выйдут те из отобранных, у которых скидка есть', 'source' => 'product', 'fragments' => ['product-card']],

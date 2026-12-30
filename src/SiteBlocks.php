@@ -52,6 +52,7 @@ use skeeks\siteblocks\source\HtmlSourceInterface;
 use skeeks\siteblocks\source\ItemList;
 use skeeks\siteblocks\source\LinkLimits;
 use skeeks\siteblocks\source\MenuSource;
+use skeeks\siteblocks\source\MoreLinks;
 use skeeks\siteblocks\source\PageParams;
 use skeeks\siteblocks\source\Param;
 use skeeks\siteblocks\source\SectionSource;
@@ -1213,6 +1214,8 @@ class SiteBlocks extends Component
         $page = $this->opened ?? CurrentPage::detect((int) $site->id);
         [$params, $pageMatters] = self::resolveCurrent($source, $params, $page);
         $context = new SourceContext($site, $cache, null, $page);
+        // Страницы бренда и коллекции для ядра одинаковы: различает их пакет, которому они принадлежат.
+        $pageKey = $pageMatters ? $page->key().':'.MoreLinks::page($context) : '';
         if ($source instanceof HtmlSourceInterface) {
             return $this->showHtml($source, $type, $params, $context);
         }
@@ -1224,7 +1227,7 @@ class SiteBlocks extends Component
         $view = $views->published($code, $type);
         $minItems = $params[self::MIN_ITEMS] ?? 1;
 
-        $errorKey = ['error', (int) $site->id, $view['version'], $views->fragments(), $params, $pageMatters ? $page->key() : ''];
+        $errorKey = ['error', (int) $site->id, $view['version'], $views->fragments(), $params, $pageKey];
         $error = $cache->get($errorKey);
         if ($error !== false) {
             throw new BlockError(...$error);
@@ -1242,12 +1245,13 @@ class SiteBlocks extends Component
             // Дальше причина ошибки может быть в самих записях. Помнить её можно только вместе с их подписью и видом для этого посетителя.
             $signed = $source instanceof SignedSource ? $source : null;
             $signed and $errorKey = null;
-            $rule = $source->cache($params, $context);
+            $rule = $context->ruleOf($source, $params);
             $key = $dependency = $list = null;
             $entry = false;
             $depend = fn () => $cache->depend([...$rule->tags, ...$tags, ...($facts['logo'] ? [DataTags::files(), DataTags::theme((int) $site->id)] : [])]);
             if ($this->trace) {
-                if (!$rule || $facts['page'] || $facts['section'] || ($facts['parts'] ?? [])) {
+                // Отпечаток чужих данных сверяется при каждом показе, а готовую шапку никто не спрашивает.
+                if (!$rule || $context->isVaried() || $facts['page'] || $facts['section'] || ($facts['parts'] ?? [])) {
                     $this->trace->isLive = true;
                 } else {
                     // До чтения кеша: сброс, который случится позже, застанет и шапку.
@@ -1259,7 +1263,7 @@ class SiteBlocks extends Component
             }
             if ($rule) {
                 ksort($params);
-                $key = ['block', (int) $site->id, $view['version'], $facts['fragments'], $type, $params, $rule->variant, $pageMatters ? $page->key() : '',
+                $key = ['block', (int) $site->id, $view['version'], $facts['fragments'], $type, $params, $rule->variant, $pageKey,
                     // Данные страницы, а не её номер: переименовали раздел — кусок другой, а страницам с одним разделом он общий. Год — потому что со сменой года
                     // прежний кусок уже неверен.
                     array_diff_key($variables, ['site' => 1]), $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()];
@@ -1278,12 +1282,12 @@ class SiteBlocks extends Component
                 $build = fn (?SignedList $list = null) => $this->build($view, $source, $params, $minItems, $variables, $facts, $context, $listParts, $list);
                 $made = null;
                 if ($rule && $signed) {
-                    $work = function () use ($signed, $kept, $params, $facts, $context, $build, $cache, $rule, $site, $view, $views, $pageMatters, $page, &$list, &$errorKey, &$made) {
+                    $work = function () use ($signed, $kept, $params, $facts, $context, $build, $cache, $rule, $site, $view, $views, $pageKey, &$list, &$errorKey, &$made) {
                         // Вид посетителя сверяется внутри снимка ещё раз: расчёт спросит те же роли.
-                        $isKnown = $signed->cache($params, $context)?->variant === $rule->variant || $context->live('вид посетителя изменился во время сборки');
+                        $isKnown = $context->ruleOf($signed, $params)?->variant === $rule->variant || $context->live('вид посетителя изменился во время сборки');
                         $list = $this->signedList($signed, $kept, $params, $facts, $context, $isKnown);
                         if ($list->signature !== null) {
-                            $errorKey = ['error', (int) $site->id, $view['version'], $views->fragments(), $params, $pageMatters ? $page->key() : '', $rule->variant, $list->signature];
+                            $errorKey = ['error', (int) $site->id, $view['version'], $views->fragments(), $params, $pageKey, $rule->variant, $list->signature];
                             $error = $cache->get($errorKey);
                             if ($error !== false) {
                                 throw new BlockError(...$error);
@@ -1302,6 +1306,10 @@ class SiteBlocks extends Component
                     }
                 }
                 [$entry, $until] = $made ?? $build();
+                // Чужие данные сменились посреди сборки: под прежним отпечатком новому блоку не место.
+                if ($rule && !$signed && $context->isVaried() && $context->ruleOf($source, $params)?->variant !== $rule->variant) {
+                    $rule = $dependency = null;
+                }
                 if ($list) {
                     $entry['list'] = $list;
                     $until = min($until ?? PHP_INT_MAX, $list->until);

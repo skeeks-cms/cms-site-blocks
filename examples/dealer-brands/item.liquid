@@ -1,0 +1,8 @@
+<article class="dealer">
+  <h3 class="dealer__name">{% if item.url %}<a href="{{ item.url }}">{{ item.name }}</a>{% else %}{{ item.name }}{% endif %}</h3>
+  {% if item.props.city %}<p class="dealer__line">{{ item.props.city }}</p>{% endif %}
+  {% if item.props.phone %}<p class="dealer__line">{{ item.props.phone }}</p>{% endif %}
+  {% if item.props.brands.size > 0 %}<ul class="dealer__brands">
+    {% for brand in item.props.brands %}<li><a class="dealer__brand" href="{{ brand.url }}">{% if brand.logo %}<img src="{{ brand.logo | thumb: 200, 80 }}" alt="{{ brand.name }}" loading="lazy">{% else %}{{ brand.name }}{% endif %}</a></li>{% endfor %}
+  </ul>{% endif %}
+</article>

@@ -6,7 +6,7 @@ use skeeks\siteblocks\cache\DataTags;
 use skeeks\siteblocks\template\Type;
 
 /** Разделы сайта карточками: услуги, направления, категории. Только действующие. */
-final class SectionSource implements SourceInterface, CountedSource
+final class SectionSource implements SourceInterface, CountedSource, CheckedParams
 {
     use ListTrait;
 
@@ -34,6 +34,11 @@ final class SectionSource implements SourceInterface, CountedSource
         };
 
         return Type::object('section', $fields(1))->about('Раздел');
+    }
+
+    public function check(array $params, SourceContext $context): array
+    {
+        return $this->checkFilters($params, Properties::tree($context), $context);
     }
 
     private function select(array $params, SourceContext $context): \skeeks\cms\query\CmsActiveQuery

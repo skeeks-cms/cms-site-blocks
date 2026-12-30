@@ -21,12 +21,15 @@ use yii\db\Query;
  * созданное сегодня, работает в шаблоне без кода. Значения всего списка читаются одним запросом.
  *
  * Поле-ссылка отдаёт поля связанной записи или раздела, до двух связей от элемента: item.props.city.props.region.name.
+ * Ссылку на записи другого пакета (бренд, коллекция) читает его источник — LinkSource.
  */
 final class Properties
 {
     private const MANY = 100;
+    /** Виды, у которых значение — номер другой записи. link — запись другого пакета, какого — target. */
+    private const LINKS = ['content', 'section', 'link'];
 
-    /** @param array<string, array{ids: list<int>, kind: string, multiple: bool, name: string, target: ?int}> $fields код => поле */
+    /** @param array<string, array{ids: list<int>, kind: string, multiple: bool, name: string, target: int|string|null}> $fields код => поле */
     private function __construct(
         private readonly string $valueTable,
         private readonly string $enumTable,
@@ -36,7 +39,7 @@ final class Properties
     /** Поля вида содержимого, а без него — все поля записей этого сайта. */
     public static function content(int $siteId, ?int $contentId, SourceContext $context): self
     {
-        $fields = $context->cache->remember(['props', $siteId, (int) $contentId], [DataTags::schema()], fn () => self::contentFields($siteId, $contentId));
+        $fields = $context->cache->remember(['props', $siteId, (int) $contentId, MoreLinks::names()], [DataTags::schema()], fn () => self::contentFields($siteId, $contentId));
 
         return new self('{{%cms_content_element_property}}', '{{%cms_content_property_enum}}', $fields);
     }
@@ -58,7 +61,7 @@ final class Properties
     /** Поля разделов всех типов: в одном списке бывают разделы разных типов. */
     public static function tree(SourceContext $context): self
     {
-        $fields = $context->cache->remember(['tree-props'], [DataTags::schema()], fn () => self::fields((new Query)->select(['id', 'code', 'name', 'property_type', 'component', 'component_settings', 'is_multiple'])->from('{{%cms_tree_type_property}}')
+        $fields = $context->cache->remember(['tree-props', MoreLinks::names()], [DataTags::schema()], fn () => self::fields((new Query)->select(['id', 'code', 'name', 'property_type', 'component', 'component_settings', 'is_multiple'])->from('{{%cms_tree_type_property}}')
             ->andWhere(['is_active' => 1])->orderBy(['priority' => SORT_ASC, 'id' => SORT_ASC])->all(\Yii::$app->db), true));
 
         return new self('{{%cms_tree_property}}', '{{%cms_tree_type_property_enum}}', $fields);
@@ -73,7 +76,11 @@ final class Properties
             if ($kind === null || !Pcre::match('~^[a-zA-Z]\w*$~D', $code)) {
                 continue;
             }
-            $target = $kind === 'content' ? self::target((string) $row['component_settings']) : null;
+            $target = match ($kind) {
+                'content' => self::target((string) $row['component_settings']),
+                'link' => MoreLinks::find(ltrim((string) $row['component'], '\\')),
+                default => null,
+            };
             $isDay = $kind === 'date' && (self::settings((string) $row['component_settings'])['type'] ?? '') === 'date';
             $known = $fields[$code] ?? null;
             if ($known === null) {
@@ -113,6 +120,7 @@ final class Properties
             is_a($component, UserPropertyTypeComboText::class, true) => 'html',
             is_a($component, UserPropertyTypeSelectFile::class, true) => 'url',
             is_a($component, 'skeeks\cms\ya\map\related\YaMap', true) => 'point',
+            MoreLinks::find($component) !== null => 'link',
             default => match ($type) {
                 PropertyType::CODE_STRING => 'string',
                 PropertyType::CODE_NUMBER => 'number',
@@ -157,6 +165,7 @@ final class Properties
                 'bool' => Type::bool(),
                 'content' => Type::link('content', fn () => ContentRecords::fields($context, $field['target'])),
                 'section' => Type::link('section', fn () => SectionRecords::fields($context)),
+                'link' => ($source = $context->linkSource($field['target'])) ? Type::link($source::name(), fn () => $source->fields($context)) : Type::string(),
                 'point' => Type::object('point', ['lat' => Type::float(), 'lng' => Type::float()]),
                 'file' => Type::object('file', ['name' => Type::string(), 'url' => Type::url(), 'size' => Type::int(), 'ext' => Type::string(), 'image' => Type::image()]),
             };
@@ -185,7 +194,7 @@ final class Properties
         foreach ($rows as $row) {
             $code = $codes[$row['property_id']];
             $kind = $this->fields[$code]['kind'];
-            if ($kind === 'content' || $kind === 'section') {
+            if (in_array($kind, self::LINKS, true)) {
                 // Предел — до загрузки: 60 дилеров по 100 брендов — это уже 6 тысяч записей.
                 if (($seen[$code][$row['element_id']] = ($seen[$code][$row['element_id']] ?? 0) + 1) > $context->links->perField) {
                     $context->notice('limit.links', "В поле «{$code}» больше {$context->links->perField} связей, остальные не выведены");
@@ -209,7 +218,7 @@ final class Properties
         foreach ($rows as $row) {
             $code = $codes[$row['property_id']];
             $field = $this->fields[$code];
-            if ($field['kind'] === 'content' || $field['kind'] === 'section') {
+            if (in_array($field['kind'], self::LINKS, true)) {
                 if (($seen[$code][$row['element_id']] = ($seen[$code][$row['element_id']] ?? 0) + 1) > $context->links->perField) {
                     continue;
                 }
@@ -251,7 +260,11 @@ final class Properties
             }
             $field = $this->fields[$code];
             $path = "$prefix.$code".($field['multiple'] ? '[]' : '');
-            $result[$code] = $field['kind'] === 'content' ? ContentRecords::linked($ids, $field['target'], $context, $path) : SectionRecords::linked($ids, $context, $path);
+            $result[$code] = match ($field['kind']) {
+                'content' => ContentRecords::linked($ids, $field['target'], $context, $path),
+                'section' => SectionRecords::linked($ids, $context, $path),
+                'link' => $ids ? $context->linkSource($field['target'])?->rows($ids, $context, $path) ?? [] : [],
+            };
         }
 
         return $result;
@@ -262,11 +275,15 @@ final class Properties
     {
         $tags = [];
         foreach ($this->fields as $code => $field) {
-            if (($field['kind'] !== 'content' && $field['kind'] !== 'section') || !$context->uses("$prefix.$code")) {
+            if (!in_array($field['kind'], self::LINKS, true) || !$context->uses("$prefix.$code")) {
                 continue;
             }
             $path = "$prefix.$code".($field['multiple'] ? '[]' : '');
-            $more = $field['kind'] === 'content' ? ContentRecords::tags($field['target'], $context, $path) : SectionRecords::tags($context, $path);
+            $more = match ($field['kind']) {
+                'content' => ContentRecords::tags($field['target'], $context, $path),
+                'section' => SectionRecords::tags($context, $path),
+                'link' => self::linkTags($field['target'], $context, $path),
+            };
             if ($more === null) {
                 return null;
             }
@@ -274,6 +291,16 @@ final class Properties
         }
 
         return $tags;
+    }
+
+    /** @return list<string>|null */
+    private static function linkTags(string $target, SourceContext $context, string $path): ?array
+    {
+        $source = $context->linkSource($target);
+        $rule = $source ? $source->rule($context, $path) : new CacheRule([]);
+        $rule and $context->vary($rule->variant);
+
+        return $rule?->tags;
     }
 
     /** @param array<int, StorageFile> $files */
@@ -322,7 +349,7 @@ final class Properties
     public function assertSame(string $name, ?self $open): void
     {
         [$code, $field] = $this->field($name) ?? throw new BlockError('param.filter', "Поля $name для отбора нет, есть: ".implode(', ', array_keys($this->fields)));
-        if (!in_array($field['kind'], ['string', 'number', 'enum', 'bool', 'content', 'section'], true)) {
+        if (!in_array($field['kind'], ['string', 'number', 'enum', 'bool', ...self::LINKS], true)) {
             throw new BlockError('param.filter', "По полю $code отбирать нельзя");
         }
         if ($open === null) {
@@ -360,13 +387,14 @@ final class Properties
             $values = match ($field['kind']) {
                 'content' => $numbers ? ContentRecords::visible(CmsContentElement::find(), $context, $field['target'])->andWhere([CmsContentElement::tableName().'.id' => $numbers])->select(CmsContentElement::tableName().'.id')->column() : [],
                 'section' => $numbers ? SectionRecords::visible($context)->andWhere([CmsTree::tableName().'.id' => $numbers])->select(CmsTree::tableName().'.id')->column() : [],
+                'link' => $numbers ? $context->linkSource($field['target'])?->visible($numbers, $context) ?? [] : [],
                 // У двух видов содержимого списки свои: одинаковый номер там значит разное, а название — то же самое.
                 'enum' => $numbers ? (new Query)->select('value')->from($this->enumTable)->andWhere(['id' => $numbers])->column(\Yii::$app->db) : [],
                 'number' => array_map('floatval', array_filter($values, 'is_numeric')),
                 'bool' => [(bool) array_filter($values)], // «нет» в базе не хранится: не заполнено и есть «нет»
                 default => array_map(fn ($value) => mb_substr($value, 0, 255), $values),
             };
-            $values = array_values(array_unique(in_array($field['kind'], ['content', 'section'], true) ? array_map('intval', $values) : $values, SORT_REGULAR));
+            $values = array_values(array_unique(in_array($field['kind'], self::LINKS, true) ? array_map('intval', $values) : $values, SORT_REGULAR));
             sort($values);
             $result[$name] = $values;
         }
@@ -415,7 +443,7 @@ final class Properties
 
             return;
         }
-        if (in_array('current', $values, true) && $field['kind'] !== 'content' && $field['kind'] !== 'section') {
+        if (in_array('current', $values, true) && !in_array($field['kind'], self::LINKS, true)) {
             throw new BlockError('param.filter', "Поле $name — не ссылка: current отбирает по открытой записи или разделу");
         }
         $found = (new Query)->select('element_id')->from($this->valueTable)->andWhere(['property_id' => $field['ids']]);
@@ -450,10 +478,40 @@ final class Properties
                     ? (int) ($context->page->section?->id ?? throw new BlockError('current.missing', 'На этой странице нет открытого раздела'))
                     : (int) Sections::find($value, (int) $context->site->id)->id, $values)]);
                 break;
+            case 'link':
+                $found->andWhere(['value_enum' => $this->named($field['target'], $values, $name, $context)]);
+                break;
             default:
                 throw new BlockError('param.filter', "По полю $name отбирать нельзя");
         }
         $query->andWhere([$owner => $found]);
+    }
+
+    /**
+     * Есть ли записи другого пакета, названные в отборе: опечатка в коде видна до публикации. current и same зависят от страницы.
+     *
+     * @throws BlockError
+     */
+    public function assertFilter(string $name, array $values, SourceContext $context): void
+    {
+        [, $field] = $this->field($name) ?? [null, null];
+        $values = array_values(array_diff($values, ['current', 'same']));
+        if ($field && $field['kind'] === 'link' && $values) {
+            $this->named($field['target'], $values, $name, $context);
+        }
+    }
+
+    /** @return list<int> записи другого пакета */
+    private function named(string $target, array $values, string $name, SourceContext $context): array
+    {
+        $source = $context->linkSource($target) ?? throw new BlockError('param.filter', "Поле $name заполняет пакет, которого на сайте нет");
+        $refs = array_values(array_diff($values, ['current']));
+        $ids = $refs ? $source->ids($refs, $context) : [];
+        if ($refs !== $values) {
+            $ids[] = $source->current($context) ?? throw new BlockError('current.missing', "На этой странице не открыта запись, на которую ссылается поле $name");
+        }
+
+        return $ids;
     }
 
     /** Записи, на которые ссылается поле: номера, коды или открытая сейчас. */

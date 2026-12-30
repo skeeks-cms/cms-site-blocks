@@ -52,6 +52,18 @@ trait ListTrait
         }
     }
 
+    /** Записи других пакетов, названные в отборе, есть. @return array{} замечаний нет, ошибка — BlockError */
+    private function checkFilters(array $params, Properties $properties, SourceContext $context): array
+    {
+        foreach ($params as $name => $values) {
+            if (str_starts_with($name, 'filter-')) {
+                $properties->assertFilter(substr($name, 7), (array) $values, $context);
+            }
+        }
+
+        return [];
+    }
+
     /** Основной раздел записи или дополнительный. */
     private function inSection(ActiveQuery $query, string $table, CmsTree $section, bool $deep): void
     {

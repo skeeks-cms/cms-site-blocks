@@ -13,7 +13,7 @@ use skeeks\siteblocks\template\Type;
  * Показываются записи этого сайта, включённые, со сроком публикации «сейчас». Запись с собственным доступом
  * (is_access_check_element) — только тому, кому он выдан, и такой блок в общий кеш не попадает.
  */
-final class ContentSource implements SourceInterface, PageParams, CountedSource
+final class ContentSource implements SourceInterface, PageParams, CountedSource, CheckedParams
 {
     use ListTrait;
 
@@ -73,6 +73,11 @@ final class ContentSource implements SourceInterface, PageParams, CountedSource
             $own = Properties::content($siteId, ContentTypes::get($params['content'], $context)['id'], $context);
             $own->assertSame((string) $field, $contentId === null ? null : Properties::content($siteId, $contentId, $context));
         }
+    }
+
+    public function check(array $params, SourceContext $context): array
+    {
+        return isset($params['content']) ? $this->checkFilters($params, Properties::content((int) $context->site->id, ContentTypes::get($params['content'], $context)['id'], $context), $context) : [];
     }
 
     private function select(array $params, SourceContext $context): CmsContentElementActiveQuery
