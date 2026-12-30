@@ -40,7 +40,7 @@ return [
     'товары: чужой сайт в проверке номера' => [$PS, "'e.cms_site_id' => \$context->site->id, ", '', 'product', 'product.refusals'],
     'товары: скрытый без совета' => [$PS, 'return $hidden ? ', 'return false ? ', 'product', 'product.refusals'],
     'товары: current сверяется до показа' => [$PS, "\$name === 'exclude' || !in_array('current', (array)\$value, true)", 'true', 'product', 'product.refusals'],
-    'товары: сайт без магазина' => [$SP, "\$id && \\Yii::\$app->skeeks->site->shopSite ? \$id", '$id ? $id', 'product', 'product.refusals'],
+    'товары: сайт без магазина' => [$SP, 'if (!isset(\Yii::$app->skeeks->site->shopSite)) {', 'if (false) {', 'product', 'product.refusals'],
     'товары: выключенная коллекция' => [$PS, "['c.is_active' => 1, ", '[', 'product', 'product.links'],
     'товары: коллекция не первая' => [$PS, "'c.priority' => SORT_ASC, ", "'c.priority' => SORT_DESC, ", 'product', 'product.links'],
     'товары: выключенный бренд в карточке' => [$PS, "ShopBrand::find()->andWhere(['id' => \$ids, 'is_active' => 1])", "ShopBrand::find()->andWhere(['id' => \$ids])", 'product', 'product.links'],

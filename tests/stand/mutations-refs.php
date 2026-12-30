@@ -76,6 +76,8 @@ return [
     'показатели: без срока' => [$ST, "['stats'], \$counts->until()", "['stats']", 'refs', 'refs.age'],
     'раздел: число пустое' => [$SC, '$sections[$id] ?? 0', '$sections[$id] ?? 1', 'refs', 'refs.section'],
     'поле соседа: не названо, а спрошено' => [$MF, '$fields and $result[] = [$source, $fields];', '$result[] = [$source, array_keys($source->fields($context))];', 'refs', 'refs.section'],
+    'поле соседа: о полях спрошено зря' => [$MF, '$fields = $fields ? array_values(', '$fields = true ? array_values(', 'refs', 'refs.fields'],
+    'поле раздела: сайт без магазина' => [$SP, 'if (!isset(\Yii::$app->skeeks->site->shopSite)) {', 'if (!\Yii::$app->skeeks->site->shopSite) {', 'refs', 'refs.section'],
     'поле соседа: перебивает своё' => ['source/SectionRecords.php', '] + ($more[$id] ?? []);', ']; $rows[$id] = ($more[$id] ?? []) + $rows[$id];', 'refs', 'refs.fields'],
     'поле соседа: метки потеряны' => [$MF, 'array_push($tags, ...$more);', '', 'refs', 'refs.fields'],
     'поле соседа: хранить нельзя, а хранят' => ['source/SectionRecords.php', 'return $more === null ? null : [...$tags, ...$more];', 'return [...$tags, ...($more ?? [])];', 'refs', 'refs.fields'],

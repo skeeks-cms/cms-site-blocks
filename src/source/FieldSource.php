@@ -12,7 +12,10 @@ use skeeks\siteblocks\template\Type;
  */
 interface FieldSource
 {
-    /** Какие поля есть на этом сайте. Совпавшее с полем самой записи не добавится. @return array<string, Type> */
+    /** Все поля источника, какие бывают. По ним видно, назвал ли их шаблон, ещё до вопросов к данным. @return list<string> */
+    public static function names(): array;
+
+    /** Какие из них есть на этом сайте. Совпавшее с полем самой записи не добавится. @return array<string, Type> */
     public function fields(SourceContext $context): array;
 
     /**

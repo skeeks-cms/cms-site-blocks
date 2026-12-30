@@ -54,8 +54,8 @@ final class MoreFields
     {
         $result = [];
         foreach (self::sources($kind) as $source) {
-            $fields = array_values(array_filter(array_keys($source->fields($context)),
-                fn ($field) => (bool) array_filter($paths, fn ($path) => $context->uses(ContentRecords::join($path, $field)))));
+            $fields = array_values(array_filter($source::names(), fn ($field) => (bool) array_filter($paths, fn ($path) => $context->uses(ContentRecords::join($path, $field)))));
+            $fields = $fields ? array_values(array_intersect($fields, array_keys($source->fields($context)))) : [];
             $fields and $result[] = [$source, $fields];
         }
 

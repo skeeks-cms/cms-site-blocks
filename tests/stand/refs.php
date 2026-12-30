@@ -64,18 +64,19 @@ $make = function (int $n, array $x = [], array $p = [], ?float $price = 1000, ar
 $truth = function (int $n) use ($db, $sites, $content): array {
     $site = $sites[$n];
     $all = fn (string $q) => $db->createCommand($q)->queryAll();
+    $own = "(SELECT id FROM cms_content_element WHERE cms_site_id IN (".implode(',', $sites).')) e';
     $settings = $all("SELECT * FROM shop_site WHERE id=$site")[0];
     $trees = array_column($all("SELECT * FROM cms_tree WHERE cms_site_id=$site"), null, 'id');
     $storeOk = [];
     foreach ($all("SELECT * FROM shop_store WHERE cms_site_id=$site") as $s) { $storeOk[$s['id']] = !$s['is_supplier'] || (int) $settings['is_show_product_only_quantity'] === 2; }
     $stock = $price = $variants = $places = $sets = [];
-    foreach ($all('SELECT * FROM shop_store_product') as $r) { if ($r['quantity'] > 0 && ($storeOk[$r['shop_store_id']] ?? false)) { $stock[$r['shop_product_id']] = true; } }
-    foreach ($all('SELECT * FROM shop_product_price') as $r) { if ($r['price'] > 0) { $price[$r['product_id']] = true; } }
-    foreach ($all('SELECT id, offers_pid FROM shop_product WHERE offers_pid IS NOT NULL') as $r) { $variants[$r['offers_pid']][] = $r['id']; }
-    foreach ($all('SELECT * FROM cms_content_element_tree') as $r) { $places[$r['element_id']][] = $r['tree_id']; }
-    foreach ($all('SELECT * FROM shop_product2collection') as $r) { $sets[$r['shop_product_id']][] = $r['shop_collection_id']; }
+    foreach ($all("SELECT t.* FROM shop_store_product t JOIN $own ON e.id=t.shop_product_id") as $r) { if ($r['quantity'] > 0 && ($storeOk[$r['shop_store_id']] ?? false)) { $stock[$r['shop_product_id']] = true; } }
+    foreach ($all("SELECT t.* FROM shop_product_price t JOIN $own ON e.id=t.product_id") as $r) { if ($r['price'] > 0) { $price[$r['product_id']] = true; } }
+    foreach ($all("SELECT t.id, t.offers_pid FROM shop_product t JOIN $own ON e.id=t.id WHERE t.offers_pid IS NOT NULL") as $r) { $variants[$r['offers_pid']][] = $r['id']; }
+    foreach ($all("SELECT t.* FROM cms_content_element_tree t JOIN $own ON e.id=t.element_id") as $r) { $places[$r['element_id']][] = $r['tree_id']; }
+    foreach ($all("SELECT t.* FROM shop_product2collection t JOIN $own ON e.id=t.shop_product_id") as $r) { $sets[$r['shop_product_id']][] = $r['shop_collection_id']; }
     $result = ['total' => 0, 'brands' => [], 'collections' => [], 'sections' => [], 'in' => []];
-    foreach ($all("SELECT e.*, p.product_type, p.brand_id FROM cms_content_element e JOIN shop_product p ON p.id=e.id WHERE e.content_id=$content") as $row) {
+    foreach ($all("SELECT e.*, p.product_type, p.brand_id FROM cms_content_element e JOIN shop_product p ON p.id=e.id WHERE e.content_id=$content AND e.cms_site_id IN (".implode(',', $sites).')') as $row) {
         $hasStock = isset($stock[$row['id']]);
         foreach ($variants[$row['id']] ?? [] as $variant) { $hasStock = $hasStock || isset($stock[$variant]); }
         if ((int) $row['cms_site_id'] !== $site || $row['active'] !== 'Y' || $row['product_type'] === 'offer' || ($row['published_at'] && $row['published_at'] > time()) || ($row['published_to'] && $row['published_to'] < time())
@@ -277,7 +278,7 @@ test('refs.stats', function () use ($run, $setting, $db, $sites, $P, $make) {
     same('пусто', $run('stats', '', 'rf-s'), 'товаров нет — нет и чисел');
     $db->createCommand()->update('{{%cms_content_element}}', ['active' => 'Y'], ['cms_site_id' => $sites[0], 'id' => array_diff_key($P, ['hidden' => 1])])->execute();
 });
-test('refs.section', function () use ($run, $n0, $db, $setting, &$last, $enter, $P) {
+test('refs.section', function () use ($context, $run, $n0, $db, $setting, &$last, $enter, $P) {
     view('rf-t', 'section', ['item' => '<div>{{ item.name }}={{ item.products_count }}{% for sub in item.items %} [{{ sub.name }}={{ sub.products_count }}]{% endfor %} </div>', 'wrapper' => '<div>{{ items }}</div>']);
     same('Столы=2 [Обеденные=1] Стулья=4', $run('section', 'parent="catalog"', 'rf-t'));
     view('rf-m', 'menu', ['item' => '<div>{{ item.name }}={{ item.products_count }}{% for sub in item.items %} [{{ sub.name }}={{ sub.products_count }}{% for x in sub.items %} ({{ x.name }}={{ x.products_count }}){% endfor %}]{% endfor %} </div>', 'wrapper' => '<div>{{ items }}</div>']);
@@ -290,6 +291,13 @@ test('refs.section', function () use ($run, $n0, $db, $setting, &$last, $enter, 
     $setting(['is_show_product_only_quantity' => 1]);
     same('Столы=1 [Обеденные=1] Стулья=3', $run('section', 'parent="catalog"', 'rf-t'));
     $setting(['is_show_product_only_quantity' => 0]);
+    // Модель сайта без магазина (консоль, ядро): поля нет, а остальные шаблоны работают.
+    $bare = skeeks\cms\models\CmsSite::findOne($n0['root']->cms_site_id);
+    if (!method_exists($bare, 'getShopSite')) {
+        Fixture::enter($bare);
+        same([], (new skeeks\cms\shop\blocks\SectionCounts)->fields($context()));
+        $enter();
+    }
     // Поле не названо — о числах никто не спрашивает.
     view('rf-plain', 'section', ['item' => '{{ item.name }} ']);
     $enter();
@@ -310,8 +318,10 @@ final class RefsField implements FieldSource
 {
     public static ?array $tags = [];
     public static array $asked = [];
+    public static int $told = 0;
     public static int $until = 0;
-    public function fields(SourceContext $context): array { return ['size' => Type::int()->about('Размер'), 'color' => Type::string(), 'name' => Type::string()]; }
+    public static function names(): array { return ['size', 'color', 'name']; }
+    public function fields(SourceContext $context): array { self::$told++; return ['size' => Type::int()->about('Размер'), 'color' => Type::string(), 'name' => Type::string()]; }
     public function values(array $ids, array $fields, SourceContext $context): array { self::$asked[] = [count($ids), $fields]; self::$until and $context->expire(self::$until); return array_map(fn ($id) => ['size' => 7, 'color' => 'x', 'name' => 'НЕЛЬЗЯ'], array_combine($ids, $ids)); }
     public function tags(array $fields, SourceContext $context): ?array { return self::$tags ?? $context->live('сосед не даёт хранить'); }
 }
@@ -319,12 +329,17 @@ test('refs.fields', function () use ($run, &$last) {
     $was = Yii::$app->params['siteBlocks']['fields'];
     Yii::$app->params['siteBlocks']['fields'] = ['section' => ['x' => RefsField::class, 'off' => null]];
     try {
+        view('rf-plain', 'section', ['item' => '{{ item.id }}{{ item.code }} ']);
         view('rf-x', 'section', ['item' => '{{ item.name }}{{ item.size }}{% for sub in item.items %}[{{ sub.size }}]{% endfor %} ']);
         same('Столы7[7] Стулья7', $run('section', 'parent="catalog"', 'rf-x'), 'своё название — у раздела');
         same([[3, ['size', 'name']]], RefsField::$asked, 'один вопрос на блок и только названное');
         ok(!$last->cached, 'собран');
         $run('section', 'parent="catalog"', 'rf-x', false);
         ok($last->cached, 'из кеша');
+        $run('section', 'parent="catalog"', 'rf-plain');
+        [RefsField::$told, RefsField::$asked] = [0, []];
+        $run('section', 'parent="catalog"', 'rf-plain', false);
+        same([0, []], [RefsField::$told, RefsField::$asked], 'поле не названо — показ из кеша соседа не спрашивает');
         // Метка соседа сбрасывает, срок — кончается.
         RefsField::$tags = ['refs-x'];
         $run('section', 'parent="catalog"', 'rf-x');

@@ -43,7 +43,7 @@ HTML-поле записи, где теги вложены глубже 200 ур
 
 | Параметр | Где | Что |
 |---|---|---|
-| `type` | везде, обязателен | источник: `content`, `section`, `menu`, `contacts`; с модулем `skeeks/cms-module-form2` новее 3.0.2.17 — ещё `form`, с магазином `skeeks/cms-shop` новее 3.2.7.59 — `product` |
+| `type` | везде, обязателен | источник: `content`, `section`, `menu`, `contacts`; с модулем `skeeks/cms-module-form2` новее 3.0.2.17 — ещё `form`, с магазином `skeeks/cms-shop` новее 3.2.7.59 — `product`, новее 3.2.7.60 — ещё `brand`, `collection` и `stats` (их параметры — в «Бренды, коллекции и показатели магазина») |
 | `view` | везде | код шаблона; не указан — берётся место, см. ниже |
 | `from`, `until` | везде | срок показа: `2026-10-01` или `2026-10-01 12:30`, время сайта — то, которым сайт печатает даты (`formatter.timeZone`; не задано — `timeZone` приложения). Момент `until` уже не входит |
 | `min-items` | везде | набралось меньше — то же, что пустой список |
@@ -116,6 +116,31 @@ HTML-поле записи, где теги вложены глубже 200 ур
 - Готового HTML в кеше нет: цена и остаток меняются мимо моделей и у посетителей разные. Товары считаются при каждом показе, число запросов от числа товаров не зависит.
 
 Готовые образцы без скриптов — `products-slider`, `products-grid` и `products-sale` (только товары со скидкой) с фрагментом `product-card`: `cms_view_source_get` с `source=product` и `example=products-slider`; остальные приходят в том же ответе, в `also`.
+
+## Бренды, коллекции и показатели магазина
+
+```html
+<sx-block type="collection" view="collections-slider" sort="popular" limit="10"></sx-block>
+<sx-block type="brand" view="brand-logos" has="logo" min-products="3" limit="24"></sx-block>
+<sx-block type="stats" view="shop-numbers"></sx-block>
+```
+
+Блоки даёт `skeeks/cms-shop` новее 3.2.7.60. Выводятся только те бренды и коллекции, у которых есть товары, показанные сейчас на этом сайте: справочники магазина общие на всю установку, и чужое не выйдет ни отбором, ни по номеру.
+
+| | `collection` | `brand` |
+|---|---|---|
+| Поля | `id`, `code`, `name`, `url`, `image`, `images`, `intro`, `labels` (`id`, `text`, `color`), `brand` (с `country`), `products_count` | `id`, `code`, `name`, `url`, `logo`, `intro`, `country`, `site_url`, `products_count`, `collections_count` |
+| Отбор | `brand`, `section`, `ids`, `exclude`, `has="image"`, `min-products` | `country` (код из двух букв), `section`, `ids`, `exclude`, `has="logo"`, `min-products` |
+| `sort` | `own`, `popular`, `new`, `name`, `products` | `own`, `name`, `products` |
+
+- `own` — поле «Сортировка», затем название. `products` — где больше товаров. У брендов просмотров нет, поэтому нет и `popular`.
+- `section` — те, чьи товары есть в разделе или его подразделах. `products_count` при этом прежний: сколько товаров по всему сайту, столько же посетитель увидит на странице бренда.
+- `stats` — один элемент: `products`, `brands`, `collections`, `sections`. Товаров нет — блок пустой.
+- Число товаров есть и у раздела: `item.products_count` в `section` и `menu`. Ноль в условии — истина, поэтому пишут `{% if item.products_count > 0 %}`. Слово в нужной форме — `{{ item.products_count | plural: "товар", "товара", "товаров" }}`.
+- Название, картинка, выключение, порядок и метки меняются сразу, числа — не позже чем через десять минут, порядок `popular` — через пять.
+- Номер, которого нет, — отказ до публикации. Запись есть, но без показанных товаров, — предупреждение `brand.hidden` или `collection.hidden`.
+
+Готовые образцы без скриптов: `collections-slider`, `collections-grid`, `brand-logos`, `shop-numbers`.
 
 ## Форма заявки
 
@@ -594,6 +619,14 @@ $store->advice($view, $version);             // советы: h1, нет ссы�
 Источник, чьи записи меняются мимо моделей (обмен, прямые запросы), реализует `skeeks\siteblocks\source\SignedSource`: `ids()` — номера записей, `signature()` — подпись всего, от чего зависит их вид, `visible()` — какие из них ещё подходят, `loadIds()` — загрузка готового
 состава, `prepare()` — что завести до сборки. Сборка идёт на снимке базы, поэтому в этих методах, кроме `prepare()`, писать в базу нельзя. Готовый блок показывается, пока подпись совпадает, и собирается заново сразу, как она изменилась. Что у посетителей бывает разным, источник кладёт в `CacheRule::$variant`; не может ответить точно — отвечает `null`, и блок не хранится.
 
+Данные верны не навсегда (число посчитано заранее) — источник говорит об этом: `$context->expire($until)`. Готовый блок дольше не хранится.
+
+Поле к разделам сайта другой пакет добавляет классом `skeeks\siteblocks\source\FieldSource`: `names()` — имена, `fields()` — виды полей на этом сайте, `values()` — значения разом для всех разделов, `tags()` — метки кеша или `null`, если хранить нельзя. Поле появляется в `section`, `menu` и у раздела записи; не названо в шаблоне — источник не спрашивают.
+
+```php
+'params' => ['siteBlocks' => ['fields' => ['section' => ['shop' => \skeeks\cms\shop\blocks\SectionCounts::class]]]],
+```
+
 Источник, который отдаёт не записи, а готовый HTML (форма), реализует `skeeks\siteblocks\source\HtmlSourceInterface` и подключается той же настройкой: `params()`, `html()`, `check()` — проверка до публикации и советы, `sample()` — из каких
 тегов он состоит, `offers()` — что можно поставить на этом сайте. Значения параметров экранирует источник. Шаблонов, полей и кеша у него нет. Прежние источники менять не нужно.
 
@@ -636,7 +669,7 @@ SX_STAND=sxcs SX_PORT=8104 bash tests/run.sh           # свой стенд р�
 SX_STAND=sxcs bash tests/stand/quick.sh api sets       # только названные наборы на поднятом стенде, для работы
 ```
 
-Стенду нужны ещё worktree `cms-mcp` (`SX_MCP`), `cms-search` (`SX_SEARCH`), `cms-shop` (`SX_SHOP`) и `theme-unify-shop` (`SX_SHOP_THEME`). `product` — товары, кнопки и `skip`, `product_rest` — они же через HTTP, `mutate_product` и `mutate_buttons` — поломки. `admin`, `search` — экран «Секции», копия раздела, поиск; `arest` — они же через HTTP; `mutate_admin` — их намеренные поломки.
+Стенду нужны ещё worktree `cms-mcp` (`SX_MCP`), `cms-search` (`SX_SEARCH`), `cms-shop` (`SX_SHOP`) и `theme-unify-shop` (`SX_SHOP_THEME`). `refs` — бренды, коллекции, показатели и числа товаров, `product` — товары, кнопки и `skip`, `product_rest` — они же через HTTP, `mutate_product` и `mutate_buttons` — поломки. `admin`, `search` — экран «Секции», копия раздела, поиск; `arest` — они же через HTTP; `mutate_admin` — их намеренные поломки.
 Посмотреть экран глазами: `docker exec <стенд>-php php /app/new/vendor/skeeks/cms-site-blocks/tests/stand/example.php <порт>` — страница-пример и адреса со входом. `api`, `sets`, `race`, `core`, `crop` — шаблоны через API, набор, гонки процессов, точки ядра, картинки; `rest` — весь путь через HTTP с
 ключом OAuth и ссылками просмотра; `neighbors` — прежние наборы ядра и `cms-mcp`; `mutate_sets`, `mutate_race` и `mutate_preview` — намеренные поломки. `assets` — общие CSS и JS, скрипты, палитра, право. `edges` — закрытые страницы, ключ без права чтения, правки одновременно, отказ базы, реплика, враждебные тексты.
 `record` — своя страница записи, `records` — она же через HTTP против прежнего ядра, `bench_record` — её скорость, `mutate_record` — поломки. `same` — отбор «как у открытой записи», `places` — места через API и набором, `prace` — они же
