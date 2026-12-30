@@ -458,8 +458,9 @@ test('bfields.core', function () use ($api, $dealer, $B, $key, $F, $dealers, $db
     same($gone, $api('cms_content_element_update', ['id' => $id, 'name' => 'Ядро 2'])['properties']['mainBrand'], 'правка другого поля');
     // Поиск ядра по полю: номер совпадает с номером записи, раздела и варианта, а вид — нет.
     $handler = new skeeks\cms\eavqueryfilter\CmsEavQueryFilterHandler(['baseQuery' => CmsContentElement::find()->andWhere(['content_id' => $dealers])]);
-    $handler->initRPByQuery($handler->getRPQuery()->andWhere(['cmap.cms_content_id' => $dealers]));
-    $properties = array_column(array_map(fn ($p) => ['id' => $p->id, 'p' => $p], $handler->getRPQuery()->andWhere(['cmap.cms_content_id' => $dealers])->all()), 'p', 'id');
+    $own = skeeks\cms\models\CmsContentProperty::find()->andWhere(['id' => array_values($F)]);
+    $handler->initRPByQuery($own);
+    $properties = (clone $own)->indexBy('id')->all();
     same([], $handler->getOprionsByRp($properties[$F['brands']]), 'фильтр каталога этого поля не предлагает');
     CmsContentElement::findOne($id)->delete();
 });
