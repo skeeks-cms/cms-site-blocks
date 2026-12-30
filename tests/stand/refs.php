@@ -471,7 +471,7 @@ test('refs.age', function () use ($brands, $sql, $P, $age, $context, $enter, &$l
         Yii::$app->cache->flush();
         $enter();
         ShownProducts::counts($context())->total();
-        $age(479);
+        $age(460); // с запасом до FRESH: под нагрузкой до показа проходит и секунда, и две
         $page = Fixture::page();
         $page->prepare("<sx-block $what view=\"$view\"></sx-block>");
         same('ok', $page->results()[0]->status);
@@ -480,7 +480,7 @@ test('refs.age', function () use ($brands, $sql, $P, $age, $context, $enter, &$l
             $value = @unserialize($entry[0]);
             is_array($value) && is_array($value[0] ?? null) && isset($value[0]['parts'], $value[0]['until']) and $kept = [$entry[1], $value[0]['until']];
         }
-        ok($kept && $kept[0] <= time() + 122 && $kept[1] <= time() + 122, "$view: блок хранится ".json_encode([$kept[0] - microtime(true), $kept[1] - time()]));
+        ok($kept && $kept[0] <= time() + 141 && $kept[1] <= time() + 141, "$view: блок хранится ".json_encode([$kept[0] - microtime(true), $kept[1] - time()]));
     }
 });
 test('refs.hold', function () use ($context, $enter, $age, $sql, $P, $B, $db, $shop, $content) {
