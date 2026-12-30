@@ -15,7 +15,7 @@ final class PagePart
     /** Описание для поисковиков: столько же берёт штатная страница. */
     private const DESCRIPTION = 250;
 
-    /** @param array<string, string> $args */
+    /** @param array<string, string|bool> $args */
     public function __construct(public readonly string $name, public readonly array $args) {}
 
     /** Крошки и микроразметка. Полный текст (text) готовит сам показ: его ещё нужно проверить на незакрытые теги. */

@@ -59,6 +59,10 @@ final class AreaAdvice
                 and $say('area.menu', 'Меню одно на все экраны: отдельную мобильную шапку тема не добавляет. Если на телефоне оно не сворачивается вашими css и js, поставьте готовую часть {% part "mobile-menu" %} или второй блок menu для телефона');
         }
         in_array('search', $this->check->parts, true) && !AreaPart::hasSearch() and $say('part.search', 'Поиска на сайте нет: часть «search» ничего не выведет');
+        foreach ($this->check->partArgs as $name => $places) {
+            $problem = MoreParts::problem((string) $name, $places[0], $this->context);
+            $problem === null or $say("part.$name", "Часть «{$name}» сейчас ничего не выведет: $problem");
+        }
         $logos = array_intersect(array_map(fn ($name) => "site.$name", SiteLogos::NAMES), array_map(fn ($use) => implode('.', array_slice(explode('.', $use), 0, 2)), $this->check->uses));
         $logos && array_diff_key(array_flip($logos), array_filter(array_combine(array_map(fn ($name) => "site.$name", SiteLogos::NAMES), SiteLogos::of($this->context))))
             and $say('area.logo', implode(' и ', $logos).': логотипа нет ни в настройках темы, ни у сайта (главная картинка). Загрузите его или выведите название: {% if site.logo %}…{% else %}{{ site.name }}{% endif %}');

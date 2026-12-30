@@ -1,0 +1,38 @@
+.shop-foot { background: var(--site-color-bg-alt, #f5f5f5); color: var(--site-color-text, #333); }
+.shop-foot__row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px 48px; box-sizing: border-box; max-width: 1280px; margin: 0 auto; padding: 32px 20px; }
+.shop-foot__row > div { display: grid; gap: 8px; align-content: start; }
+.shop-foot .shop-menu { display: block; }
+.shop-foot .shop-menu a { padding: 4px 0; }
+.shop-foot__legal { margin: 0; font-size: .875rem; }
+.shop-foot__legal a { color: inherit; }
+/* Панель снизу занимает своё место в конце страницы, поэтому подвал не закрыт. Панель сбоку отодвигает страницу. Ниже окон, корзины темы и плашки cookie. */
+.shop-panel { --panel-size: 64px; }
+.shop-panel__box { position: fixed; z-index: 90; display: flex; box-sizing: border-box; border: 0 solid rgba(128, 128, 128, .3); background: var(--site-color-bg, #fff); color: var(--site-color-text, #333); box-shadow: 0 0 16px rgba(0, 0, 0, .1); }
+.shop-panel .shop-action { flex-direction: column; gap: 2px; box-sizing: border-box; min-width: 56px; min-height: 60px; }
+.shop-panel .shop-action > [class$="__label"], .shop-panel .shop-action > [class$="__total"] { max-width: 100%; overflow: hidden; font-size: 10px; font-weight: 400; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.shop-panel .shop-action > [class$="__count"] { top: 4px; }
+.shop-panel .sx-part-cart:has(> .sx-part-cart__total:not([hidden])) > .sx-part-cart__label { display: none; }
+@media (max-width: 767px) {
+  .shop-panel--phone-none { display: none; }
+  .shop-panel--phone-bottom { height: calc(var(--panel-size) + env(safe-area-inset-bottom, 0px)); }
+  .shop-panel--phone-bottom .shop-panel__box { right: 0; bottom: 0; left: 0; justify-content: space-evenly; padding-bottom: env(safe-area-inset-bottom, 0px); border-top-width: 1px; }
+  body:has(.shop-panel--phone-bottom) .sx-legal-cookie { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  body:has(.shop-panel--phone-bottom) .js-go-to { margin-bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+  .shop-panel--phone-left .shop-panel__box, .shop-panel--phone-right .shop-panel__box { top: 50%; flex-direction: column; width: var(--panel-size); padding: 8px 0; border-width: 1px; transform: translateY(-50%); }
+  .shop-panel--phone-left .shop-panel__box { left: 0; border-left-width: 0; border-radius: 0 12px 12px 0; }
+  .shop-panel--phone-right .shop-panel__box { right: 0; border-right-width: 0; border-radius: 12px 0 0 12px; }
+  body:has(.shop-panel--phone-left) { padding-left: 64px; }
+  body:has(.shop-panel--phone-right) { padding-right: 64px; }
+}
+@media (min-width: 768px) {
+  .shop-panel--desktop-none { display: none; }
+  .shop-panel--desktop-bottom { height: calc(var(--panel-size) + env(safe-area-inset-bottom, 0px)); }
+  .shop-panel--desktop-bottom .shop-panel__box { right: 0; bottom: 0; left: 0; justify-content: space-evenly; padding-bottom: env(safe-area-inset-bottom, 0px); border-top-width: 1px; }
+  body:has(.shop-panel--desktop-bottom) .sx-legal-cookie { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  body:has(.shop-panel--desktop-bottom) .js-go-to { margin-bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+  .shop-panel--desktop-left .shop-panel__box, .shop-panel--desktop-right .shop-panel__box { top: 50%; flex-direction: column; width: var(--panel-size); padding: 8px 0; border-width: 1px; transform: translateY(-50%); }
+  .shop-panel--desktop-left .shop-panel__box { left: 0; border-left-width: 0; border-radius: 0 12px 12px 0; }
+  .shop-panel--desktop-right .shop-panel__box { right: 0; border-right-width: 0; border-radius: 12px 0 0 12px; }
+  body:has(.shop-panel--desktop-left) { padding-left: 64px; }
+  body:has(.shop-panel--desktop-right) { padding-right: 64px; }
+}

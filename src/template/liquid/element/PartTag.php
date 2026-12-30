@@ -5,6 +5,7 @@ use Keepsuit\Liquid\Parse\TagParseContext;
 use Keepsuit\Liquid\Parse\TokenType;
 use Keepsuit\Liquid\Render\RenderContext;
 use Keepsuit\Liquid\Tag;
+use skeeks\siteblocks\page\MoreParts;
 use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\template\liquid\HtmlSamples;
 use skeeks\siteblocks\template\liquid\Scope;
@@ -18,7 +19,9 @@ use skeeks\siteblocks\template\TemplateError;
 class PartTag extends Tag
 {
     /** Подпись: простой текст. */
-    protected const TEXT = 'text';
+    public const TEXT = 'text';
+    /** Да или нет: true и false без кавычек. */
+    public const FLAG = 'flag';
     /** Раздел сайта: код, путь или номер. */
     protected const SECTION = 'section';
     /** Дополнительное поле записи: код. */
@@ -33,12 +36,24 @@ class PartTag extends Tag
     private const AREA = 'ставится только в шаблоне шапки или подвала';
 
     public string $part = '';
-    /** @var array<string, string> */
+    /** @var array<string, string|bool> */
     public array $args = [];
 
     public static function tagName(): string
     {
         return 'part';
+    }
+
+    /** Части, которые ставятся здесь: имя => параметры. */
+    public static function parts(): array
+    {
+        return static::PARTS;
+    }
+
+    /** Почему часть здесь не ставится; null — такой нет вовсе. */
+    protected static function elsewhere(string $name): ?string
+    {
+        return static::ELSEWHERE[$name] ?? (isset(MoreParts::all()[$name]) ? self::AREA : null);
     }
 
     public function parse(TagParseContext $context): static
@@ -48,34 +63,36 @@ class PartTag extends Tag
         }
         $params = $context->params;
         $name = $params->isEnd() ? null : $params->expression();
-        if (is_string($name) && isset(static::ELSEWHERE[$name])) {
-            throw new TemplateError('part.unknown', "Готовая часть «{$name}» ".static::ELSEWHERE[$name]);
+        $parts = static::parts();
+        if (is_string($name) && !isset($parts[$name]) && ($why = static::elsewhere($name)) !== null) {
+            throw new TemplateError('part.unknown', "Готовая часть «{$name}» $why");
         }
-        if (!is_string($name) || !isset(static::PARTS[$name])) {
-            throw new TemplateError('part.unknown', (is_string($name) ? 'Готовой части «'.mb_substr($name, 0, 40).'» нет' : 'Имя готовой части пишется прямо, в кавычках').', есть: '.implode(', ', array_keys(static::PARTS)));
+        if (!is_string($name) || !isset($parts[$name])) {
+            throw new TemplateError('part.unknown', (is_string($name) ? 'Готовой части «'.mb_substr($name, 0, 40).'» нет' : 'Имя готовой части пишется прямо, в кавычках').', есть: '.implode(', ', array_keys($parts)));
         }
         $this->part = $name;
         while (!$params->isEnd()) {
             $params->consumeOrFalse(TokenType::Comma);
             $argument = $params->consume(TokenType::Identifier)->data;
-            if (!array_key_exists($argument, static::PARTS[$name]) || isset($this->args[$argument])) {
-                throw new TemplateError('part.argument', "Часть «{$name}»: нет параметра «{$argument}» или он указан дважды".(static::PARTS[$name] ? ', есть: '.implode(', ', array_keys(static::PARTS[$name])) : ', параметров у неё нет'));
+            if (!array_key_exists($argument, $parts[$name]) || isset($this->args[$argument])) {
+                throw new TemplateError('part.argument', "Часть «{$name}»: нет параметра «{$argument}» или он указан дважды".($parts[$name] ? ', есть: '.implode(', ', array_keys($parts[$name])) : ', параметров у неё нет'));
             }
             $params->consume(TokenType::Colon);
             $value = $params->expression();
-            $values = static::PARTS[$name][$argument];
-            if (!is_string($value) || !self::fits($value, $values)) {
+            $values = $parts[$name][$argument];
+            if ($values === self::FLAG ? !is_bool($value) : !is_string($value) || !self::fits($value, $values)) {
                 throw new TemplateError('part.argument', "Часть «{$name}», параметр «{$argument}»: ".match ($values) {
                     null => 'класс CSS в кавычках, без вывода значений',
                     self::TEXT => 'простой текст в кавычках, от 1 до '.self::LABEL.' знаков, без HTML и вывода значений',
                     self::SECTION => 'код, путь или номер раздела в кавычках. Открытый раздел (current) здесь не годится: шапка одна на все страницы',
+                    self::FLAG => 'true или false, без кавычек',
                     self::FIELD => 'код дополнительного поля в кавычках, без props',
                     default => 'одно из '.implode(', ', $values).', в кавычках',
                 });
             }
             $this->args[$argument] = $value;
         }
-        foreach (static::PARTS[$name] as $argument => $values) {
+        foreach ($parts[$name] as $argument => $values) {
             is_array($values) and $this->args[$argument] ??= $values[0];
         }
 

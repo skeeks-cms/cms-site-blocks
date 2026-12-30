@@ -66,7 +66,7 @@ test('sarea.views', function () use ($save, $seen) {
     $codes = fn (array $answer, string $key = 'issues') => array_column($answer[$key] ?? [], 'code');
     $check = fn (string $item, string $purpose = 'header') => call('cms_view_validate', ['purpose' => $purpose, 'parts' => ['item' => $item]]);
     same(['html.open'], $codes($check('<header><div>x</div>')));
-    same(['part.unknown'], $codes($check('<header>{% part "cart" %}</header>')));
+    same(['part.unknown'], $codes($check('<header>{% part "basket" %}</header>')));
     same(['area.home'], $codes($check('<header>x</header>'), 'advice'));
     same(['area.policy'], $codes($check('<footer>x</footer>', 'footer'), 'advice'));
     ok(str_contains($check('<header>{% part "text" %}</header>')['issues'][0]['advice'], 'cms_view_source_list'), 'совет ведёт туда, где части названы');

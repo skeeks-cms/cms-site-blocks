@@ -1,0 +1,3 @@
+.shop-menu { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 0; list-style: none; }
+.shop-menu a { display: block; padding: 10px 0; color: inherit; text-decoration: none; }
+.shop-menu a:hover, .shop-menu .is-open > a { color: var(--site-color-primary, #333); }

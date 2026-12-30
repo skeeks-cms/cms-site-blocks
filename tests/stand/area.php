@@ -143,7 +143,7 @@ test('area.refusals', function () use ($store, $off, $code) {
     same('view.source', $code(fn () => $store()->create('h-x', 'x', 'menu', 'header')), 'источника у шапки нет');
     same('view.part', $code(fn () => $store()->addVersion($header, ['item' => 'x', 'wrapper' => '{{ items }}'])));
     same('view.part', $code(fn () => $store()->addVersion($header, ['item' => 'x'], '', ['t' => 'string'])));
-    foreach (['<header>' => 'html.open', '</header>' => 'html.close', '<header>{% if page.name %}<div>{% endif %}</header>' => 'html.close', '{{ item.name }}' => 'field.unknown', '{% part "cart" %}' => 'part.unknown', '{% part "mobile-menu", root: "net" %}' => 'part.argument', '' => 'view.item',
+    foreach (['<header>' => 'html.open', '</header>' => 'html.close', '<header>{% if page.name %}<div>{% endif %}</header>' => 'html.close', '{{ item.name }}' => 'field.unknown', '{% part "wishlist" %}' => 'part.unknown', '{% part "cart", total: "true" %}' => 'part.argument', '{% part "mobile-menu", root: "net" %}' => 'part.argument', '' => 'view.item',
         '{% part "mobile-menu", root: "blog/hidden" %}' => 'part.argument', '<script>x</script>' => 'html.tag', str_repeat('<sx-block type="menu" view="m"></sx-block>', 21) => 'limit.blocks', '<sx-block type="menu" colour="red"></sx-block>' => 'param.unknown', '<form>{% part "search" %}</form>' => 'html.nested'] as $text => $issue) {
         $says = refusal(fn () => areaView('h-bad', (string) $text));
         ok(str_starts_with($says, 'view.invalid') && in_array($issue, array_map(fn ($i) => $i->code, Fixture::page()->checkArea('header', ['item' => $text])), true), "$text: $says");

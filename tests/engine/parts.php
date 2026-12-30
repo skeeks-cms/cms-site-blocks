@@ -84,7 +84,7 @@ test('part.page.only', function () {
 });
 test('part.mark.foreign', function () {
     // Метку в данных никто не угадает, а угаданная без показанной части ничего не вставляет.
-    $mark = '<sx-abc-part-text></sx-abc-part-text>';
+    $mark = '<sx-abc-part-0></sx-abc-part-0>';
     $host = new PageHost(new TestHost, 'abc');
     $result = pageEngine()->render(template('<i>{{ item.name }}</i>{{ item.text | raw }}'), ['item' => item(['name' => $mark, 'text' => $mark])], $host);
     same([$result->html], $host->split($result->html), 'без части на странице метка — обычный текст');
@@ -152,7 +152,7 @@ test('area.part.list', function () {
     foreach (['text', 'breadcrumbs', 'schema', 'cart', 'favorites', 'compare', 'Search', 'mobile_menu'] as $name) {
         areaRefused('part.unknown', "{% part \"$name\" %}");
     }
-    foreach (['cart' => 'вместе с шаблонами магазина', 'breadcrumbs' => 'только в шаблоне страницы записи', 'net' => 'есть: search, login, mobile-menu'] as $name => $says) {
+    foreach (['cart' => 'даёт магазин', 'breadcrumbs' => 'только в шаблоне страницы записи', 'net' => 'есть: search, login, mobile-menu'] as $name => $says) {
         $message = (string) areaEngine([], true)->check(template("{% part \"$name\" %}"))->issues[0];
         ok(str_contains($message, $says), $message);
     }

@@ -11,7 +11,7 @@ use skeeks\siteblocks\template\TemplateError;
  */
 final class PageHost implements RenderHost
 {
-    /** @var array<string, array<string, string>> часть => её параметры */
+    /** @var list<array{0: string, 1: array<string, string|bool>}> часть и её параметры, по порядку в шаблоне */
     private array $parts = [];
 
     public function __construct(private readonly RenderHost $host, private readonly string $mark) {}
@@ -27,20 +27,21 @@ final class PageHost implements RenderHost
             return $this->host->element($name, $record, $args);
         }
         $part = $args['name'];
-        if (isset($this->parts[$part])) {
+        if (in_array($part, array_column($this->parts, 0), true) && !isset(MoreParts::all()[$part])) {
             throw new TemplateError('part.twice', "Готовая часть «{$part}» стоит на странице один раз");
         }
-        $this->parts[$part] = array_diff_key($args, ['name' => 1]);
+        $this->parts[] = [$part, array_diff_key($args, ['name' => 1])];
+        $tag = "sx-{$this->mark}-part-".array_key_last($this->parts);
 
-        return "<sx-{$this->mark}-part-$part></sx-{$this->mark}-part-$part>";
+        return "<$tag></$tag>";
     }
 
     /** @return list<string|PagePart> куски HTML и готовые части по порядку */
     public function split(string $html): array
     {
         $pieces = [];
-        foreach ($this->parts ? Pcre::split("~<sx-{$this->mark}-part-([a-z-]+)></sx-{$this->mark}-part-\\1>~", $html, -1, PREG_SPLIT_DELIM_CAPTURE) : [$html] as $i => $piece) {
-            $pieces[] = $i % 2 ? new PagePart($piece, $this->parts[$piece]) : $piece;
+        foreach ($this->parts ? Pcre::split("~<sx-{$this->mark}-part-(\d+)></sx-{$this->mark}-part-\\1>~", $html, -1, PREG_SPLIT_DELIM_CAPTURE) : [$html] as $i => $piece) {
+            $pieces[] = $i % 2 ? new PagePart(...$this->parts[(int) $piece]) : $piece;
         }
 
         return $pieces;

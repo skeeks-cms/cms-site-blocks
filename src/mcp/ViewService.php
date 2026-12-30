@@ -17,6 +17,7 @@ use skeeks\siteblocks\js\PageScript;
 use skeeks\siteblocks\SiteBlocks;
 use skeeks\siteblocks\source\ContentRecords;
 use skeeks\siteblocks\source\CurrentPage;
+use skeeks\siteblocks\page\MoreParts;
 use skeeks\siteblocks\source\HtmlSourceInterface;
 use skeeks\siteblocks\source\SectionRecords;
 use skeeks\siteblocks\source\SourceContext;
@@ -45,8 +46,9 @@ final class ViewService extends Service
         return ['items' => array_map(fn ($code) => ['source' => $code, 'title' => $this->blocks()->anySource($code)->title()], $this->blocks()->sourceCodes()),
             // У шапки и подвала источника нет, поэтому всё о них — здесь.
             'areas' => SiteBlocks::areAreasEnabled() ? ['message' => 'Шапка и подвал сайта — шаблоны с purpose=header и purpose=footer: одна часть item, источника нет. Меню и контакты ставятся блоками, HTML законченный. Назначаются местом: cms_view_place_set с place=header или footer.',
-                'fields' => self::COMMON, 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => AreaPartTag::PARTS,
-                'example' => ['item' => '<header class="head"><a href="{{ site.url }}">{% if site.logo %}<img src="{{ site.logo | thumb: 400, 100 }}" alt="{{ site.name }}">{% else %}{{ site.name }}{% endif %}</a><sx-block type="menu" view="КОД"></sx-block>{% part "search" %}{% part "login" %}{% part "mobile-menu" %}</header>']] : null,
+                'fields' => self::COMMON, 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => AreaPartTag::parts(), 'about' => array_map(fn ($part) => $part['about'], MoreParts::all()),
+                'example' => ['item' => '<header class="head"><a href="{{ site.url }}">{% if site.logo %}<img src="{{ site.logo | thumb: 400, 100 }}" alt="{{ site.name }}">{% else %}{{ site.name }}{% endif %}</a><sx-block type="menu" view="КОД"></sx-block>{% part "search" %}{% part "login" %}{% part "mobile-menu" %}</header>']]
+                + (($examples = Examples::areas()) ? ['examples' => $examples, 'examples_message' => 'Готовые шаблоны: cms_view_source_get с source=header и example=код — шапка, подвал и шаблоны их блоков приходят одним ответом'] : []) : null,
             'message' => 'Параметры и поля источника — cms_view_source_get'];
     }
 
@@ -55,6 +57,11 @@ final class ViewService extends Service
         $this->only($arguments, ['source', 'with', 'example', 'cms_site_id']);
         $this->site($arguments);
         $code = $this->text($arguments, 'source', true);
+        if (in_array($code, ['header', 'footer'], true) && SiteBlocks::areAreasEnabled()) {
+            $example = $this->text($arguments, 'example') ?? throw new UserException('У шапки и подвала источника нет: поля, части и список образцов — в areas ответа cms_view_source_list. Здесь — только образец: example='.(implode(' или ', array_keys(Examples::areas())) ?: 'код'));
+
+            return ['source' => $code, 'example' => Examples::area($example), 'message' => 'Сначала сохраните шаблоны из views: cms_view_draft_save с их source. Потом саму шапку и подвал: cms_view_draft_save с purpose=header или footer, без source. На сайт их ставит cms_view_place_set с place=header или footer; всё вместе удобно собрать в один набор (change_set_id). Скрипт для чисел корзины не нужен.'];
+        }
         if (($example = $this->text($arguments, 'example')) !== null) {
             $this->blocks()->anySource($code);
 

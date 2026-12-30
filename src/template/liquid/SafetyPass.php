@@ -11,6 +11,7 @@ use Keepsuit\Liquid\Nodes\Raw;
 use Keepsuit\Liquid\Nodes\Text;
 use Keepsuit\Liquid\Nodes\Variable;
 use Keepsuit\Liquid\Tags;
+use skeeks\siteblocks\page\MoreParts;
 use skeeks\siteblocks\template\Issue;
 use skeeks\siteblocks\template\TemplateError;
 
@@ -205,7 +206,7 @@ final class SafetyPass implements NodeVisitor
     }
 
     /**
-     * Готовая часть на странице одна. В разных ветвях одного условия её можно поставить дважды: выведется одна.
+     * Готовая часть на странице одна; части других пакетов (MoreParts) повторять можно, но не в цикле. В разных ветвях одного условия её можно поставить дважды: выведется одна.
      *
      * @param array<string, true> $seen уже стоящие к этому месту
      * @return array<string, true>
@@ -214,7 +215,7 @@ final class SafetyPass implements NodeVisitor
     {
         foreach ($body?->children() ?? [] as $node) {
             if ($node instanceof element\PartTag) {
-                if ($inLoop || isset($seen[$node->part])) {
+                if ($inLoop || isset($seen[$node->part]) && !isset(MoreParts::all()[$node->part])) {
                     $this->fail(new TemplateError('part.twice', "Готовая часть «{$node->part}» стоит на странице один раз".($inLoop ? ', а не в цикле' : ': в другой ветви — только через else того же условия'), $node->lineNumber()));
                 }
                 $seen[$node->part] = true;

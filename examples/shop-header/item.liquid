@@ -1,0 +1,11 @@
+{% comment %} Числа у избранного, сравнения и корзины ставит и обновляет сайт: скрипт для них писать не нужно. {% endcomment %}
+<header class="shop-head">
+  <div class="shop-head__row">
+    <a class="shop-head__logo" href="{{ site.url }}">{% if site.logo %}<img src="{{ site.logo | thumb: 400, 100 }}" alt="{{ site.name }}">{% else %}{{ site.name }}{% endif %}</a>
+    {% part "search", class: "shop-head__search" %}
+    <div class="shop-head__phone"><sx-block type="contacts" view="shop-phone"></sx-block></div>
+    <div class="shop-head__actions">{% part "favorites", class: "shop-action" %}{% part "compare", class: "shop-action" %}{% part "cart", total: true, class: "shop-action" %}{% part "login", class: "shop-head__login" %}</div>
+    {% part "mobile-menu", class: "shop-head__menu-phone" %}
+  </div>
+  <nav class="shop-head__menu" aria-label="Разделы"><sx-block type="menu" view="shop-menu"></sx-block></nav>
+</header>

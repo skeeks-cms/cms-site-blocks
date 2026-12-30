@@ -1,0 +1,12 @@
+<footer class="shop-foot">
+  <div class="shop-foot__row">
+    <div><b>{{ site.name }}</b><sx-block type="contacts" view="shop-phone"></sx-block></div>
+    <nav aria-label="Разделы в подвале"><sx-block type="menu" view="shop-menu"></sx-block></nav>
+    <p class="shop-foot__legal">© {{ site.year }} {{ site.name }}<br><a href="/~legal-privacy-policy">Политика конфиденциальности</a><br><a href="/~legal-personal-data">Обработка персональных данных</a></p>
+  </div>
+</footer>
+{% comment %} Закреплённая панель. Место — двумя классами, их меняют прямо здесь:
+телефон — shop-panel--phone-bottom, --phone-left, --phone-right или --phone-none; компьютер — shop-panel--desktop-bottom, --desktop-left, --desktop-right или --desktop-none. {% endcomment %}
+<div class="shop-panel shop-panel--phone-bottom shop-panel--desktop-none">
+  <nav class="shop-panel__box" aria-label="Корзина и избранное">{% part "favorites", class: "shop-action" %}{% part "compare", class: "shop-action" %}{% part "cart", total: true, class: "shop-action" %}</nav>
+</div>

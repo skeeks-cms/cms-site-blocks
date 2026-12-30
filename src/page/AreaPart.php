@@ -30,7 +30,7 @@ final class AreaPart
         'en' => ['search' => 'Search', 'find' => 'Find', 'login' => 'Log in', 'account' => 'My account', 'menu' => 'Menu', 'inside' => 'Subsections: '],
     ];
 
-    /** @param array<string, string> $args @param bool $asGuest предпросмотр: вход — всегда как у гостя */
+    /** @param array<string, string|bool> $args @param bool $asGuest предпросмотр: вход — всегда как у гостя */
     public function __construct(private readonly string $name, private readonly array $args, private readonly SourceContext $context, private readonly BlockCache $cache, private readonly string $address, private readonly bool $asGuest = false) {}
 
     /** Пустая строка — такой части на сайте нет: причина в замечаниях контекста. */
@@ -40,6 +40,7 @@ final class AreaPart
             'search' => $this->search(),
             'login' => $this->login(),
             'mobile-menu' => $this->menu(),
+            default => MoreParts::html($this->name, $this->args, $this->context, $this->asGuest),
         };
     }
 
