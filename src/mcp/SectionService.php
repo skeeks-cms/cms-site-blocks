@@ -15,6 +15,8 @@ use yii\base\UserException;
 /** Инструменты cms_section_*: параметры, права и ответы. Правила — section\SectionStore и changes\ChangeSets. */
 final class SectionService extends Service
 {
+    private const TURN_ON = 'Показывает секции вид страницы site-sections: cms_tree_update с attributes {"view_file": "site-sections"}, с тем же change_set_id — вместе с набором.';
+
     /** Имя в API => поле. */
     private const FIELDS = ['name' => 'name', 'question' => 'question', 'is_shown' => 'is_shown', 'from' => 'show_from', 'until' => 'show_until', 'html' => 'html', 'css' => 'css', 'js' => 'js'];
 
@@ -57,7 +59,7 @@ final class SectionService extends Service
             'order_revision' => $set ? $this->sets()->orderNow($set, (int) $tree->id) : $state->orderState(),
             'items' => array_map(fn ($id) => $this->brief($state, $id, $texts[$id], $set), $state->ids()), 'warnings' => $this->store()->warnings($state)]
             + ($set ? ['change_set' => ChangeSetService::brief($set)] : [])
-            + ($view === PageState::VIEW ? [] : ['message' => $state->sections ? 'Секции опубликованы, но страница показывает прежний текст: вид site-sections не включён' : 'Страница показывает текст раздела, секций у неё нет. Разделить текст на секции — cms_section_split']);
+            + ($view === PageState::VIEW ? [] : ['message' => $state->sections ? 'Секции опубликованы, но страница показывает прежний текст: вид site-sections не включён. '.self::TURN_ON : 'Страница показывает текст раздела, секций у неё нет. Разделить текст на секции — cms_section_split, собрать новую страницу — cms_section_save. '.self::TURN_ON]);
     }
 
     /** Коротко о секции: для списка и для cms_tree_get. */
@@ -175,7 +177,8 @@ final class SectionService extends Service
             $state = $sets->inSet($result['set'], $treeId)->state;
             $data = ['state' => 'draft', 'changed' => !$same, 'change_set' => ChangeSetService::brief($result['set'])] + ($result['item'] ? ['item' => (int) $result['item']->id] : []);
             $brief = $this->brief($state, (int) $section->id, $version, $result['set']);
-            $message = $same ? 'Ничего не изменилось: в наборе уже то же самое.' : 'Изменён черновик набора, сайт прежний. Посмотреть — cms_change_set_preview, опубликовать — cms_change_set_publish.';
+            $message = $same ? 'Ничего не изменилось: в наборе уже то же самое.' : 'Изменён черновик набора, сайт прежний. Посмотреть — cms_change_set_preview, опубликовать — cms_change_set_publish.'
+                .($sets->inSet($result['set'], $treeId)->view === PageState::VIEW ? '' : ' Секций на странице пока не будет видно: '.self::TURN_ON);
         } else {
             [$section, $version, $same, $was] = $this->store()->publish($treeId, $code, $fields, $revision, $copyFrom, $note, $this->access());
             $state = PageState::of($treeId);

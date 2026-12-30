@@ -716,7 +716,11 @@ test('buttons.check', function () {
     same(['cart_button', 'favorite_button', 'compare_button'], array_keys($about));
     ok(str_contains($about['favorite_button']['tag'], 'label_on') && !isset(Fixture::page()->describe('content')['elements']), json_encode($about, JSON_UNESCAPED_UNICODE));
 });
-test('product.examples', function () use (&$last, $ids) {
+test('product.examples', function () use (&$last, $ids, $add, $site, $db, $guest) {
+    $rule = ['type' => 'group', 'condition' => 'equal', 'rules_type' => 'and', 'rules' => [['type' => 'rule', 'condition' => 'equal', 'field' => 'element.id', 'value' => [$ids['А'], $ids['Б']]]]];
+    $sale = $add('shop_discount', ['cms_site_id' => $site, 'name' => 'Всем', 'is_active' => 1, 'value' => 10, 'value_type' => 'P', 'currency_code' => 'RUB', 'assignment_type' => 'product', 'priority' => 1, 'is_last' => 0, 'max_discount' => 0, 'conditions' => json_encode($rule)]);
+    $add('shop_discount2auth_item', ['shop_discount_id' => $sale, 'auth_item_name' => 'guest']);
+    $guest();
     foreach (Examples::of('product') as $code => $_) {
         $example = Examples::get('product', $code);
         ok(!isset($example['parts']['js']) && !isset($example['fragments']['product-card']['parts']['js']), "$code: права на скрипты не нужно");
@@ -729,8 +733,14 @@ test('product.examples', function () use (&$last, $ids) {
         view($code, 'product', $example['parts']);
         $page = Fixture::page();
         $html = $page->prepare("<sx-block type=\"product\" view=\"$code\" sort=\"popular\">НЕТ</sx-block>");
-        same([6, 6, 'ok', []], [substr_count($html, 'class="product-card"'), substr_count($html, 'data-sx-element="favorite"'), $page->results()[0]->status, $page->results()[0]->notices], $code);
+        // Образец «со скидкой» выводит только их, и число совпадает с карточками, где старая цена есть.
+        $cards = $code === 'products-sale' ? $sales : 6;
+        same([$cards, $cards, 'ok', []], [substr_count($html, 'class="product-card"'), substr_count($html, 'data-sx-element="favorite"'), $page->results()[0]->status, $page->results()[0]->notices], $code);
+        $code === 'products-slider' and $sales = substr_count($html, '<s>');
+        ok($sales > 0 && $sales < 6, 'в выборке есть и со скидкой, и без неё');
     }
+    $db->createCommand()->delete('{{%shop_discount}}', ['id' => $sale])->execute();
+    $guest();
     $about = Fixture::page()->describe('product');
     ok(str_contains($about['fields']['item.price'], 'например: ') && isset($about['fields']['item.labels[].code'], $about['fields']['item.props.pbColor'], $about['params']['skip'], $about['params']['brand']), json_encode($about['fields'], JSON_UNESCAPED_UNICODE));
 });

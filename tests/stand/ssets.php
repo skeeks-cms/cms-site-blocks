@@ -431,3 +431,12 @@ test('ssets.usage', function () use ($make, $save) {
     same([['cms_site_section', 'html']], array_map(fn ($place) => [$place['object'], $place['field']], $usage['pages']));
     same(1, call('cms_view_usage_list', ['code' => 'u-card'], keyOf(['cms.tree.read']))['hidden_pages']);
 });
+test('ssets.view.hint', function () use ($make, $save, $list) {
+    // Секции готовы, а вид страницы прежний: какой нужен, ответ говорит сам, пока его не поставят в тот же набор.
+    $id = $make('', '');
+    $set = newSet();
+    $hint = '"view_file": "site-sections"';
+    ok(str_contains($list($id)['message'], $hint) && str_contains($save($id, 'one', '<p>1</p>', ['change_set_id' => $set])['message'], $hint), 'вид не назван');
+    call('cms_tree_update', ['id' => $id, 'attributes' => ['view_file' => 'site-sections'], 'change_set_id' => $set]);
+    ok(!str_contains($save($id, 'two', '<p>2</p>', ['change_set_id' => $set])['message'], $hint), 'вид уже стоит');
+});

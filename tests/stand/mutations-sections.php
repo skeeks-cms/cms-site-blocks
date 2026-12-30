@@ -29,6 +29,7 @@ return [
     'секция: прежний текст в списке' => ['source/SectionRecords.php', "\$uses('text') && PageState::isPage(\$tree)", 'false', 'sections', 'sections.source'],
     // черновики
     'секция: непоказанный черновик по коду' => ['mcp/SectionService.php', "isset(\$state->sections[(int) \$section->id]) or throw \$store->unknown(\$section->code);", '', 'ssets', 'ssets.scenario'],
+    'секция: вид страницы не назван' => ['mcp/SectionService.php', "->view === PageState::VIEW ? '' :", "->view !== null ? '' :", 'ssets', 'ssets.view.hint'],
     'секция: чужая редакция черновиком' => [$ST, "->andWhere(['id' => \$id, 'cms_site_section_id' => \$section->id])", "->andWhere(['id' => \$id])", 'ssets', 'ssets.alien'],
     // сохранение
     'секция: незаконченный HTML' => [$ST, 'if ($html->error) {', 'if (false) {', 'sections', 'sections.finished'],

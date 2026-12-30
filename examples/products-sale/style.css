@@ -1,0 +1,7 @@
+/* Скидок нет — ни карточек, ни заголовка: поэтому он здесь, а не на странице рядом с блоком. */
+.products-sale:not(:has(.product-card)) { display: none; }
+.products-sale__row { --products-gap: 24px; display: flex; gap: var(--products-gap); overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 12px; }
+.products-sale__row > * { flex: 0 0 calc((100% - var(--products-gap) * (var(--products-visible, 4) - 1)) / var(--products-visible, 4)); min-width: 0; scroll-snap-align: start; }
+.products-sale__row:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+@media (max-width: 1199px) { .products-sale__row { --products-visible: 3; } }
+@media (max-width: 767px) { .products-sale__row { --products-visible: 2.2; --products-gap: 12px; } }

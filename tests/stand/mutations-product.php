@@ -58,5 +58,6 @@ return [
     'skip: число без записей' => [$SB, "min(max(0, \$total - (\$params['skip'] ?? 0)), ", 'min($total, ', 'product', 'skip.lists'],
     'просмотр: глазами сотрудника' => ['mcp/ViewService.php', '$user->setIdentity(null);', '', 'product', 'product.preview'],
     'просмотр: сотрудник потерян' => ['mcp/ViewService.php', '$user->setIdentity($identity);', '', 'product', 'product.preview'],
+    'образец скидок выводит все' => ['mcp/Examples.php', "is_file(self::folder(\$code).\"/\$file\") ? (string) file_get_contents(self::folder(\$code).\"/\$file\") : ''", "is_file(self::folder(\$code).\"/\$file\") ? str_replace('{% if item.old_price %}', '{% if item.id %}', (string) file_get_contents(self::folder(\$code).\"/\$file\")) : ''", 'product', 'product.examples'],
     'описание без примеров' => [$SB, "(\$field->example === '' ? '' : \", например: {\$field->example}\")", "''", 'product', 'product.examples'],
 ];
