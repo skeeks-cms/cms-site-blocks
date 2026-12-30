@@ -60,7 +60,7 @@ final class ViewService extends Service
         if (in_array($code, ['header', 'footer'], true) && SiteBlocks::areAreasEnabled()) {
             $example = $this->text($arguments, 'example') ?? throw new UserException('У шапки и подвала источника нет: поля, части и список образцов — в areas ответа cms_view_source_list. Здесь — только образец: example='.(implode(' или ', array_keys(Examples::areas())) ?: 'код'));
 
-            return ['source' => $code, 'example' => Examples::area($example), 'message' => 'Сначала сохраните шаблоны из views: cms_view_draft_save с их source. Потом саму шапку и подвал: cms_view_draft_save с purpose=header или footer, без source. На сайт их ставит cms_view_place_set с place=header или footer; всё вместе удобно собрать в один набор (change_set_id). Скрипт для чисел корзины не нужен.'];
+            return ['source' => $code, 'example' => Examples::area($example), 'message' => 'Сначала сохраните шаблоны из views: cms_view_draft_save с их source. Потом саму шапку и подвал: cms_view_draft_save с purpose=header или footer, без source. На сайт их ставит cms_view_place_set с place=header или footer и view=код; всё вместе удобно собрать в один набор (change_set_id). Скрипт для чисел корзины не нужен.'];
         }
         if (($example = $this->text($arguments, 'example')) !== null) {
             $this->blocks()->anySource($code);

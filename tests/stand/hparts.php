@@ -169,6 +169,16 @@ test('hparts.same', function () use ($put, $area, $enter, $buyer, $read, $db, $a
         same($right, $mine, $name);
         $sums[] = $mine[1];
     }
+    // Вошедший со своей корзиной: покупателя находит вход, а не сеанс.
+    $login = person('Покупатель');
+    $mine = $buyer([1 => 3], 2, 1, ['cms_user_id' => $login->id]);
+    foreach ([1, 2] as $show) {
+        $enter(null, $login);
+        $html = $area();
+        same([3, '6 000', 2, 1], [$read($html, 'cart')[1], substr(preg_replace('~\s+~u', ' ', $read($html, 'cart')[3]), 0, 5), $read($html, 'favorites')[1], $read($html, 'compare')[1]], "вошедший, показ $show");
+    }
+    $enter();
+    same(0, $read($area(), 'cart')[1], 'вышел — чужого нет');
     ok(count(array_unique($sums)) >= 7, 'суммы разные: '.implode(' / ', $sums));
     ok($sums[8] === '1 500 ₽' || str_starts_with($sums[8], '1 500'), 'купон: '.$sums[8]);
 });
@@ -230,6 +240,7 @@ test('hparts.settings', function () use ($put, $three, $area, $enter, $buyer, $r
     Fixture::enter(skeeks\cms\models\CmsSite::findOne($site));
     $html = $area();
     ok($result->status === 'ok' && !str_contains($html, 'sx-part-cart'), 'без магазина: '.$html);
+    ok(str_contains(json_encode($result->notices, JSON_UNESCAPED_UNICODE), 'на этом сайте нет магазина'), 'причина названа');
     $enter();
 });
 test('hparts.preview', function () use ($headView, $enter, $buyer, $read) {
@@ -243,7 +254,7 @@ test('hparts.preview', function () use ($headView, $enter, $buyer, $read) {
     same([[false, 0, true, '', 'Корзина'], 0], [$read($html, 'cart'), $read($html, 'favorites')[1]], $html);
     ok(!str_contains($html, 'data-sx-part'), 'скрипту нечего менять');
 });
-test('hparts.queries', function () use ($put, $three, $area, $enter, $buyer) {
+test('hparts.queries', function () use ($put, $three, $area, $enter, $buyer, $site) {
     $put($three);
     $enter();
     $area();
@@ -259,6 +270,24 @@ test('hparts.queries', function () use ($put, $three, $area, $enter, $buyer) {
     };
     same([], $count(null), 'гость без корзины — без запросов');
     $asked = $count($buyer([0 => 1, 1 => 1, 2 => 1, 3 => 1, 4 => 1], 2, 2));
+    // Подвал с теми же частями — без новых запросов.
+    $foot = $three;
+    $put(str_replace('header', 'footer', $foot), 'footer');
+    $count(null);
+    $user = $buyer([0 => 1], 1, 1);
+    $one = count($count($user));
+    $enter(ShopUser::findOne($user->id));
+    Yii::$app->skeeks->site->shopSite;
+    $area();
+    $log = Yii::getLogger();
+    $from = count($log->messages);
+    $area('footer');
+    same([], array_values(array_map(fn ($m) => $m[0], array_filter(array_slice($log->messages, $from), fn ($m) => is_string($m[0]) && str_starts_with((string) $m[2], 'yii\db\Command::') && preg_match('~FROM .shop_(user|order|favorite)|compare~', $m[0])))), 'вторая копия — без запросов');
+    // Корзина для скрипта: связи позиций разом, а содержимое прежнее.
+    $lazy = ShopOrder::findOne($user->shop_order_id);
+    foreach ($lazy->shopOrderItems as $item) { $item->shopProduct; $item->shopBasketProps; }
+    $enter(ShopUser::findOne($user->id));
+    same(json_encode($lazy->jsonSerialize()), json_encode(ShopOrder::findOne($user->shop_order_id)->jsonSerialize()), 'корзина для скрипта');
     ok(count($asked) <= 7, count($asked)."\n".implode("\n", array_map(fn ($q) => substr($q, 0, 140), $asked)));
 });
 test('hparts.examples', function () use ($enter, $area, $buyer, $read, &$result, $with) {
