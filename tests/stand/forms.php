@@ -107,7 +107,9 @@ test('forms.favicon', function () use ($db, $site, $header, $flush) {
         $db->prepare('INSERT INTO cms_storage_file (`'.implode('`,`', array_keys($row)).'`) VALUES ('.rtrim(str_repeat('?,', count($row)), ',').')')->execute(array_values($row));
         $set((int) $db->lastInsertId());
     };
-    $image = function (string $function): string { $im = imagecreatetruecolor(32, 32); imagefill($im, 0, 0, imagecolorallocate($im, random_int(0, 255), 90, 10)); ob_start(); $function($im); return ob_get_clean(); };
+    // Каждая следующая картинка другая: одинаковые дали бы одну метку, и смена значка выглядела бы несостоявшейся.
+    $tone = random_int(0, 200);
+    $image = function (string $function) use (&$tone): string { $im = imagecreatetruecolor(32, 32); imagefill($im, 0, 0, imagecolorallocate($im, ++$tone, 90, 10)); ob_start(); $function($im); return ob_get_clean(); };
     $set(0);
     $clean = fn () => $db->exec("DELETE FROM cms_storage_file WHERE cluster_file REGEXP '^stand/(a|fake|page|gone|far)[.]'");
     $clean(); // остаток прерванного прогона
