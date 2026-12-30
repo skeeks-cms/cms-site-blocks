@@ -21,20 +21,26 @@ final class Examples
         return array_map(fn ($example) => $example['title'], array_filter(self::LIST, fn ($example) => $example['source'] === $source));
     }
 
-    /** Текст примера в том виде, в каком его принимает cms_view_draft_save. */
-    public static function get(string $source, string $code): array
+    /**
+     * Текст примера в том виде, в каком его принимает cms_view_draft_save. also — остальные примеры на тех же фрагментах: читать их отдельно не нужно.
+     *
+     * @param bool $isScript ключ вправе ставить скрипты; иначе части js в ответе нет — её всё равно не примут
+     */
+    public static function get(string $source, string $code, bool $isScript = true): array
     {
         $example = isset(self::of($source)[$code]) ? self::LIST[$code] : throw new BlockError('example.unknown', "Примера «{$code}» у источника {$source} нет, есть: ".(implode(', ', array_keys(self::of($source))) ?: 'ни одного'));
 
-        return ['code' => $code, 'title' => $example['title'], 'source' => $source, 'parts' => self::parts($code),
-            'fragments' => array_combine($example['fragments'], array_map(fn ($fragment) => ['purpose' => 'fragment', 'params' => json_decode((string) file_get_contents(self::folder($fragment).'/params.json'), true, 4, JSON_THROW_ON_ERROR), 'parts' => self::parts($fragment)], $example['fragments']))];
+        return ['code' => $code, 'title' => $example['title'], 'source' => $source, 'parts' => self::parts($code, $isScript),
+            'also' => array_map(fn ($other) => ['title' => self::LIST[$other]['title'], 'parts' => self::parts($other, $isScript)], array_filter(array_combine($codes = array_keys(self::of($source)), $codes),
+                fn ($other) => $other !== $code && self::LIST[$other]['fragments'] === $example['fragments'])),
+            'fragments' => array_combine($example['fragments'], array_map(fn ($fragment) => ['purpose' => 'fragment', 'params' => json_decode((string) file_get_contents(self::folder($fragment).'/params.json'), true, 4, JSON_THROW_ON_ERROR), 'parts' => self::parts($fragment, $isScript)], $example['fragments']))];
     }
 
-    private static function parts(string $code): array
+    private static function parts(string $code, bool $isScript): array
     {
         $parts = array_map(fn ($file) => is_file(self::folder($code)."/$file") ? (string) file_get_contents(self::folder($code)."/$file") : '', self::FILES);
 
-        return array_filter($parts, fn ($text) => $text !== '');
+        return array_filter($isScript ? $parts : ['js' => ''] + $parts, fn ($text) => $text !== '');
     }
 
     private static function folder(string $code): string

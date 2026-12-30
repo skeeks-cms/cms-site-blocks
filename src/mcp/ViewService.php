@@ -3,6 +3,7 @@ namespace skeeks\siteblocks\mcp;
 
 use skeeks\cms\models\CmsContentElement;
 use skeeks\cms\models\CmsTree;
+use skeeks\siteblocks\changes\ChangeSets;
 use skeeks\siteblocks\BlockError;
 use skeeks\siteblocks\BlockHost;
 use skeeks\siteblocks\cache\BlockCache;
@@ -57,7 +58,10 @@ final class ViewService extends Service
         if (($example = $this->text($arguments, 'example')) !== null) {
             $this->blocks()->anySource($code);
 
-            return ['source' => $code, 'example' => Examples::get($code, $example)];
+            $isScript = $this->access()->has(ChangeSets::SCRIPT);
+
+            return ['source' => $code, 'example' => Examples::get($code, $example, $isScript), 'message' => 'Остальные образцы с той же карточкой — в also. Сохраняйте через cms_view_draft_save, сначала фрагменты.'
+                .($isScript ? '' : ' Скрипты этому ключу сохранять нельзя (права cms.view.script нет): всё в ответе работает без них.')];
         }
         if ($this->blocks()->anySource($code) instanceof HtmlSourceInterface) {
             return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + ['message' => 'Готовый HTML: шаблона (view), полей и мест у этого источника нет. Блок ставится в текст страницы, секцию, шаблон страницы записи, шапки, подвала или в обёртку (wrapper) шаблона списка. В карточке, фрагменте и внутри другой <form> он не ставится.'];

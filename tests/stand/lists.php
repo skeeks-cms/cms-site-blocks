@@ -268,8 +268,12 @@ test('lists.examples', function () use ($see) {
     same(['cards-slider', 'cards-grid'], array_keys(call('cms_view_source_get', ['source' => 'content'])['examples']));
     denied('Примера «nope»', fn () => call('cms_view_source_get', ['source' => 'content', 'example' => 'nope']));
     denied('ни одного', fn () => call('cms_view_source_get', ['source' => 'menu', 'example' => 'cards-grid']));
+    // Ключу без права на скрипты часть js не отдаётся, а остальные образцы на той же карточке приходят сразу.
+    $plain = call('cms_view_source_get', ['source' => 'content', 'example' => 'cards-grid']);
+    same([['cards-slider'], false, true], [array_keys($plain['example']['also']), isset($plain['example']['also']['cards-slider']['parts']['js']), str_contains($plain['message'], 'cms.view.script')]);
     foreach (['cards-slider', 'cards-grid'] as $code) {
-        $example = call('cms_view_source_get', ['source' => 'content', 'example' => $code])['example'];
+        $example = call('cms_view_source_get', ['source' => 'content', 'example' => $code], scripter())['example'];
+        same([$code === 'cards-slider', $code !== 'cards-slider'], [isset($example['parts']['js']), isset($example['also']['cards-slider']['parts']['js'])]);
         foreach ($example['fragments'] as $name => $fragment) {
             $saved = call('cms_view_draft_save', ['code' => $name] + $fragment + (CmsSiteView::findOne(['code' => $name, 'cms_site_id' => Fixture::$site->id]) ? ['version' => 1] : []));
             same([true, []], [$saved['valid'], $saved['issues']]);

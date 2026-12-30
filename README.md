@@ -115,7 +115,7 @@ HTML-поле записи, где теги вложены глубже 200 ур
 - Товар 18+, пока посетитель не подтвердил возраст, выходит без фото и характеристик, а поверх карточки платформа сама ставит штатное закрытие с окном подтверждения. В шаблоне для этого ничего не нужно. Кнопки доступны, как в каталоге.
 - Готового HTML в кеше нет: цена и остаток меняются мимо моделей и у посетителей разные. Товары считаются при каждом показе, число запросов от числа товаров не зависит.
 
-Готовые образцы без скриптов — `products-slider`, `products-grid` и `products-sale` (только товары со скидкой) с фрагментом `product-card`: `cms_view_source_get` с `source=product` и `example=products-slider`.
+Готовые образцы без скриптов — `products-slider`, `products-grid` и `products-sale` (только товары со скидкой) с фрагментом `product-card`: `cms_view_source_get` с `source=product` и `example=products-slider`; остальные приходят в том же ответе, в `also`.
 
 ## Форма заявки
 
@@ -235,8 +235,8 @@ php yii site-blocks/fragment card vendor/skeeks/cms-site-blocks/examples/card --
 php yii site-blocks/save content cards-slider vendor/skeeks/cms-site-blocks/examples/cards-slider --publish=1
 ```
 
-Через API текст отдаёт `cms_view_source_get` с `source=content` и `example=cards-slider`; сохраняют его `cms_view_draft_save`, сначала фрагмент. Слайдер листается пальцем, колесом и стрелками на одном CSS. Часть `js` добавляет кнопки; без права `cms.view.script`
-сохраните пример без неё. Сколько карточек видно — `--cards-visible`. Скрипт берёт только слайдеры с признаком `data-slider="cards-slider"` и ставит кнопки один раз: копия под другим кодом работает без правок.
+Через API текст отдаёт `cms_view_source_get` с `source=content` и `example=cards-slider`; сохраняют его `cms_view_draft_save`, сначала фрагмент. Слайдер листается пальцем, колесом и стрелками на одном CSS. Часть `js` добавляет кнопки; ключ без права `cms.view.script`
+получает пример без неё. Сколько карточек видно — `--cards-visible`. Скрипт берёт только слайдеры с признаком `data-slider="cards-slider"` и ставит кнопки один раз: копия под другим кодом работает без правок.
 Меняете в копии вид или скрипт — замените слово `cards-slider` на своё во всех её файлах, иначе копии делят и стили, и скрипт.
 
 ### Фрагменты

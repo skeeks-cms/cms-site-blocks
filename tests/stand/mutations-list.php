@@ -30,5 +30,7 @@ return [
     'список: одна кнопка' => [$LP, 'if (count($groups) < 2) {', 'if (!$groups) {', 'lists', 'lists.choices'],
     'список: карта без точек' => [$LP, 'if (!$points) {', 'if (false) {', 'lists', 'lists.map'],
     'список: обычная обёртка другим движком' => [$LP, "return str_contains(\$wrapper, 'part') && \\skeeks\\siteblocks\\Pcre::match('~\\{%-?\\s*part\\b~', \$wrapper);", "return str_contains(\$wrapper, 'part');", 'lists', 'lists.old'],
+    'список: скрипт отдан без права' => ['mcp/ViewService.php', '$isScript = $this->access()->has(ChangeSets::SCRIPT);', '$isScript = true;', 'lists', 'lists.examples'],
+    'список: остальные образцы не отданы' => ['mcp/Examples.php', '$other !== $code &&', 'false &&', 'lists', 'lists.examples'],
     'список: примеры требуют права на скрипты' => ['mcp/Examples.php', "'js' => 'script.js'", "'css' => 'script.js'", 'lists', 'lists.examples'],
 ];
