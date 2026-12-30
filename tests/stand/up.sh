@@ -23,7 +23,7 @@ if [ "$1" = down ]; then docker rm -f $S-php $S-db 2>/dev/null; docker network r
 docker network inspect $S-net >/dev/null 2>&1 || docker network create $S-net >/dev/null
 [ "$1" = fresh ] && docker rm -f $S-db $S-php >/dev/null 2>&1
 if ! docker inspect $S-db >/dev/null 2>&1; then
-    docker run -d --name $S-db --network $S-net --network-alias db --tmpfs /var/lib/mysql:size=900m \
+    docker run -d --name $S-db --network $S-net --network-alias db --tmpfs "/var/lib/mysql:size=${SX_DB_SIZE:-900m}" \
         -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=skeeks_local -e MARIADB_USER=skeeks -e MARIADB_PASSWORD=skeeks mariadb:10.5 \
         --skip-log-bin --performance-schema=OFF --innodb-log-file-size=32M --innodb-buffer-pool-size=128M --innodb-flush-log-at-trx-commit=0 \
         --innodb-compression-default=OFF --character-set-server=utf8mb4 >/dev/null || exit 1
