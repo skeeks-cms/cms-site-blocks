@@ -36,6 +36,8 @@ function fetch(string $host, array $urls, string $agent = PC, string $cookie = '
 function normal(string $html): string
 {
     $html = withoutBoxes($html);
+    // Кнопки страницы товара тема 2.2.1.37 выводит теми же тегами, отступы между ними другие.
+    $html = preg_replace_callback('~<div class="buttons-row ">.*?Купить в 1 клик</button>~su', fn ($m) => preg_replace('~\s+~', ' ', $m[0]), $html);
     preg_match('~name="csrf-token" content="([^"]+)"~', $html, $m);
 
     return preg_replace(['~/assets/[0-9a-f]{5,8}/~', '~([\w-]\.\w{2,5})\?v=\d+~', '~(unify-default-template-)[0-9a-f]{32}~', '~/uploads/og/../[0-9a-f]{32}~', '~(?<=/)[0-9a-f]{32}(?=/sx-file)~', '~"(code|id|shop_order_id|shop_user_id|created_at|updated_at|status_at|hash)":("[^"]*"|\d+)~'], ['/assets/X/', '$1?v=X', '$1X', '/uploads/og/X', 'X', '"$1":X'], isset($m[1]) ? str_replace([$m[1], htmlspecialchars($m[1])], 'CSRF', $html) : $html);
