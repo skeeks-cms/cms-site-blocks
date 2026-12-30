@@ -270,6 +270,7 @@ test('hparts.queries', function () use ($put, $three, $area, $enter, $buyer, $si
     };
     same([], $count(null), 'гость без корзины — без запросов');
     $asked = $count($buyer([0 => 1, 1 => 1, 2 => 1, 3 => 1, 4 => 1], 2, 2));
+    same(1, count(preg_grep('~favorite|compare~', $asked)), 'избранное и сравнение — одним запросом');
     // Подвал с теми же частями — без новых запросов.
     $foot = $three;
     $put(str_replace('header', 'footer', $foot), 'footer');
