@@ -55,7 +55,7 @@ $theme(['header' => 'v1', 'footer' => 'v1']);
 
 test('sarea.views', function () use ($save, $seen) {
     $about = call('cms_view_source_list')['areas'];
-    same([['search', 'login', 'mobile-menu'], true, true], [array_keys($about['parts']), in_array('site.footer_logo', $about['fields'], true), in_array('site.year', $about['fields'], true)]);
+    same([['search', 'login', 'mobile-menu', 'cart', 'favorites', 'compare'], true, true], [array_keys($about['parts']), in_array('site.footer_logo', $about['fields'], true), in_array('site.year', $about['fields'], true)]);
     same([], call('cms_view_validate', ['purpose' => 'header', 'parts' => ['item' => str_replace('<sx-block type="menu" view="КОД"></sx-block>', '', $about['example']['item'])]])['issues'], 'пример из ответа верен');
     $saved = $save('head', ['item' => '<header><a href="{{ site.url }}">{{ site.name }}</a></header>', 'css' => '.h{color:red}'], 'header');
     same(['header', 1], [$saved['purpose'], $saved['version']]);
