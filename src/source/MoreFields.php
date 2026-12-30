@@ -6,12 +6,15 @@ use skeeks\siteblocks\template\Type;
 /** Поля записи от других пакетов: params['siteBlocks']['fields'][вид записи]. FieldSource */
 final class MoreFields
 {
+    /** Поля самого раздела и пункта меню: чужое с таким именем не добавляется и ни на что не влияет. */
+    private const OWN = ['id', 'code', 'name', 'url', 'intro', 'text', 'image', 'image_full', 'images', 'props', 'items', 'active', 'open'];
+
     /** @return array<string, Type> */
     public static function types(string $kind, SourceContext $context): array
     {
         $types = [];
         foreach (self::sources($kind) as $source) {
-            $types += $source->fields($context);
+            $types += array_diff_key($source->fields($context), array_flip(self::OWN));
         }
 
         return $types;
@@ -54,7 +57,7 @@ final class MoreFields
     {
         $result = [];
         foreach (self::sources($kind) as $source) {
-            $fields = array_values(array_filter($source::names(), fn ($field) => (bool) array_filter($paths, fn ($path) => $context->uses(ContentRecords::join($path, $field)))));
+            $fields = array_values(array_filter(array_diff($source::names(), self::OWN), fn ($field) => (bool) array_filter($paths, fn ($path) => $context->uses(ContentRecords::join($path, $field)))));
             $fields = $fields ? array_values(array_intersect($fields, array_keys($source->fields($context)))) : [];
             $fields and $result[] = [$source, $fields];
         }

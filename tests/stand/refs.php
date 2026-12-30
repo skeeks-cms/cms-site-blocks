@@ -325,14 +325,14 @@ final class RefsField implements FieldSource
     public function values(array $ids, array $fields, SourceContext $context): array { self::$asked[] = [count($ids), $fields]; self::$until and $context->expire(self::$until); return array_map(fn ($id) => ['size' => 7, 'color' => 'x', 'name' => 'НЕЛЬЗЯ'], array_combine($ids, $ids)); }
     public function tags(array $fields, SourceContext $context): ?array { return self::$tags ?? $context->live('сосед не даёт хранить'); }
 }
-test('refs.fields', function () use ($run, &$last) {
+test('refs.fields', function () use ($run, &$last, $enter) {
     $was = Yii::$app->params['siteBlocks']['fields'];
     Yii::$app->params['siteBlocks']['fields'] = ['section' => ['x' => RefsField::class, 'off' => null]];
     try {
         view('rf-plain', 'section', ['item' => '{{ item.id }}{{ item.code }} ']);
         view('rf-x', 'section', ['item' => '{{ item.name }}{{ item.size }}{% for sub in item.items %}[{{ sub.size }}]{% endfor %} ']);
         same('Столы7[7] Стулья7', $run('section', 'parent="catalog"', 'rf-x'), 'своё название — у раздела');
-        same([[3, ['size', 'name']]], RefsField::$asked, 'один вопрос на блок и только названное');
+        same([[3, ['size']]], RefsField::$asked, 'один вопрос на блок и только названное');
         ok(!$last->cached, 'собран');
         $run('section', 'parent="catalog"', 'rf-x', false);
         ok($last->cached, 'из кеша');
@@ -356,6 +356,19 @@ test('refs.fields', function () use ($run, &$last) {
         $run('section', 'parent="catalog"', 'rf-x');
         $run('section', 'parent="catalog"', 'rf-x', false);
         same([false, 'источник не хранится'], [$last->cached, str_contains($last->live, 'сосед') ? 'источник не хранится' : $last->live]);
+        // Меню для телефона в своей шапке чужого поля не выводит — и о нём не спрашивает.
+        $store = Fixture::page()->views();
+        $head = $store->create('rf-head', 'Шапка', '', 'header');
+        $store->publish($head, $store->addVersion($head, ['item' => '<header>{% part "mobile-menu", root: "catalog" %}</header>']));
+        $store->setAreaPlace($head);
+        foreach ([1, 2] as $show) {
+            [RefsField::$told, RefsField::$asked] = [0, []];
+            $enter();
+            Fixture::page();
+            ok(str_contains($html = (string) Yii::$app->skeeks->siteArea('header'), 'Стулья'), 'меню на месте: '.$html.json_encode(Yii::$app->siteBlocks->areaResult('header'), JSON_UNESCAPED_UNICODE));
+            same([0, []], [RefsField::$told, RefsField::$asked], "показ $show");
+        }
+        skeeks\siteblocks\models\CmsSiteViewPlace::deleteAll(['cms_site_id' => Fixture::$site->id]);
         view('rf-xm', 'menu', ['item' => '{{ item.name }}{{ item.size }} ']);
         $run('menu', 'items="stoly"', 'rf-xm');
         $run('menu', 'items="stoly"', 'rf-xm', false);

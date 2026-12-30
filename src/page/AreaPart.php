@@ -116,11 +116,13 @@ final class AreaPart
     {
         $source = new MenuSource;
         $params = ['limit' => 60] + array_intersect_key($this->args, ['root' => 1]);
+        // Только то, что меню выводит: иначе оно зависело бы и от полей, которых в нём нет, своих и чужих.
+        $context = new SourceContext($this->context->site, $this->cache, ['item.name', 'item.url', 'item.open', 'item.active', 'item.items[].name'], $this->context->page);
         try {
-            $rule = $source->cache($params, $this->context);
+            $rule = $source->cache($params, $context);
             $branch = $source->branch($params, $this->context);
             $html = $this->cache->remember(['part-menu', (int) $this->context->site->id, $branch, $params, \Yii::$app->language, $this->address], [...$rule->tags, DataTags::site(), $this->context->site->getCacheTag()],
-                fn () => $this->items($source->load($params, new SourceContext($this->context->site, $this->cache, ['item.name', 'item.url', 'item.open', 'item.active', 'item.items[].name'], $this->context->page))->items));
+                fn () => $this->items($source->load($params, $context)->items));
         } catch (BlockError $error) { // раздел выключили: шапка из-за этого не пропадает
             $this->context->notice('part.menu', 'Меню для телефона не выведено: '.$error->getMessage());
 
