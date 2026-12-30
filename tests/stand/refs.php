@@ -402,6 +402,12 @@ test('refs.fresh', function () use ($land, $key, $brands, $sets, $run, $sql, $B,
         'метка снята' => ['collection', '', "DELETE FROM shop_collection2sticker WHERE shop_collection_id=$o AND shop_collection_sticker_id={$sticker[0]}", "INSERT INTO shop_collection2sticker (shop_collection_id, shop_collection_sticker_id) VALUES ($o, {$sticker[0]})"],
         'метка переименована' => ['collection', '', "UPDATE shop_collection_sticker SET name='Иначе' WHERE id={$sticker[0]}", "UPDATE shop_collection_sticker SET name='Хит <i>' WHERE id={$sticker[0]}"],
         'цвет метки' => ['collection', '', "UPDATE shop_collection_sticker SET color='blue' WHERE id={$sticker[0]}", "UPDATE shop_collection_sticker SET color='red' WHERE id={$sticker[0]}"],
+        'непоказанный получил логотип' => ['brand', 'has="logo"', "UPDATE shop_brand SET logo_image_id=$image WHERE id={$B['Бета']}", "UPDATE shop_brand SET logo_image_id=NULL WHERE id={$B['Бета']}"],
+        'непоказанный сменил страну' => ['brand', "country=\"$land\"", "UPDATE shop_brand SET country_alpha2='$land' WHERE id={$B['Бета']}", "UPDATE shop_brand SET country_alpha2=NULL WHERE id={$B['Бета']}"],
+        'непоказанная получила фото' => ['collection', 'has="image"', "UPDATE shop_collection SET cms_image_id=$image WHERE id={$C['Берген']}", "UPDATE shop_collection SET cms_image_id=NULL WHERE id={$C['Берген']}"],
+        'непоказанная перешла к бренду' => ['collection', "brand=\"$a\"", "UPDATE shop_collection SET shop_brand_id=$a WHERE id={$C['Берген']}", "UPDATE shop_collection SET shop_brand_id={$B['Бета']} WHERE id={$C['Берген']}"],
+        'непоказанная включена' => ['collection', 'sort="popular"', "UPDATE shop_collection SET is_active=1 WHERE id={$C['НЕЛЬЗЯвыкл']}", "UPDATE shop_collection SET is_active=0 WHERE id={$C['НЕЛЬЗЯвыкл']}"],
+        'двое поменялись местами' => ['brand', '', "UPDATE shop_brand SET priority=3-priority WHERE id IN ($a, {$B['Бета']})", "UPDATE shop_brand SET priority=3-priority WHERE id IN ($a, {$B['Бета']})"],
         'новее стала та, которой не было' => ['collection', 'limit="1" sort="new"', "UPDATE shop_collection SET created_at=999 WHERE id=$o", "UPDATE shop_collection SET created_at=100 WHERE id=$o"],
     ];
     foreach ($changes as $what => [$type, $attributes, $do, $undo]) {
