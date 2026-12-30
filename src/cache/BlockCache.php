@@ -1,12 +1,13 @@
 <?php
 namespace skeeks\siteblocks\cache;
 
+use skeeks\siteblocks\SiteTime;
 use yii\caching\CacheInterface;
 
 final class BlockCache
 {
     /** Меняется вместе с тем, что лежит в кеше. */
-    private const FORMAT = 5;
+    private const FORMAT = 6;
 
     /** @var array<string, mixed> прочитанное этим блоком: одно и то же описание полей нужно ему много раз */
     private array $memo = [];
@@ -15,10 +16,16 @@ final class BlockCache
 
     public function __construct(private readonly CacheInterface $cache, private readonly int $duration) {}
 
+    /** Пояс сайта — в ключе: даты в готовом HTML напечатаны по нему. */
+    private function key(array $key): array
+    {
+        return [self::class, self::FORMAT, SiteTime::zone()->getName(), $key];
+    }
+
     /** @return mixed false — нет */
     public function get(array $key): mixed
     {
-        return $this->cache->get([self::class, self::FORMAT, $key]);
+        return $this->cache->get($this->key($key));
     }
 
     /** @param list<string> $tags */
@@ -35,7 +42,7 @@ final class BlockCache
     {
         $duration = min($duration ?? $this->duration, $until === null ? PHP_INT_MAX : $until - time());
         if ($duration > 0) { // 0 в Yii — «без срока»
-            $this->cache->set([self::class, self::FORMAT, $key], $value, $duration, $dependency);
+            $this->cache->set($this->key($key), $value, $duration, $dependency);
         }
     }
 

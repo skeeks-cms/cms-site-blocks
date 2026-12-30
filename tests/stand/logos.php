@@ -196,13 +196,13 @@ test('logo.queries', function () use ($set, $own) {
 });
 test('year', function () {
     view('yr', 'contacts', '<i>{{ site.year }}</i>{{ site.year | plus: 1 }}');
-    $zone = Yii::$app->timeZone;
+    $zone = Yii::$app->formatter->timeZone;
     $see = function (?string $at, string $timezone) use ($zone): string {
-        Yii::$app->timeZone = $timezone;
+        Yii::$app->formatter->timeZone = $timezone;
         try {
             return show('<sx-block type="contacts" view="yr"></sx-block>', Fixture::page($at === null ? [] : ['at' => strtotime($at)]));
         } finally {
-            Yii::$app->timeZone = $zone;
+            Yii::$app->formatter->timeZone = $zone;
         }
     };
     same(date('Y').'</i>'.(date('Y') + 1), substr($see(null, $zone), 3), 'сейчас, число');

@@ -212,9 +212,9 @@ test('admin.question', function () use ($make, $ask, $now, $rev, $idOf, $form, $
     same(['Скрыть секцию «Имя»?', 'Скрыть'], array_slice(array_values(array_diff_key($asked('скрыть', 'js', fn () => $hide('js')), ['text' => 1])), 0));
     $asked('код в HTML', 'html', fn () => $hide('html'));
     $asked('галочка в окне', 'js', fn () => $save('js', ['is_shown' => '0']));
-    same('Сузить срок', $asked('срок до', 'js', fn () => $save('js', ['until' => date('Y-m-d\TH:i', time() + 86400)]))['ok']);
+    same('Сузить срок', $asked('срок до', 'js', fn () => $save('js', ['until' => skeeks\siteblocks\SiteTime::format(time() + 86400, 'Y-m-d\TH:i')]))['ok']);
     $asked('срок уже вышел', 'js', fn () => $save('js', ['until' => '2020-01-01T00:00']));
-    $asked('срок с', 'js', fn () => $save('js', ['from' => date('Y-m-d\TH:i', time() + 86400)]));
+    $asked('срок с', 'js', fn () => $save('js', ['from' => skeeks\siteblocks\SiteTime::format(time() + 86400, 'Y-m-d\TH:i')]));
     // вопроса нет: кода нет, видно столько же, правка другого
     foreach ([[$hide('plain'), 'без кода'], [$save('js', ['html' => '<p>Другой текст</p>']), 'текст'], [$save('js', ['from' => '2020-01-01T00:00']), 'начало в прошлом']] as [$answer, $what]) {
         ok($answer['success'] ?? false, "$what → ".json_encode($answer, JSON_UNESCAPED_UNICODE));

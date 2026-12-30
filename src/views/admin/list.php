@@ -20,7 +20,7 @@ $treeId = (int) $page->tree->id;
 $rows = $page->rows();
 $isPage = PageState::isPage($page->tree);
 $canAdd = SectionStore::isEnabled();
-$day = fn (?string $moment) => $moment === null ? null : date(str_ends_with($moment, '00:00') ? 'd.m.Y' : 'd.m.Y H:i', strtotime($moment));
+$day = fn (?string $moment) => $moment === null ? null : date_create_immutable($moment, new DateTimeZone('UTC'))->format(str_ends_with($moment, '00:00') ? 'd.m.Y' : 'd.m.Y H:i');
 $period = fn (array $row) => implode(' ', array_filter([$row['from'] ? 'с '.$day($row['from']) : null, $row['until'] ? 'до '.$day($row['until']) : null]));
 $status = fn (array $row) => match ($row['status']) {
     'hidden' => ['', 'Скрыта'],

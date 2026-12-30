@@ -83,8 +83,8 @@ $mutations = [
     'запись другого вида в current' => [$S.'Properties.php', '!$element || ($target && (int) $element->content_id !== $target)', '!$element', 'current', 'current.filter'],
     // сроки, min-items, вопросы
     'until входит' => ['Period.php', '$now < $end', '$now <= $end', 'current', 'period.parse'],
-    'время сервера' => ['Period.php', '$zone = new \DateTimeZone(\Yii::$app->timeZone);', "\$zone = new \\DateTimeZone('UTC');", 'current', 'period.parse'],
-    'несуществующая дата' => ['Period.php', "\$date && \$date->format(substr(\$format, 1)) === str_replace('T', ' ', \$text)", '$date', 'current', 'period.parse'],
+    'время сервера' => ['SiteTime.php', "\$app?->get('formatter')->timeZone ?: \$app?->timeZone", "'UTC'", 'current', 'period.parse'],
+    'несуществующая дата' => ['Period.php', "\$date && \$date->format(substr(\$format, 1)) === \$text", '$date', 'current', 'period.parse'],
     'вне срока — запасной текст' => ['SiteBlocks.php', "return new BlockResult('', 'off');", "return new BlockResult(\$tag->fallback, 'off');", 'current', 'period.show'],
     'min-items не действует' => ['SiteBlocks.php', '$empty = $count < $minItems;', '$empty = $count < 1;', 'current', 'min-items'],
     'обёртка пустой секции' => ['SiteBlocks.php', '$result = $inner ? $this->wrap(', '$result = true ? $this->wrap(', 'current', 'min-items'],
@@ -131,7 +131,7 @@ $mutations = [
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed', 'time' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };

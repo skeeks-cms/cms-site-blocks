@@ -10,6 +10,7 @@ use skeeks\cms\relatedProperties\userPropertyTypes\UserPropertyTypeComboText;
 use skeeks\cms\relatedProperties\userPropertyTypes\UserPropertyTypeDate;
 use skeeks\cms\relatedProperties\userPropertyTypes\UserPropertyTypeSelectFile;
 use skeeks\siteblocks\BlockError;
+use skeeks\siteblocks\SiteTime;
 use skeeks\siteblocks\cache\DataTags;
 use skeeks\siteblocks\template\Type;
 use yii\db\ActiveQuery;
@@ -73,10 +74,11 @@ final class Properties
                 continue;
             }
             $target = $kind === 'content' ? self::target((string) $row['component_settings']) : null;
+            $isDay = $kind === 'date' && (self::settings((string) $row['component_settings'])['type'] ?? '') === 'date';
             $known = $fields[$code] ?? null;
             if ($known === null) {
-                $fields[$code] = ['ids' => [(int) $row['id']], 'kind' => $kind, 'multiple' => (bool) $row['is_multiple'], 'name' => (string) $row['name'], 'target' => $target];
-            } elseif ($together && $known['kind'] === $kind && $known['multiple'] === (bool) $row['is_multiple'] && $known['target'] === $target) {
+                $fields[$code] = ['ids' => [(int) $row['id']], 'kind' => $kind, 'multiple' => (bool) $row['is_multiple'], 'name' => (string) $row['name'], 'target' => $target, 'day' => $isDay];
+            } elseif ($together && $known['kind'] === $kind && $known['multiple'] === (bool) $row['is_multiple'] && $known['target'] === $target && $known['day'] === $isDay) {
                 $fields[$code]['ids'][] = (int) $row['id'];
             } elseif ($together) {
                 // Один код, разный смысл у разных типов разделов: поле, которое значит то одно, то другое, в шаблон не идёт.
@@ -90,9 +92,16 @@ final class Properties
     /** Вид содержимого, на который ссылается поле; null — любой. */
     private static function target(string $settings): ?int
     {
+        $data = self::settings($settings);
+
+        return is_scalar($data['content_id'] ?? null) ? ((int) $data['content_id'] ?: null) : null;
+    }
+
+    private static function settings(string $settings): array
+    {
         $data = str_starts_with($settings, '{') ? json_decode($settings, true) : @unserialize($settings, ['allowed_classes' => false]);
 
-        return is_array($data) && is_scalar($data['content_id'] ?? null) ? ((int) $data['content_id'] ?: null) : null;
+        return is_array($data) ? $data : [];
     }
 
     private static function kind(string $type, string $component): ?string
@@ -206,7 +215,7 @@ final class Properties
                 }
                 $value = $linked[$code][(int) $row['value']] ?? null;
             } else {
-                $value = $this->value($field['kind'], (string) $row['value'], $enums, $files, $context);
+                $value = $this->value($field['kind'], (string) $row['value'], $enums, $files, $context, $field['day']);
             }
             if ($value === null) {
                 continue;
@@ -268,13 +277,13 @@ final class Properties
     }
 
     /** @param array<int, StorageFile> $files */
-    private function value(string $kind, string $value, array $enums, array $files, SourceContext $context): mixed
+    private function value(string $kind, string $value, array $enums, array $files, SourceContext $context, bool $isDay): mixed
     {
         switch ($kind) {
             case 'html':
                 return $context->html($value);
             case 'date':
-                return ctype_digit($value) ? (int) $value : (strtotime($value) ?: null);
+                return SiteTime::value($value, $isDay);
             case 'number':
                 return is_numeric($value) ? (float) $value : null;
             case 'bool':

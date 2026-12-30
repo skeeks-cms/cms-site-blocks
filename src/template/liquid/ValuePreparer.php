@@ -1,6 +1,7 @@
 <?php
 namespace skeeks\siteblocks\template\liquid;
 
+use skeeks\siteblocks\SiteTime;
 use skeeks\siteblocks\template\TemplateError;
 use skeeks\siteblocks\template\Type;
 
@@ -68,7 +69,7 @@ final class ValuePreparer
             'bool' => (bool) $value,
             'html' => new HtmlValue(mb_scrub((string) $value, 'UTF-8')),
             'markup' => new HtmlValue((string) $value, true),
-            'date' => is_int($value) ? date('Y-m-d\TH:i:sP', $value) : (string) $value,
+            'date' => is_int($value) ? SiteTime::format($value, 'Y-m-d\TH:i:sP') : (string) $value,
             default => (string) $value,
         };
     }

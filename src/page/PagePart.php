@@ -2,6 +2,7 @@
 namespace skeeks\siteblocks\page;
 
 use skeeks\cms\models\CmsContentElement;
+use skeeks\siteblocks\SiteTime;
 use skeeks\siteblocks\html\SectionHtml;
 use skeeks\siteblocks\html\VisibleText;
 use skeeks\siteblocks\template\liquid\OutputNode;
@@ -55,7 +56,7 @@ final class PagePart
         $image = $model->image_id ? $model->image : ($model->image_full_id ? $model->fullImage : null);
         // Начала текста хватает: разбирать ради описания мегабайт незачем.
         $about = VisibleText::of((string) $model->description_short) ?: VisibleText::of(mb_strcut((string) $model->description_full, 0, 20000, 'UTF-8'));
-        $date = fn ($time) => $time ? date('c', (int) $time) : null;
+        $date = fn ($time) => $time ? SiteTime::format((int) $time, 'c') : null;
 
         $data = ['@context' => 'https://schema.org', '@type' => self::TYPES[$type],
             'mainEntityOfPage' => ['@type' => 'WebPage', '@id' => $model->getUrl(true)],

@@ -116,7 +116,7 @@ test('page.key', function () use ($first) {
 
 // --- сроки
 test('period.parse', function () {
-    $at = fn (string $text) => (new DateTimeImmutable($text, new DateTimeZone(Yii::$app->timeZone)))->getTimestamp();
+    $at = fn (string $text) => (new DateTimeImmutable($text, new DateTimeZone(Yii::$app->formatter->timeZone)))->getTimestamp();
     same([false, true, true, false], array_map(fn ($now) => Period::isOpen('2026-10-01', '2026-11-01', $at($now)), ['2026-09-30 23:59:59', '2026-10-01', '2026-10-31 23:59:59', '2026-11-01']), 'until не входит');
     same([false, true], array_map(fn ($now) => Period::isOpen('2026-10-01 12:30', null, $at($now)), ['2026-10-01 12:29:59', '2026-10-01 12:30']));
     same(true, Period::isOpen('2026-10-01T12:30', null, $at('2026-10-01 12:30')));
@@ -125,16 +125,16 @@ test('period.parse', function () {
     }
     ok(str_starts_with(refusal(fn () => Period::isOpen('2026-10-02', '2026-10-02', 0)), 'param.value'), 'пустой срок');
     // время сайта, а не сервера
-    $zone = Yii::$app->timeZone;
-    Yii::$app->timeZone = 'Asia/Vladivostok';
+    $zone = Yii::$app->formatter->timeZone;
+    Yii::$app->formatter->timeZone = 'Asia/Vladivostok';
     $east = Period::isOpen('2026-10-01', null, strtotime('2026-09-30 14:30:00 UTC'));
-    Yii::$app->timeZone = 'Europe/Moscow';
+    Yii::$app->formatter->timeZone = 'Europe/Moscow';
     $west = Period::isOpen('2026-10-01', null, strtotime('2026-09-30 14:30:00 UTC'));
-    Yii::$app->timeZone = $zone;
+    Yii::$app->formatter->timeZone = $zone;
     same([true, false], [$east, $west]);
 });
 test('period.show', function () {
-    $day = fn (int $days) => date('Y-m-d', time() + 86400 * $days);
+    $day = fn (int $days) => skeeks\siteblocks\SiteTime::format(time() + 86400 * $days, 'Y-m-d');
     foreach (['n' => news('view="n"'), 'm' => 'type="menu" view="m"'] as $attributes) {
         ok(show(block("$attributes from=\"{$day(-1)}\" until=\"{$day(2)}\"")) !== '', 'в срок');
         foreach (["from=\"{$day(1)}\"", "until=\"{$day(0)}\""] as $period) {
@@ -144,14 +144,14 @@ test('period.show', function () {
         same('error:param.value', reason(block("$attributes from=\"завтра\"")));
     }
     // граница проходит, пока блок лежит в кеше
-    $until = date('Y-m-d H:i', time() + 60 - time() % 60);
+    $until = skeeks\siteblocks\SiteTime::format($end = time() + 60 - time() % 60, 'Y-m-d H:i');
     $html = block(news("view=\"n\" until=\"$until\""));
     ok(show($html) !== '', 'ещё идёт');
-    ok(!Period::isOpen(null, $until, strtotime($until)), 'срок сверяется до кеша');
+    ok(!Period::isOpen(null, $until, $end), 'срок сверяется до кеша');
 });
 test('period.nested', function () {
     // блок со сроком внутри другого, взятого из кеша
-    $day = fn (int $days) => date('Y-m-d', time() + 86400 * $days);
+    $day = fn (int $days) => skeeks\siteblocks\SiteTime::format(time() + 86400 * $days, 'Y-m-d');
     view('outer', 'contacts', '<b><sx-block type="menu" view="m" until="'.$day(0).'"></sx-block><sx-block type="menu" view="m" limit="1"></sx-block></b>');
     foreach ([1, 2] as $try) {
         same('<b><i>Услуги</i></b>', show(block('type="contacts" view="outer"')));

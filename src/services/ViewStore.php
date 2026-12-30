@@ -7,6 +7,7 @@ use skeeks\siteblocks\models\CmsSiteView;
 use skeeks\siteblocks\models\CmsSiteViewPlace;
 use skeeks\siteblocks\models\CmsSiteViewVersion;
 use skeeks\siteblocks\SiteBlocks;
+use skeeks\siteblocks\SiteTime;
 use skeeks\siteblocks\theme\SharedAssets;
 use yii\db\Query;
 
@@ -327,7 +328,7 @@ final class ViewStore
     {
         $user = $userId ? \skeeks\cms\models\CmsUser::findOne((int) $userId) : null;
 
-        return $time ? ' ('.implode(', ', array_filter([date('d.m.Y H:i', (int) $time), $user ? (string) $user->shortDisplayName : null])).')' : '';
+        return $time ? ' ('.implode(', ', array_filter([SiteTime::format((int) $time, 'd.m.Y H:i'), $user ? (string) $user->shortDisplayName : null])).')' : '';
     }
 
     public function setActive(CmsSiteView $view, bool $active): void

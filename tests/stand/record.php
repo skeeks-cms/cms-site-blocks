@@ -323,7 +323,7 @@ test('part.schema', function () use ($store, $off) {
     ok(!str_contains($html, '<!--'), 'комментарий в JSON');
     same(1, preg_match('~^x<script type="application/ld\+json">(.*)</script>$~s', $html, $m));
     $data = json_decode($m[1], true, 512, JSON_THROW_ON_ERROR);
-    same(['NewsArticle', $evil, 'Кратко & ясно', date('c', 1050000000), date('c', 1100000000), 'Organization'], [$data['@type'], $data['headline'], $data['description'], $data['datePublished'], $data['dateModified'], $data['publisher']['@type']]);
+    same(['NewsArticle', $evil, 'Кратко & ясно', skeeks\siteblocks\SiteTime::format(1050000000, 'c'), skeeks\siteblocks\SiteTime::format(1100000000, 'c'), 'Organization'], [$data['@type'], $data['headline'], $data['description'], $data['datePublished'], $data['dateModified'], $data['publisher']['@type']]);
     ok(str_starts_with($data['image']['url'], 'http') && str_starts_with($data['mainEntityOfPage']['@id'], 'http'), 'полные адреса');
     ok(!isset($data['author']), 'автора нет');
     // У сотрудника без имени displayName — это почта: наружу она не выходит.

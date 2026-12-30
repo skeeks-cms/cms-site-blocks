@@ -60,7 +60,7 @@ test('search.draft', function () use ($make, $save, $edit, $found) {
 test('search.period', function () use ($make, $save, $found) {
     // один и тот же ответ страницы и поиска в одну и ту же минуту, без сохранений
     $id = $make('Сроки');
-    $at = fn (int $shift) => date('Y-m-d H:i', time() + $shift);
+    $at = fn (int $shift) => skeeks\siteblocks\SiteTime::format(time() + $shift, 'Y-m-d H:i');
     $save($id, 'gone', '<p>Прошлогодняя</p>', ['from' => '2020-01-01', 'until' => '2021-01-01']);
     $save($id, 'later', '<p>Будущегодняя</p>', ['from' => '2090-01-01']);
     $save($id, 'open', '<p>Идущаясейчас</p>', ['from' => $at(-120), 'until' => $at(600)]);
@@ -71,15 +71,15 @@ test('search.period', function () use ($make, $save, $found) {
         same([$isShown, $isShown ? [$id] : []], [str_contains($page, $word), $found($word)], $word);
     }
     // часовой пояс сайта, а не базы
-    $zone = Yii::$app->timeZone;
-    Yii::$app->timeZone = 'Pacific/Kiritimati';
+    $zone = Yii::$app->formatter->timeZone;
+    Yii::$app->formatter->timeZone = 'Pacific/Kiritimati';
     try {
         $save($id, 'far', '<p>Насевере</p>', ['from' => $at(0)]);
         same([$id], $found('Насевере'));
-        Yii::$app->timeZone = 'Pacific/Midway';
+        Yii::$app->formatter->timeZone = 'Pacific/Midway';
         same([], $found('Насевере'));
     } finally {
-        Yii::$app->timeZone = $zone;
+        Yii::$app->formatter->timeZone = $zone;
     }
 });
 

@@ -268,7 +268,7 @@ test('kept.fresh', function () use ($area, $see, $fresh, $off, $menu, $tel, $isK
     }
     // Срок и дата. Блок со сроком — место; запись с будущей датой выйдет в свою секунду.
     $area('head', '<header>x'.block(news('view="mini" sort="date"')).block(news('view="mini" limit="1" from="2030-01-01 10:00" until="2030-01-01 12:00"')).'</header>');
-    $at = fn (string $time) => ['at' => (new DateTimeImmutable($time, new DateTimeZone(Yii::$app->timeZone)))->getTimestamp()];
+    $at = fn (string $time) => ['at' => (new DateTimeImmutable($time, new DateTimeZone(Yii::$app->formatter->timeZone)))->getTimestamp()];
     $counts = array_map(fn ($time) => substr_count((string) $see($at("2030-01-01 $time"))[0], 'data-sx-block='), ['09:59', '10:00', '11:59', '12:00', '10:30', '09:00']);
     same([1, 2, 2, 1, 2, 1], $counts, 'сроки from и until');
     $soon = Fixture::element('soon', ['name' => 'Скоро', 'published_at' => time() + 2, 'tree_id' => null]);

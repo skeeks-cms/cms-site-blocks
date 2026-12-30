@@ -27,30 +27,29 @@ final class Period
     /** Минута сайта, с которой сверяют сроки секций. */
     public static function now(?int $at = null): string
     {
-        return self::format($at ?? time());
+        return SiteTime::minute($at ?? time());
     }
 
-    private static function format(int $time): string
-    {
-        return (new \DateTimeImmutable("@$time"))->setTimezone(new \DateTimeZone(\Yii::$app->timeZone))->format('Y-m-d H:i');
-    }
-
-    /** Срок в том виде, в каком он хранится; пусто — без границы. */
+    /** Срок в том виде, в каком он хранится: слова автора, в другой пояс не переводятся; пусто — без границы. */
     public static function stored(string $name, ?string $text): ?string
     {
-        return trim((string) $text) === '' ? null : self::format(self::moment($name, (string) $text));
+        return trim((string) $text) === '' ? null : self::minute($name, (string) $text);
     }
 
     /** Время сайта: 2026-10-01 или 2026-10-01 12:30. */
     public static function moment(string $name, string $text): int
     {
-        $text = trim($text);
-        $zone = new \DateTimeZone(\Yii::$app->timeZone);
+        return SiteTime::moment(self::minute($name, $text));
+    }
+
+    private static function minute(string $name, string $text): string
+    {
+        $text = str_replace('T', ' ', trim($text));
         foreach (['!Y-m-d', '!Y-m-d H:i'] as $format) {
-            $date = \DateTimeImmutable::createFromFormat($format, str_replace('T', ' ', $text), $zone);
-            // createFromFormat переносит 31 сентября на октябрь: принимается только то, что написано.
-            if ($date && $date->format(substr($format, 1)) === str_replace('T', ' ', $text)) {
-                return $date->getTimestamp();
+            // createFromFormat переносит 31 сентября на октябрь: принимается только то, что написано. Пояс здесь ни при чём: сверяется календарь.
+            $date = \DateTimeImmutable::createFromFormat($format, $text, new \DateTimeZone('UTC'));
+            if ($date && $date->format(substr($format, 1)) === $text) {
+                return $date->format('Y-m-d H:i');
             }
         }
         throw new BlockError('param.value', "Параметр $name: дата вида 2026-10-01 или 2026-10-01 12:30");

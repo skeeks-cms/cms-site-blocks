@@ -64,7 +64,7 @@ test('places.set', function () use ($page, $place, $list, $seen, $news, $revisio
     ok(str_contains($text, 'на сайте его ещё нет'), $text);
     $page('post2', '<h2>{{ item.name }}</h2>');
     $text = denied('изменили после того', fn () => $place(['view' => 'post2']));
-    ok(str_contains($text, '«post»') && str_contains($text, 'Испытаний Анна') && str_contains($text, date('d.m.Y')) && str_contains($text, 'Помощник'), 'имя, время и программа: '.$text);
+    ok(str_contains($text, '«post»') && str_contains($text, 'Испытаний Анна') && str_contains($text, skeeks\siteblocks\SiteTime::format(time(), 'd.m.Y')) && str_contains($text, 'Помощник'), 'имя, время и программа: '.$text);
     $place(['view' => 'post2', 'revision' => $revision()]);
     same('<h2>Первая</h2>', $seen());
     // раздел важнее, выключенное — будто нет

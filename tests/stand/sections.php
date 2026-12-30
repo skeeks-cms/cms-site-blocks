@@ -154,7 +154,7 @@ test('sections.period', function () use ($make, $page, $save, $edit, $codes) {
     $id = $make();
     $save($id, 'aa', '<p>1</p>', ['from' => '2026-10-01', 'until' => '2026-11-01 12:30']);
     $save($id, 'bb', '<p>2</p>');
-    $zone = new DateTimeZone(Yii::$app->timeZone);
+    $zone = new DateTimeZone(Yii::$app->formatter->timeZone);
     foreach (['2026-09-30 23:59:59' => false, '2026-10-01 00:00:00' => true, '2026-11-01 12:29:59' => true, '2026-11-01 12:30:00' => false] as $moment => $seen) {
         $at = (new DateTimeImmutable($moment, $zone))->getTimestamp();
         same($seen, str_contains($page($id, ['at' => $at]), 'data-part="aa"'), $moment);
