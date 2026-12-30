@@ -598,6 +598,12 @@ test('product.snapshot', function () use ($guest, $db, $ids, $retail) {
         same([$right, true], [$show(), $result->cached], "$table: следующий показ");
     }
     $db->commandMap = $was;
+    // Описания полей, прочитанные раньше другим блоком, на снимке перечитываются.
+    ShopCmsContentElement::$_relatedProperties = ['прежнее' => []];
+    $guest();
+    Yii::$app->cache->flush();
+    $show();
+    ok(!isset(ShopCmsContentElement::$_relatedProperties['прежнее']), 'описания полей из памяти');
 });
 test('buttons.queries', function () use ($guest, $buyer, $ids, $db) {
     view('pb-plain', 'product', ['item' => '<div>{{ item.price }}{{ item.name }}{{ item.url }}{{ item.action }}</div>']);

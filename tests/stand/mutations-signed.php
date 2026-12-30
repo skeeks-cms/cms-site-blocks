@@ -35,6 +35,7 @@ return [
     'ошибка: не помнится' => [$SB, "                            \$error = \$cache->get(\$errorKey);\n                            if (\$error !== false) {", "                            \$error = false;\n                            if (\$error !== false) {", 'signed', 'signed.errors'],
     'причина: не сказана' => [$SB, "\$rule ? '' : (\$context->live ?: 'источник не хранится')", "''", 'signed', 'signed.visitors'],
     'журнал: молчит' => [$SB, "        \\Yii::info(\$tag->source.': '", "        \\Yii::info('' && \$tag->source.': '", 'signed', 'signed.about'],
+    'товары: описания полей из памяти' => [$PS, 'ShopCmsContentElement::$_relatedProperties = [];', '', 'product', 'product.snapshot'],
     'товары: перечень без вернувшихся' => [$PS, "isset(\$params['ids']) ? \$this->ids(\$params, \$context)", 'false ? []', 'product', 'product.kept'],
     'товары: названные не подписаны' => [$SG, 'array_values(array_unique(array_merge($ids, $named)))', '$ids', 'product', 'product.kept'],
     'товары: настройки из кеша ядра' => [$PS, '$this->isRefreshed || ProductSignature::refreshSettings()', 'true', 'product', 'product.kept'],
