@@ -43,7 +43,7 @@ final class MenuSource implements SourceInterface, CheckedParams, CountedSource
                 'open' => Type::bool()->about('Открыта эта страница или страница внутри'),
                 'intro' => Type::html()->about('Краткий текст раздела'),
                 'props' => Properties::tree($context)->type($context),
-            ] + ($level < self::LEVELS ? ['items' => Type::list(Type::object('menu', $fields($level + 1)))->about('Вложенные пункты')] : []);
+            ] + MoreFields::types('section', $context) + ($level < self::LEVELS ? ['items' => Type::list(Type::object('menu', $fields($level + 1)))->about('Вложенные пункты')] : []);
         };
 
         return Type::object('menu', $fields(1))->about('Пункт меню');
@@ -78,9 +78,9 @@ final class MenuSource implements SourceInterface, CheckedParams, CountedSource
     }
 
     /**
-     * Краткий текст и дополнительные поля — только названные в шаблоне и по запросу на уровень.
+     * Краткий текст, дополнительные поля и поля других пакетов — только названные в шаблоне и по запросу на уровень.
      *
-     * @return array<int, array<int, array{intro: ?string, props: array}>> уровень => раздел => поля
+     * @return array<int, array<int, array<string, mixed>>> уровень => раздел => поля
      */
     private function more(array $ids, array $children, SourceContext $context): array
     {
@@ -89,8 +89,9 @@ final class MenuSource implements SourceInterface, CheckedParams, CountedSource
             [$intro, $props] = [ContentRecords::join($path, 'intro'), ContentRecords::join($path, 'props')];
             $texts = $ids && $context->uses($intro) ? CmsTree::find()->select(['id', 'description_short'])->andWhere(['id' => $ids])->indexBy('id')->all() : [];
             $values = $ids && $context->uses($props) ? Properties::tree($context)->values($ids, $context, $props) : [];
-            foreach ($texts || $values ? $ids : [] as $id) {
-                $result[$i + 1][$id] = ['intro' => isset($texts[$id]) ? $context->html($texts[$id]->description_short) : null, 'props' => $values[$id] ?? []];
+            $more = MoreFields::values('section', $ids, $context, [$path]);
+            foreach ($texts || $values || $more ? $ids : [] as $id) {
+                $result[$i + 1][$id] = ['intro' => isset($texts[$id]) ? $context->html($texts[$id]->description_short) : null, 'props' => $values[$id] ?? []] + ($more[$id] ?? []);
             }
             $ids = array_merge(...array_map(fn ($id) => $children[$id] ?? [], array_values($ids)));
         }
@@ -111,6 +112,11 @@ final class MenuSource implements SourceInterface, CheckedParams, CountedSource
                 array_push($tags, DataTags::schema(), DataTags::files(), ...$more);
             }
         }
+        $more = MoreFields::tags('section', $context, self::PATHS);
+        if ($more === null) {
+            return null;
+        }
+        array_push($tags, ...$more);
 
         return new CacheRule($tags, self::isMarked($context) ? $this->branch($params, $context) : '');
     }

@@ -29,6 +29,8 @@ final class SourceContext
     public string $live = '';
     /** @var array<int, true> */
     private array $watched = [];
+    /** До какой минуты верны данные блока; null — срока нет. */
+    private ?int $until = null;
 
     /** @param list<string>|null $uses поля, названные в шаблоне: item.name, item.props.city. null — нужны все */
     public function __construct(
@@ -48,6 +50,17 @@ final class SourceContext
     public function watch(int $contentId): void
     {
         $this->watched[$contentId] = true;
+    }
+
+    /** Данные верны до этого времени: готовый блок дольше не хранится. Срок источника с меткой времени, например посчитанного заранее числа. */
+    public function expire(int $until): void
+    {
+        $this->until = min($until, $this->until ?? PHP_INT_MAX);
+    }
+
+    public function until(): ?int
+    {
+        return $this->until;
     }
 
     /** @return list<int> */

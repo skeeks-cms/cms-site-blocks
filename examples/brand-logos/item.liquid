@@ -1,0 +1,1 @@
+<li class="brand-logos__item"><a class="brand-logos__link" href="{{ item.url }}">{% if item.logo %}<img class="brand-logos__image" src="{{ item.logo | thumb: 320, 160 }}" alt="{{ item.name }}" width="320" height="160" loading="lazy">{% else %}<span class="brand-logos__name">{{ item.name }}</span>{% endif %}</a></li>

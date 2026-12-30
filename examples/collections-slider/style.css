@@ -1,0 +1,6 @@
+/* Сколько карточек видно, решает --collections-visible: её можно задать и на странице вокруг блока. */
+.collections-slider { --collections-gap: 24px; display: flex; gap: var(--collections-gap); overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 12px; }
+.collections-slider > * { flex: 0 0 calc((100% - var(--collections-gap) * (var(--collections-visible, 4) - 1)) / var(--collections-visible, 4)); min-width: 0; scroll-snap-align: start; }
+.collections-slider:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+@media (max-width: 1199px) { .collections-slider { --collections-visible: 3; } }
+@media (max-width: 767px) { .collections-slider { --collections-visible: 1.3; --collections-gap: 12px; } }

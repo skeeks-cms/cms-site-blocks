@@ -165,10 +165,10 @@ final class ContentRecords
         return $tags;
     }
 
-    /** Ближайшая минута, когда список изменится сам: выйдет или скроется запись, своя или связанная. */
+    /** Ближайшая минута, когда список изменится сам: выйдет или скроется запись, своя или связанная, — или кончится срок данных (SourceContext::expire()). */
     public static function nextChange(SourceContext $context): ?int
     {
-        $times = [];
+        $times = [$context->until()];
         foreach ($context->watched() ? ['published_at', 'published_to'] : [] as $column) {
             $times[] = (new Query)->from(CmsContentElement::tableName())->andWhere(['cms_site_id' => $context->site->id, 'content_id' => $context->watched(), 'active' => 'Y'])
                 ->andWhere(['>', $column, $context->now])->min($column, \Yii::$app->db);

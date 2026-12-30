@@ -413,6 +413,8 @@ final class FieldChecker
             $name = (string) $key;
             if ($type->kind === 'list') {
                 if ($name === 'size' && !$key instanceof BracketKey) {
+                    // Названо только число — список всё равно нужен: иначе источник его не загрузит, и выйдет ноль.
+                    $path === '' || str_starts_with($path, 'forloop') || str_starts_with($path, 'tablerowloop') || $this->uses[$path] = true;
                     [$type, $links] = [Type::int(), 0];
                     $path = '';
                     $shown .= '.size';

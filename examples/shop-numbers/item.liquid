@@ -1,0 +1,6 @@
+<ul class="shop-numbers">
+  <li class="shop-numbers__item"><b class="shop-numbers__value">{{ item.products | number }}</b> {{ item.products | plural: "товар", "товара", "товаров" }}</li>
+  {% if item.brands > 0 %}<li class="shop-numbers__item"><b class="shop-numbers__value">{{ item.brands | number }}</b> {{ item.brands | plural: "бренд", "бренда", "брендов" }}</li>{% endif %}
+  {% if item.collections > 0 %}<li class="shop-numbers__item"><b class="shop-numbers__value">{{ item.collections | number }}</b> {{ item.collections | plural: "коллекция", "коллекции", "коллекций" }}</li>{% endif %}
+  {% if item.sections > 0 %}<li class="shop-numbers__item"><b class="shop-numbers__value">{{ item.sections | number }}</b> {{ item.sections | plural: "раздел", "раздела", "разделов" }}</li>{% endif %}
+</ul>

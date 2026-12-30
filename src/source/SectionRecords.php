@@ -26,7 +26,7 @@ final class SectionRecords
             'image_full' => Type::image()->about('Вторая картинка'),
             'images' => Type::list(Type::image())->about('Фотографии'),
             'props' => Properties::tree($context)->type($context),
-        ];
+        ] + MoreFields::types('section', $context);
     }
 
     /** Действующие разделы этого сайта. */
@@ -87,6 +87,7 @@ final class SectionRecords
                 $values[$id] = ($values[$id] ?? []) + $row;
             }
         }
+        $more = MoreFields::values('section', $ids, $context, $paths);
         $rows = [];
         foreach ($trees as $tree) {
             $id = (int) $tree->id;
@@ -101,7 +102,7 @@ final class SectionRecords
                 'image' => $image($tree->image_id), 'image_full' => $image($tree->image_full_id),
                 'images' => array_values(array_filter(array_map($image, $images[$id] ?? []))),
                 'props' => $values[$id] ?? [],
-            ];
+            ] + ($more[$id] ?? []);
         }
 
         return $rows;
@@ -119,8 +120,9 @@ final class SectionRecords
             }
             array_push($tags, ...$more);
         }
+        $more = MoreFields::tags('section', $context, [$path]);
 
-        return $tags;
+        return $more === null ? null : [...$tags, ...$more];
     }
 
     private static function uses(SourceContext $context, array $paths, string $field): bool

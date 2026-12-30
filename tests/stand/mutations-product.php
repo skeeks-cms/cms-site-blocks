@@ -1,6 +1,7 @@
 <?php
 /** Намеренные поломки товаров в блоках и skip: файл пакета, shop: — skeeks/cms-shop. */
 $PS = 'shop:blocks/ProductSource.php';
+$SP = 'shop:blocks/ShownProducts.php';
 $PC = 'shop:helpers/ProductCard.php';
 $PD = 'shop:helpers/ProductCardData.php';
 $PR = 'shop:helpers/ProductCardRelations.php';
@@ -9,17 +10,17 @@ $SB = 'SiteBlocks.php';
 $FC = 'template/liquid/FieldChecker.php';
 
 return [
-    'товары: правило видимости записей' => [$PS, 'ContentRecords::visible(ShopCmsContentElement::find(), $context, $contentId)', 'ShopCmsContentElement::find()->andWhere(["$table.content_id" => $contentId])', 'product', 'product.list'],
-    'товары: варианты в списке' => [$PS, '\Yii::$app->shop->filterBaseContentElementQuery($query)->filterByQuantityQuery($query);', '\Yii::$app->shop->filterByQuantityQuery($query->joinWith("shopProduct as shopProduct"));', 'product', 'product.list'],
-    'товары: только в наличии' => [$PS, '->filterByQuantityQuery($query);', ';', 'product', 'product.stock'],
-    'товары: строки размножены' => [$PS, 'return $query->groupBy(["$table.id"]);', 'return $query->groupBy([]);', 'product', 'product.stock'],
+    'товары: правило видимости записей' => [$SP, 'ContentRecords::visible(ShopCmsContentElement::find(), $context, self::contentId($context))', 'ShopCmsContentElement::find()->andWhere([ShopCmsContentElement::tableName().".content_id" => self::contentId($context)])', 'product', 'product.list'],
+    'товары: варианты в списке' => [$SP, '\Yii::$app->shop->filterBaseContentElementQuery($query)->filterByQuantityQuery($query);', '\Yii::$app->shop->filterByQuantityQuery($query->joinWith("shopProduct as shopProduct"));', 'product', 'product.list'],
+    'товары: только в наличии' => [$SP, '->filterByQuantityQuery($query);', ';', 'product', 'product.stock'],
+    'товары: строки размножены' => [$SP, 'return $query->groupBy([ShopCmsContentElement::tableName().\'.id\']);', 'return $query->groupBy([]);', 'product', 'product.stock'],
     'товары: раздел без подразделов' => [$PS, "\$params['subsections'] ?? true", 'false', 'product', 'product.list'],
     'товары: подразделы всегда' => [$PS, "\$params['subsections'] ?? true", 'true', 'product', 'product.list'],
     'товары: бренд не отбирает' => [$PS, "if (isset(\$params['brand'])) {", 'if (false) {', 'product', 'product.list'],
     'товары: коллекция не отбирает' => [$PS, "if (isset(\$params['collection'])) {", 'if (false) {', 'product', 'product.list'],
-    'товары: выключенный бренд' => [$PS, "->from(\$class::tableName())->andWhere(['is_active' => 1])", '->from($class::tableName())', 'product', 'product.refusals'],
-    'товары: неизвестный бренд — весь каталог' => [$PS, "\$found ? (int)\$found[0]['id'] : throw new BlockError(", "\$found ? (int)\$found[0]['id'] : 0 * strlen(", 'product', 'product.refusals'],
-    'товары: первый из одинаковых брендов' => [$PS, 'if (count($found) > 1) {', 'if (false) {', 'product', 'product.refusals'],
+    'товары: выключенный бренд' => [$SP, "->from(\$class::tableName())->andWhere(['is_active' => 1])", '->from($class::tableName())', 'product', 'product.refusals'],
+    'товары: неизвестный бренд — весь каталог' => [$SP, "\$found ? (int)\$found[0]['id'] : throw new BlockError(", "\$found ? (int)\$found[0]['id'] : 0 * strlen(", 'product', 'product.refusals'],
+    'товары: первый из одинаковых брендов' => [$SP, 'if (count($found) > 1) {', 'if (false) {', 'product', 'product.refusals'],
     'товары: популярные без номера' => [$PS, "'popular' => [\"\$table.show_counter\" => SORT_DESC, \"\$table.id\" => SORT_DESC]", "'popular' => [\"\$table.show_counter\" => SORT_DESC, \"\$table.id\" => SORT_ASC]", 'product', 'product.ties'],
     'товары: новые без номера' => [$PS, "'new' => [\"\$table.published_at\" => SORT_DESC, \"\$table.id\" => SORT_DESC]", "'new' => [\"\$table.published_at\" => SORT_DESC, \"\$table.id\" => SORT_ASC]", 'product', 'product.ties'],
     'товары: порядок по названию' => [$PS, "'name' => [\"\$table.name\" => SORT_ASC, \"\$table.id\" => SORT_ASC]", "'name' => [\"\$table.id\" => SORT_DESC]", 'product', 'product.ties'],
@@ -39,7 +40,7 @@ return [
     'товары: чужой сайт в проверке номера' => [$PS, "'e.cms_site_id' => \$context->site->id, ", '', 'product', 'product.refusals'],
     'товары: скрытый без совета' => [$PS, 'return $hidden ? ', 'return false ? ', 'product', 'product.refusals'],
     'товары: current сверяется до показа' => [$PS, "\$name === 'exclude' || !in_array('current', (array)\$value, true)", 'true', 'product', 'product.refusals'],
-    'товары: сайт без магазина' => [$PS, "\$id && \\Yii::\$app->skeeks->site->shopSite ? \$id", '$id ? $id', 'product', 'product.refusals'],
+    'товары: сайт без магазина' => [$SP, "\$id && \\Yii::\$app->skeeks->site->shopSite ? \$id", '$id ? $id', 'product', 'product.refusals'],
     'товары: выключенная коллекция' => [$PS, "['c.is_active' => 1, ", '[', 'product', 'product.links'],
     'товары: коллекция не первая' => [$PS, "'c.priority' => SORT_ASC, ", "'c.priority' => SORT_DESC, ", 'product', 'product.links'],
     'товары: выключенный бренд в карточке' => [$PS, "ShopBrand::find()->andWhere(['id' => \$ids, 'is_active' => 1])", "ShopBrand::find()->andWhere(['id' => \$ids])", 'product', 'product.links'],

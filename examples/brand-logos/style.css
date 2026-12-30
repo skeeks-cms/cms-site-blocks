@@ -1,0 +1,6 @@
+.brand-logos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 45%), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.brand-logos__link { display: flex; align-items: center; justify-content: center; box-sizing: border-box; height: 100%; min-height: 96px; padding: 16px; border: 1px solid rgba(128, 128, 128, .25); border-radius: var(--site-radius, 12px); background: #fff; color: #333; text-align: center; text-decoration: none; }
+.brand-logos__link:hover { border-color: var(--site-color-primary, #333); }
+.brand-logos__image { display: block; max-width: 100%; height: auto; max-height: 64px; object-fit: contain; }
+.brand-logos__name { font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 599px) { .brand-logos { gap: 10px; } .brand-logos__link { min-height: 76px; padding: 10px; } .brand-logos__image { max-height: 48px; } }

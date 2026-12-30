@@ -1,0 +1,9 @@
+{% comment %} Число товаров — готовое поле. Цен у коллекции нет: они у товаров. {% endcomment %}
+<article class="collection-card">
+  <a class="collection-card__photo" href="{{ item.url }}">
+    {% if item.image %}<img class="collection-card__image" src="{{ item.image | thumb: 640, 480, "crop" }}" alt="{{ item.name }}" width="640" height="480" loading="lazy">{% endif %}
+    {% if item.labels.size > 0 %}<span class="collection-card__labels">{% for label in item.labels %}<span class="collection-card__label collection-card__label--{{ label.id }}">{{ label.text }}</span>{% endfor %}</span>{% endif %}
+  </a>
+  <h3 class="collection-card__title"><a href="{{ item.url }}">{{ item.name }}</a></h3>
+  <p class="collection-card__about">{% if item.brand %}{{ item.brand.name }} · {% endif %}{{ item.products_count | number }} {{ item.products_count | plural: "товар", "товара", "товаров" }}</p>
+</article>
