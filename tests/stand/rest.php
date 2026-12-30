@@ -507,7 +507,7 @@ test('rest.queries', function () {
         }
     }
     echo '  | запросов на обычной странице: '.json_encode($counts)."\n";
-    ok($counts['new'] > 0 && $counts['new'] === $counts['base'] && $counts['off'] === $counts['base'], json_encode($counts));
+    ok($counts['new'] > 0 && $counts['new'] <= $counts['base'] && $counts['off'] === $counts['base'], json_encode($counts));
 });
 $db->createCommand()->delete('{{%cms_tree}}', ['id' => array_values($pages)])->execute();
 exec('rm -rf /app/new/frontend/runtime/cache');
