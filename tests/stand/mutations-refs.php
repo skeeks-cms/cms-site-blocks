@@ -47,7 +47,7 @@ return [
     'справочник: неизвестный номер молча' => [$RS, 'if ($unknown = ', 'if (false && $unknown = ', 'refs', 'refs.check'],
     'справочник: список переживает числа' => [$RS, '$context->expire($counts->until());', '', 'refs', 'refs.age'],
     'справочник: подпись без состава' => [$RS, "\$params ? \$this->directory(\$params) : ''", "''", 'refs', 'refs.whole'],
-    'справочник: состав — только у блока с отбором' => [$RS, "\$params ? \$this->directory(\$params) : ''", "count(\$params) > 1 ? \$this->directory(\$params) : ''", 'refs', 'refs.whole'],
+    'справочник: состав — только у блока с отбором' => [$RS, "\$params ? \$this->directory(\$params) : ''", "count(\$params) > 2 ? \$this->directory(\$params) : ''", 'refs', 'refs.whole'],
     'справочник: подпись без записей' => [$RS, '$ids ? $this->content($ids, $context) : []', '[]', 'refs', 'refs.fresh'],
     'справочник: ключ без настроек' => [$RS, 'md5(serialize($key)));', "'');", 'refs', 'refs.key'],
     'справочник: настройки из памяти' => [$RS, '$this->isRefreshed || ProductSignature::refreshSettings()', 'true', 'refs', 'refs.key'],

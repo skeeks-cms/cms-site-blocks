@@ -170,9 +170,9 @@ foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_co
     $queue[] = [$name, "$dir/src", $suite, $test];
 }
 /** Прогоны рядом друг с другом: [имя, папка с кодом, набор, испытание, способ]. Ответ — [код или сигнал, журнал] в том же порядке. */
-$run = function (array $queue): array {
+$run = function (array $queue, ?int $jobs = null): array {
     $running = $done = [];
-    $jobs = (int) (getenv('SX_JOBS') ?: 8);
+    $jobs ??= (int) (getenv('SX_JOBS') ?: 8);
     while ($queue || $running) {
         while ($queue && count($running) < $jobs) {
             $i = array_key_first($queue);
@@ -216,12 +216,23 @@ foreach (['SX_ONLY', 'SX_UNTIL'] as $way) {
 $chained = count(array_filter($ways, fn ($way) => $way === 'SX_UNTIL'));
 $queue = array_map(fn ($job) => [...$job, $ways["$job[2] $job[3]"] ?? 'SX_ONLY'], $queue);
 $results = $run($queue);
+// Упасть обязано само испытание (или PHP на нём): синтаксическая ошибка и сбой до него защитой не считаются.
+$isCaught = function (int $i, array $result) use ($queue): bool {
+    [$isBad, $log] = $result;
+    [, , , $test, $way] = $queue[$i];
+
+    return str_contains($log, "> $test\n") && $isBad && ($way === 'SX_ONLY' || str_contains($log, "FAIL $test:") || !str_contains($log, 'пройдено '))
+        && !preg_match('~Parse error|ParseError|syntax error, unexpected|Undefined (constant|function)|undefined (method|function)~', $log);
+};
+// Справочники магазина одни на всю базу: бренд, добавленный соседом посреди испытания, сам меняет подпись, и поломка подписи не видна. Незамеченное
+// проверяется ещё раз без соседей, и решает этот прогон.
+$again = array_filter($queue, fn ($i) => !$isCaught($i, $results[$i]), ARRAY_FILTER_USE_KEY);
+$results = $run($again, 1) + $results;
 ksort($results);
-foreach ($results as $i => [$isBad, $log]) {
-    [$name, , , $test, $way] = $queue[$i];
-    // Упасть обязано само испытание (или PHP на нём): синтаксическая ошибка и сбой до него защитой не считаются.
-    $caught = str_contains($log, "> $test\n") && $isBad && ($way === 'SX_ONLY' || str_contains($log, "FAIL $test:") || !str_contains($log, 'пройдено ')) && !preg_match('~Parse error|ParseError|syntax error, unexpected|Undefined (constant|function)|undefined (method|function)~', $log);
-    printf("%s  %s -> %s%s\n", $caught ? 'ЗАМЕЧЕНО' : 'ПРОПУЩЕНО', $name, $test, $caught ? '' : "\n".mb_substr($log, 0, 900));
+foreach ($results as $i => $result) {
+    [$name, , , $test] = $queue[$i];
+    $caught = $isCaught($i, $result);
+    printf("%s  %s -> %s%s\n", $caught ? 'ЗАМЕЧЕНО' : 'ПРОПУЩЕНО', $name, $test, $caught ? (isset($again[$i]) ? '  (без соседей)' : '') : "\n".mb_substr($result[1], 0, 900));
     $bad += $caught ? 0 : 1;
 }
 $chained and print("\nвместе с прежними испытаниями набора: $chained\n");

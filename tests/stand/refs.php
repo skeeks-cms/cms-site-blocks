@@ -385,7 +385,7 @@ test('refs.whole', function () use ($B, $C, $sql, $enter, $context) {
         $enter();
         $page = Fixture::page();
         $params = (new ReflectionMethod($page, 'params'))->invoke($page, $page->source($type), ['type' => $type]);
-        same(['limit' => 12], $params, "$type: что получает источник от блока без параметров");
+        same(['limit' => 12, 'min-items' => 1], $params, "$type: что получает источник от блока без параметров");
         $sign = function (array $params) use ($type, $shown, $enter, $context): string {
             $enter();
 
