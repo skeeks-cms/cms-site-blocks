@@ -169,7 +169,7 @@ final class ChangeSets
     /**
      * Черновик места: назначить, заменить или выключить.
      *
-     * @param array $key PlaceStore::pageKey(), blockKey() или areaKey()
+     * @param array $key PlaceStore::pageKey(), blockKey(), areaKey() или listKey()
      * @param string|null $code шаблон; null — выключить
      * @param string $revision состояние места, которое читали: сайта или черновика этого набора
      * @return array{set: CmsSiteChangeSet, item: CmsSiteChangeSetItem|null, changed: bool}
@@ -915,8 +915,14 @@ final class ChangeSets
                 $place = $this->kind($item)->place($item);
                 $content = PlaceStore::contentOf($place);
                 $area = PlaceStore::areaOf($place);
+                $list = PlaceStore::listOf($place);
                 if ($this->kind($item)->draft($item)->is_active) {
-                    array_push($result, ...($area !== null ? $views->areaWarnings($area) : ($content !== null ? $views->pageWarnings((string) $content) : [])));
+                    array_push($result, ...match (true) {
+                        $area !== null => $views->areaWarnings($area),
+                        $list !== null => $views->places()->listWarnings($list),
+                        $content !== null => $views->pageWarnings((string) $content),
+                        default => [],
+                    });
                 }
             } elseif ($item->kind === 'view') {
                 $view = $this->kind($item)->view($item);

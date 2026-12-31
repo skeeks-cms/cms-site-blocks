@@ -17,6 +17,7 @@ use skeeks\siteblocks\Pcre;
 use skeeks\siteblocks\SiteBlocks;
 use skeeks\siteblocks\security\Executable;
 use skeeks\siteblocks\source\ContentTypes;
+use skeeks\siteblocks\source\RecordSource;
 use skeeks\siteblocks\source\Sections;
 use skeeks\siteblocks\source\SourceContext;
 use skeeks\siteblocks\theme\SiteTheme;
@@ -37,6 +38,10 @@ final class PlaceStore
     /** Дальше — номер вида содержимого, поэтому место у вида на сайте одно, а условие остаётся разделу. */
     private const PAGE = 'page.content.';
     private const BLOCK = 'block.';
+    /** Карточка записи в списках, которые собирает тема: каталог, поиск, избранное, «похожие». Дальше — источник, условие — раздел вместе с подразделами. */
+    private const LIST = 'list.';
+    /** Источники, у которых такие списки есть. У остальных место «список» пока не назначают. */
+    public const LISTS = ['product' => 'карточка товара в списках магазина'];
     /** Шапка и подвал: место называется так же, как назначение шаблона, условие — раздел вместе с подразделами. */
     public const AREAS = ['header' => 'шапка', 'footer' => 'подвал'];
 
@@ -77,6 +82,34 @@ final class PlaceStore
         return ['place' => self::BLOCK.$source, 'scope_type' => $type, 'scope_id' => $id];
     }
 
+    /** Место карточки в списках темы: всего сайта или раздела каталога с подразделами. */
+    public function listKey(string $source, string|int|null $section = null): array
+    {
+        $this->blocks->source($source);
+        isset(self::LISTS[$source]) || throw new BlockError('place.list', "Место list у источника $source пока не поддерживается, есть: ".implode(', ', array_keys(self::LISTS)));
+        $treeId = $section === null ? 0 : (int) Sections::find((string) $section, $this->siteId)->id;
+
+        return ['place' => self::LIST.$source, 'scope_type' => $treeId ? 'tree' : '', 'scope_id' => $treeId];
+    }
+
+    /** Источник у места списков; null — это другое место. */
+    public static function listOf(array|CmsSiteViewPlace $key): ?string
+    {
+        return str_starts_with($key['place'], self::LIST) ? substr($key['place'], strlen(self::LIST)) : null;
+    }
+
+    /** Места, которые читаются вместе с шаблонами сайта: их спрашивает почти каждая страница. @return list<string> */
+    public static function shared(): array
+    {
+        return [...array_keys(self::AREAS), ...self::lists()];
+    }
+
+    /** @return list<string> */
+    private static function lists(): array
+    {
+        return array_map(fn ($source) => self::LIST.$source, array_keys(self::LISTS));
+    }
+
     /** Место шапки или подвала: всего сайта или раздела с подразделами. */
     public function areaKey(string $area, string|int|null $section = null): array
     {
@@ -109,7 +142,13 @@ final class PlaceStore
         $content = self::contentOf($key);
         $name = fn (?\yii\db\ActiveRecord $record, int $id) => $record ? "«{$record->name}»" : "#$id (удалён)";
         $area = self::areaOf($key);
-        $title = $area !== null ? self::AREAS[$area].($key['scope_type'] === '' ? ' всего сайта' : '') : ($content === null ? 'блоки «'.self::sourceOf($key).'» без view' : 'страницы записей '.$name(CmsContent::findOne($content), $content));
+        $list = self::listOf($key);
+        $title = match (true) {
+            $area !== null => self::AREAS[$area].($key['scope_type'] === '' ? ' всего сайта' : ''),
+            $list !== null => self::LISTS[$list] ?? "карточка «{$list}» в списках",
+            $content !== null => 'страницы записей '.$name(CmsContent::findOne($content), $content),
+            default => 'блоки «'.self::sourceOf($key).'» без view',
+        };
 
         return $title.match ($key['scope_type']) {
             'tree' => ', раздел '.$name(CmsTree::findOne((int) $key['scope_id']), (int) $key['scope_id']),
@@ -269,6 +308,9 @@ final class PlaceStore
         } elseif (($area = self::areaOf($key)) !== null) {
             SiteBlocks::areAreasEnabled() || throw new BlockError('areas_off', 'Шаблоны шапки и подвала на этом сайте не включены. Ничего не изменено');
             $view->purpose === $area || throw new BlockError('view.purpose', "Шаблон «{$view->code}» — не ".self::AREAS[$area]);
+        } elseif (($list = self::listOf($key)) !== null) {
+            SiteBlocks::areListsEnabled() || throw new BlockError('lists_off', 'Своя карточка в списках магазина на этом сайте не включена. Ничего не изменено');
+            $view->source === $list && $view->purpose === 'card' || throw new BlockError('view.source', "Шаблон «{$view->code}» сделан для источника {$view->source} ({$view->purpose}), а место — для карточек $list");
         } elseif ($view->source !== $source || $view->purpose !== 'card') {
             throw new BlockError('view.source', "Шаблон «{$view->code}» сделан для источника {$view->source} ({$view->purpose}), а место — для блоков $source");
         }
@@ -290,7 +332,7 @@ final class PlaceStore
         }
         $version = CmsSiteViewVersion::findOne(['id' => $versionId, 'cms_site_view_id' => $row->id]) ?? throw new BlockError('view.version', 'Редакции шаблона нет');
         $with = $content !== null ? ['content' => (string) $content] : ($key['scope_type'] === 'content' ? ['content' => (string) $key['scope_id']] : []);
-        if ($issues = $this->views->check($row, $version, $with)) {
+        if ($issues = $this->views->check($row, $version, $with, self::listOf($key) !== null)) {
             throw new BlockError('view.invalid', "Шаблон «{$row->code}» не подходит, ".self::title($key).': '.implode('; ', $issues));
         }
     }
@@ -355,14 +397,26 @@ final class PlaceStore
      */
     public static function hasAreas(int $siteId, CacheInterface $store): bool
     {
+        return self::has('areas', array_keys(self::AREAS), $siteId, $store);
+    }
+
+    /** Есть ли у сайта хоть одна своя карточка в списках темы. Помнится так же. */
+    public static function hasLists(int $siteId, CacheInterface $store): bool
+    {
+        return self::has('lists', self::lists(), $siteId, $store);
+    }
+
+    /** @param list<string> $places */
+    private static function has(string $kind, array $places, int $siteId, CacheInterface $store): bool
+    {
         $cache = new BlockCache($store, 600);
-        $key = ['has-areas', $siteId];
+        $key = ["has-$kind", $siteId];
         $value = $cache->get($key);
         if ($value === false) {
             $dependency = $cache->depend([DataTags::views($siteId)]);
             try {
                 // С основного сервера, как общие CSS и JS: отставшая реплика отдала бы прежнее, а кеш держал бы его.
-                $value = CmsSiteView::getDb()->useMaster(fn ($db) => (new Query)->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $siteId, 'place' => array_keys(self::AREAS), 'is_active' => 1])->exists($db)) ? 'yes' : 'no';
+                $value = CmsSiteView::getDb()->useMaster(fn ($db) => (new Query)->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $siteId, 'place' => $places, 'is_active' => 1])->exists($db)) ? 'yes' : 'no';
             } catch (\yii\db\Exception) {
                 return false; // код обновили раньше, чем применили миграцию
             }
@@ -389,6 +443,18 @@ final class PlaceStore
         }
 
         return $result;
+    }
+
+    /**
+     * Шаблон карточки в списках темы: место ближайшего вверх раздела, затем всего сайта. Место решает раньше состояния шаблона, как и у шапки.
+     *
+     * @param list<int> $treeIds раздел страницы и все над ним, ближайший первым; пусто — у страницы раздела нет
+     */
+    public function listFor(string $source, array $treeIds): ?array
+    {
+        $rows = $this->drafts ? $this->rows(['p.place' => self::LIST.$source]) : $this->views->areaRows();
+
+        return self::nearest(array_filter($rows, fn ($row) => $row['place'] === self::LIST.$source), $treeIds, 'card');
     }
 
     /**
@@ -481,15 +547,20 @@ final class PlaceStore
         foreach ([...(new Query)->select(['place', 'scope_type', 'scope_id'])->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $this->siteId])->all(CmsSiteView::getDb()), ...$also] as $key) {
             $content = self::contentOf($key);
             $area = self::areaOf($key);
-            if ($content !== null || $area !== null) {
+            $list = self::listOf($key);
+            if ($content !== null || $area !== null || $list !== null) {
                 $above = $key['scope_type'] === 'tree' ? self::above(CmsTree::findOne((int) $key['scope_id'])) : [];
-                $view = $area === null ? $this->pageFor($content, $above) : $this->areasFor($above)[$area];
+                $view = match (true) {
+                    $area !== null => $this->areasFor($above)[$area],
+                    $list !== null => $this->listFor($list, $above),
+                    default => $this->pageFor($content, $above),
+                };
                 $code = $view && $view['active'] && $view['version'] ? $view['code'] : null;
             } else {
                 $code = $this->placed((string) self::sourceOf($key), $key['scope_type'] === '' ? [] : [[$key['scope_type'], (int) $key['scope_id']]]);
             }
             $result[implode('|', [$key['place'], $key['scope_type'], $key['scope_id']])] = match (true) {
-                $code !== null => $this->scriptsOf([$code]),
+                $code !== null => $this->scriptsOf([$code], $list === null),
                 $area !== null => $custom[$area] ??= $this->customScripts($area, $texts["{$area}_custom_html"] ?? null),
                 default => [],
             };
@@ -498,10 +569,16 @@ final class PlaceStore
         return $result;
     }
 
-    /** @param list<string> $codes @return list<string> */
-    private function scriptsOf(array $codes): array
+    /**
+     * @param list<string> $codes
+     * @param bool $isOwn вместе со скриптами самих этих шаблонов: в списке темы обёртки нет, и скрипт шаблона туда не попадает
+     * @return list<string>
+     */
+    private function scriptsOf(array $codes, bool $isOwn = true): array
     {
-        return array_values(array_filter(array_map(fn ($pair) => (string) $pair[1]->js, $this->views->reach($codes)), fn ($js) => trim($js) !== ''));
+        $shown = $this->views->reach($codes);
+
+        return array_values(array_filter(array_map(fn ($pair) => (string) $pair[1]->js, $isOwn ? $shown : array_diff_key($shown, array_flip($codes))), fn ($js) => trim($js) !== ''));
     }
 
     /** Что выполняет код в своём HTML темы, если шапку выводит он: сам текст и карточки его блоков. @return list<string> */
@@ -527,17 +604,22 @@ final class PlaceStore
     }
 
     /**
-     * Включённые места страниц, шапки и подвала, которые не действуют: шаблон сняли, выключили или он не подходит. Посетитель видит то, что выводит тема.
+     * Включённые места страниц, шапки, подвала и карточек в списках, которые не действуют: шаблон сняли, выключили или он не подходит. Посетитель видит то, что выводит тема.
      *
      * @return array<int, string> место => почему
      */
     public function idle(): array
     {
         $result = [];
-        foreach ($this->rows(['or', ['like', 'p.place', self::PAGE.'%', false], ['p.place' => array_keys(self::AREAS)]]) as $row) {
+        foreach ($this->rows(['or', ['like', 'p.place', self::PAGE.'%', false], ['p.place' => self::shared()]]) as $row) {
             if ($why = $this->whyIdle($row)) {
                 $area = self::areaOf($row);
-                $result[$row['id']] = 'место «'.self::title($row)."»: $why, ".($area === null ? 'у этих записей штатная страница' : self::AREAS[$area].' — по настройке темы').($row['scope_type'] === 'tree' ? ', а не шаблон всего '.($area === null ? 'вида содержимого' : 'сайта') : '');
+                $isPage = self::contentOf($row) !== null;
+                $result[$row['id']] = 'место «'.self::title($row)."»: $why, ".match (true) {
+                    $area !== null => self::AREAS[$area].' — по настройке темы',
+                    $isPage => 'у этих записей штатная страница',
+                    default => 'в списках карточка темы',
+                }.($row['scope_type'] === 'tree' ? ', а не шаблон всего '.($isPage ? 'вида содержимого' : 'сайта') : '');
             }
         }
 
@@ -548,13 +630,16 @@ final class PlaceStore
     {
         $view = $row['view'];
         $area = self::areaOf($row);
+        $list = self::listOf($row);
 
         return match (true) {
             $area !== null && $view['purpose'] !== $area => "«{$view['code']}» — не ".self::AREAS[$area],
-            $area === null && $view['purpose'] !== 'page' => "«{$view['code']}» — не шаблон страницы",
+            $list !== null && ($view['purpose'] !== 'card' || $view['source'] !== $list) => "«{$view['code']}» — не карточка источника $list",
+            $area === null && $list === null && $view['purpose'] !== 'page' => "«{$view['code']}» — не шаблон страницы",
             !$view['active'] => "шаблон «{$view['code']}» выключен",
             !$view['version'] => "шаблон «{$view['code']}» не опубликован",
             $area !== null => SiteBlocks::areAreasEnabled() ? null : 'шаблоны шапки и подвала на этом сайте не включены',
+            $list !== null => SiteBlocks::areListsEnabled() ? $this->listEffect($list)['off'] : 'своя карточка в списках на этом сайте не включена',
             CmsContent::findOne((int) self::contentOf($row))?->base_role === CmsContent::ROLE_PRODUCTS => 'это товары',
             !SiteBlocks::arePagesEnabled() => 'свои страницы записей на этом сайте не включены',
             default => null,
@@ -673,6 +758,42 @@ final class PlaceStore
 
         return $file === null ? [] : [($area === 'header' ? 'Шапку' : 'Подвал')." этого сайта выводит файл проекта $file, шаблон не подействует. Чтобы подействовал, файл должен первым делом спросить \\Yii::\$app->skeeks->siteArea('$area') "
             .'и вывести ответ, если он не null, как это делает views/'.$area.'.php темы skeeks/cms-theme-unify-v2'];
+    }
+
+    /**
+     * Почему назначенная карточка может не показаться, хотя место верное: какие списки выводит файл проекта.
+     *
+     * @return list<string>
+     */
+    public function listWarnings(string $source): array
+    {
+        $effect = $this->listEffect($source);
+
+        return $effect['off'] !== null ? ["Шаблон не подействует: {$effect['off']}"] : $effect['partly'];
+    }
+
+    /** @return array{off: string|null, partly: list<string>} */
+    private function listEffect(string $source): array
+    {
+        try {
+            $owner = $this->blocks->source($source);
+
+            return $owner instanceof RecordSource ? $owner->listWarnings($this->theme()) : ['off' => "списков темы у источника $source нет", 'partly' => []];
+        } catch (\Throwable $error) {
+            return ['off' => null, 'partly' => ['Не удалось узнать, чем сайт выводит списки: назначенный шаблон может не подействовать']];
+        }
+    }
+
+    /** Есть ли у самого раздела действующая своя карточка в списках. */
+    public function hasOwnList(string $source, int $treeId): bool
+    {
+        return (bool) array_filter($this->rows(['p.place' => self::LIST.$source]), fn ($row) => $row['scope_type'] === 'tree' && $row['scope_id'] === $treeId);
+    }
+
+    /** Стоит ли шаблон карточкой в списках: к нему требований больше, чем к шаблону блока. */
+    public function isListed(int $viewId): bool
+    {
+        return (bool) array_filter($this->rows(['p.place' => self::lists()]), fn ($row) => $row['view']['id'] === $viewId);
     }
 
     /** Тема, с которой посетитель видит страницы этого сайта: в админке и в API текущая тема другая. */

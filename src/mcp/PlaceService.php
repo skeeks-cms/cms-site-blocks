@@ -31,7 +31,7 @@ final class PlaceService extends Service
 
         return ['items' => array_map(fn ($row) => $this->data($places, $row, $drafts) + (isset($idle[$row['id']]) ? ['works' => false, 'warning' => $idle[$row['id']]] : ['works' => $row['on']]), array_slice($rows, $offset, $limit)),
             'total' => count($rows), 'limit' => $limit, 'offset' => $offset,
-            'message' => 'Действует место ближайшего вверх раздела, затем общее: у страниц записей — их вида содержимого, у шапки (header) и подвала (footer) — всего сайта. Места нет — страницу, шапку или подвал выводит тема.'];
+            'message' => 'Действует место ближайшего вверх раздела, затем общее: у страниц записей — их вида содержимого, у шапки (header), подвала (footer) и карточки в списках (list) — всего сайта. Места нет — страницу, шапку, подвал или карточку выводит тема.'];
     }
 
     private function history(PlaceStore $places, int $id, array $drafts, int $limit, int $offset): array
@@ -54,7 +54,7 @@ final class PlaceService extends Service
         $contentId = PlaceStore::contentOf($row) ?? ($row['scope_type'] === 'content' ? $row['scope_id'] : null);
         $tree = $row['scope_type'] === 'tree' ? CmsTree::findOne($row['scope_id']) : null;
 
-        return ['id' => $row['id'], 'place' => PlaceStore::areaOf($row) ?? (PlaceStore::contentOf($row) === null ? 'block' : 'page'), 'title' => PlaceStore::title($row), 'source' => PlaceStore::sourceOf($row), 'content' => $contentId ? CmsContent::find()->select('code')->andWhere(['id' => $contentId])->scalar() ?: null : null,
+        return ['id' => $row['id'], 'place' => PlaceStore::areaOf($row) ?? (PlaceStore::listOf($row) !== null ? 'list' : (PlaceStore::contentOf($row) === null ? 'block' : 'page')), 'title' => PlaceStore::title($row), 'source' => PlaceStore::sourceOf($row) ?? PlaceStore::listOf($row), 'content' => $contentId ? CmsContent::find()->select('code')->andWhere(['id' => $contentId])->scalar() ?: null : null,
             'section' => $tree ? (string) $tree->dir : null, 'view' => $row['on'] ? $row['view']['code'] : null, 'is_active' => $row['on'], 'revision' => isset($drafts[$row['id']]) ? "draft-{$drafts[$row['id']]}" : PlaceStore::revision($place)]
             + (isset($drafts[$row['id']]) ? ['is_draft' => true, 'published_view' => $place->is_active ? CmsSiteView::find()->select('code')->andWhere(['id' => $place->cms_site_view_id])->scalar() ?: null : null] : [])
             + ['changed_at' => $place->currentVersion?->created_at === null ? null : (int) $place->currentVersion->created_at, 'changed_by' => self::person($place->currentVersion?->created_by)];
@@ -120,7 +120,8 @@ final class PlaceService extends Service
         return ['state' => $check ? 'check' : 'published', 'changed' => $changed && !$check, 'title' => PlaceStore::title($key), 'view' => $code, 'revision' => $check ? $revision : PlaceStore::revision($places->find($key))] + $effect + self::warn($view ? $this->warnings($places, $key) : [])
             + ['message' => match (true) {
                 !$changed => 'Так и есть, ничего не изменено.',
-                $check => 'Ничего не изменено: это проверка. Чтобы применить, повторите без check.'.(PlaceStore::areaOf($key) === null ? '' : ' Посмотреть новое на страницах до публикации можно только набором: change_set_id, затем cms_change_set_preview.'),
+                $check => 'Ничего не изменено: это проверка. Чтобы применить, повторите без check.'.(PlaceStore::areaOf($key) === null && PlaceStore::listOf($key) === null ? '' : ' Посмотреть новое на страницах до публикации можно только набором: change_set_id, затем cms_change_set_preview.'),
+                PlaceStore::listOf($key) !== null && $code !== null => 'Видно на сайте сразу: это карточка во всех списках, какие выводит тема'.($key['scope_id'] ? ' в этом разделе' : '').'. Из шаблона взята часть item с её CSS и фрагментами; сетка, число колонок, фильтр и подгрузка — темы, обёртка и скрипт шаблона не участвуют. Вернуть карточку темы — is_active=false с revision из этого ответа.',
                 default => 'Видно на сайте сразу. Вернуть — назначить прежний шаблон или выключить место с revision из этого ответа.',
             }];
     }
@@ -136,10 +137,11 @@ final class PlaceService extends Service
         [$content, $section, $source] = [$ref('content'), $ref('section'), $this->text($arguments, 'source')];
 
         return match ($kind) {
-            'page' => $source !== null ? throw new UserException('source нужен месту блоков: place=block') : $places->pageKey($content ?? throw new UserException('Нужен content — вид содержимого, чьи страницы выводит шаблон'), $section),
+            'page' => $source !== null ? throw new UserException('source нужен месту блоков (place=block) и карточке в списках (place=list)') : $places->pageKey($content ?? throw new UserException('Нужен content — вид содержимого, чьи страницы выводит шаблон'), $section),
             'header', 'footer' => $content !== null || $source !== null ? throw new UserException("У place=$kind нет ни content, ни source: место — весь сайт или раздел (section)") : $places->areaKey($kind, $section),
             'block' => $places->blockKey($source ?? throw new UserException('Нужен source — источник блоков, например content'), $content, $section),
-            default => throw new UserException('place: page — страницы записей, header — шапка, footer — подвал, block — блоки без view'),
+            'list' => $content !== null ? throw new UserException('У place=list нет content: место — все списки сайта или раздел (section)') : $places->listKey($source ?? throw new UserException('Нужен source — чья карточка: product'), $section),
+            default => throw new UserException('place: page — страницы записей, header — шапка, footer — подвал, list — карточка в списках магазина, block — блоки без view'),
         };
     }
 
@@ -148,8 +150,14 @@ final class PlaceService extends Service
     {
         $area = PlaceStore::areaOf($key);
         $contentId = PlaceStore::contentOf($key);
+        $list = PlaceStore::listOf($key);
 
-        return $area !== null ? $places->areaWarnings($area) : ($contentId !== null ? $places->pageWarnings((string) $contentId) : []);
+        return match (true) {
+            $area !== null => $places->areaWarnings($area),
+            $list !== null => $places->listWarnings($list),
+            $contentId !== null => $places->pageWarnings((string) $contentId),
+            default => [],
+        };
     }
 
     private static function warn(array $warnings): array

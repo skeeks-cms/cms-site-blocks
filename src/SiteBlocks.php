@@ -55,6 +55,7 @@ use skeeks\siteblocks\source\MenuSource;
 use skeeks\siteblocks\source\MoreLinks;
 use skeeks\siteblocks\source\PageParams;
 use skeeks\siteblocks\source\Param;
+use skeeks\siteblocks\source\RecordSource;
 use skeeks\siteblocks\source\SectionSource;
 use skeeks\siteblocks\source\SignedSource;
 use skeeks\siteblocks\source\SourceContext;
@@ -69,6 +70,7 @@ use skeeks\siteblocks\template\liquid\element\ElementTag;
 use skeeks\siteblocks\template\liquid\element\PartTag;
 use skeeks\siteblocks\template\liquid\HtmlSamples;
 use skeeks\siteblocks\template\liquid\LiquidEngine;
+use skeeks\siteblocks\template\RenderResult;
 use skeeks\siteblocks\template\Template;
 use skeeks\siteblocks\template\TemplateEngine;
 use skeeks\siteblocks\template\TemplateError;
@@ -79,6 +81,7 @@ use skeeks\siteblocks\theme\SiteLogos;
 use yii\base\Component;
 use yii\caching\ArrayCache;
 use yii\caching\CacheInterface;
+use yii\db\ActiveRecord;
 use yii\web\View;
 
 /**
@@ -107,6 +110,9 @@ class SiteBlocks extends Component
     public $limits = [];
     /** @var Limits|array общий расход страницы */
     public $pageLimits = ['steps' => 200000, 'outputBytes' => 4194304, 'seconds' => 3.0];
+
+    /** @var Limits|array расход списков каталога одной страницы: у блоков её текста он не отнимает */
+    public $listLimits = ['steps' => 200000, 'outputBytes' => 4194304, 'seconds' => 3.0];
 
     /** @var Limits|array расход шапки и отдельно подвала, вместе с их блоками: длинная страница не должна оставить сайт без шапки */
     public $areaLimits = ['steps' => 100000, 'outputBytes' => 1048576, 'seconds' => 1.5];
@@ -170,6 +176,8 @@ class SiteBlocks extends Component
     private ?CacheInterface $store = null;
     private Budget $page;
     private LinkLimits $pageLinks;
+    /** Расход списков, которые собрала тема. */
+    private ?Budget $lists = null;
     private Stylesheets $stylesheets;
     private PageScript $script;
     /** @var array<string, array{question: string, answer: string}> */
@@ -222,6 +230,7 @@ class SiteBlocks extends Component
         parent::init();
         $this->limits = is_array($this->limits) ? new Limits(...$this->limits) : $this->limits;
         $this->pageLimits = is_array($this->pageLimits) ? new Limits(...$this->pageLimits) : $this->pageLimits;
+        $this->listLimits = is_array($this->listLimits) ? new Limits(...$this->listLimits) : $this->listLimits;
         $this->areaLimits = is_array($this->areaLimits) ? new Limits(...$this->areaLimits) : $this->areaLimits;
         $this->mark = bin2hex(random_bytes(12));
         $this->reset();
@@ -905,7 +914,7 @@ class SiteBlocks extends Component
         $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl, $this->isolated || $this->drafts);
         $this->script = new PageScript;
         $this->count = 0;
-        $this->metaCache = null;
+        $this->metaCache = $this->lists = null;
         $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = $this->named = [];
     }
 
@@ -1385,6 +1394,14 @@ class SiteBlocks extends Component
      */
     private function fill(array $parts, SourceInterface $source, SourceContext $context): array
     {
+        $drawn = $this->drawn($parts, $source, $context);
+
+        return $drawn === $parts ? $parts : self::glue($drawn);
+    }
+
+    /** @param list<string|BlockTag|ElementPlace> $parts @return list<string|BlockTag> те же части по одной: рабочие элементы нарисованы */
+    private function drawn(array $parts, SourceInterface $source, SourceContext $context): array
+    {
         $places = array_filter($parts, fn ($part) => $part instanceof ElementPlace);
         if (!$places) {
             return $parts;
@@ -1395,7 +1412,7 @@ class SiteBlocks extends Component
         }
         $this->page->bytes(array_sum(array_map('strlen', $html)));
 
-        return self::glue(array_replace($parts, array_combine(array_keys($places), array_values($html))));
+        return array_replace($parts, array_combine(array_keys($places), array_values($html)));
     }
 
     /** Рабочие элементы всех источников: имя тега => класс. Чужую запись элемент не примет. @return array<string, class-string<ElementTag>> */
@@ -1436,6 +1453,180 @@ class SiteBlocks extends Component
         }
     }
 
+    /**
+     * Карточки списка, который собрала тема: раздел каталога, поиск, избранное, «похожие». Сам список, его порядок, сетку и подгрузку решает она,
+     * отсюда берётся только вид карточки.
+     *
+     * @param string $source источник, для которого написан шаблон: product
+     * @param list<ActiveRecord> $records записи списка по порядку, уже отобранные и прочитанные темой
+     * @param bool $isKept готовые карточки можно хранить: такой же список увидят и другие. Поиск, фильтр и избранное — нельзя, сочетаний слишком много
+     * @return array<int, string>|null номер записи => HTML; null — места нет или показать не вышло, и весь список выводит тема
+     */
+    public static function listCards(string $source, array $records, bool $isKept = false): ?array
+    {
+        $site = \Yii::$app->skeeks->site;
+        if (!$records || !$site || !self::areListsEnabled()) {
+            return null;
+        }
+        // Список есть почти на каждой странице магазина. Сайту без своей карточки это не стоит ни запроса, ни компонента.
+        $blocks = \Yii::$app->has('siteBlocks', true) ? \Yii::$app->get('siteBlocks') : null;
+
+        return $blocks?->placeDrafts || PlaceStore::hasLists((int) $site->id, \Yii::$app->cache) ? \Yii::$app->get('siteBlocks')->cards($source, $records, $isKept) : null;
+    }
+
+    /** Своя карточка в списках темы включена на всех сайтах, кроме быстрых: там скрипты выводятся иначе, и это отдельное решение. */
+    public static function areListsEnabled(): bool
+    {
+        return (bool) (\Yii::$app->params['siteBlocks']['lists'] ?? !defined('QUICK_SITE'));
+    }
+
+    /** @param list<ActiveRecord> $records @return array<int, string>|null см. listCards() */
+    public function cards(string $type, array $records, bool $isKept = false): ?array
+    {
+        $site = \Yii::$app->skeeks->site;
+        $view = $before = null;
+        $state = [$this->page, $this->pageLinks, $this->isAssembling];
+        try {
+            $page = $this->opened ?? CurrentPage::detect((int) $site->id);
+            $tree = $page->element ? $page->element->cmsTree : $page->section;
+            $view = $this->views($site)->places()->listFor($type, $tree && (int) $tree->cms_site_id === (int) $site->id ? PlaceStore::above($tree) : []);
+            if (!$view) {
+                return null;
+            }
+            // Скрипт закрытия 18+ ядро подключает один раз на страницу. Не выйдет своя карточка — всё, что она подключила, отменят, а штатной он нужен.
+            foreach ($records as $record) {
+                $record instanceof CmsContentElement && \Yii::$app->has('adult') and \Yii::$app->adult->isBlocked($record);
+            }
+            $before = $this->remembered();
+            $this->isAssembling = true;
+            $this->page = $this->lists ??= new Budget($this->listLimits);
+            $this->pageLinks = new LinkLimits($this->maxLinksInField, $this->maxLinks);
+            $cards = $this->buildCards($type, $view, $records, $site, $page, $isKept && !$this->isolated && !$this->drafts && !$this->placeDrafts);
+        } catch (\Throwable $error) {
+            $before === null or $this->restore($before);
+            $code = $error instanceof BlockError || $error instanceof TemplateError ? $error->issueCode : 'internal';
+            $this->logList($type, $view, "[$code] ".($code === 'internal' ? get_class($error).': '.$error->getMessage().' '.basename($error->getFile()).':'.$error->getLine() : $error->getMessage()).'. Список показан с карточкой темы');
+
+            return null;
+        } finally {
+            [$this->page, $this->pageLinks, $this->isAssembling] = $state;
+        }
+        $this->attach();
+
+        return $cards;
+    }
+
+    /** @param list<ActiveRecord> $records @return array<int, string> */
+    private function buildCards(string $type, array $view, array $records, CmsSite $site, CurrentPage $page, bool $isKept): array
+    {
+        $views = $this->views($site);
+        $source = $this->source($type);
+        $view = $views->published($view['code'], $type);
+        $ids = array_map(fn ($record) => (int) $record->id, $records);
+        $cache = new BlockCache($this->cache(), $this->cacheDuration);
+        // Ошибка помнится вместе с составом: виновата бывает одна запись, а не шаблон.
+        $errorKey = ['cards-error', (int) $site->id, $view['version'], $views->fragments(), $ids];
+        if (($error = $cache->get($errorKey)) !== false) {
+            throw new BlockError(...$error);
+        }
+        $tags = [DataTags::site(), $site->getCacheTag()];
+        try {
+            $facts = $this->facts($view, $source, $site, $cache, $page, true);
+            $variables = $this->variables($facts, $page, new SourceContext($site, $cache, null, $page));
+            $context = new SourceContext($site, $cache, $facts['uses'], $page, new LinkLimits($this->maxLinksInField, $this->maxLinks, $this->pageLinks));
+            $signed = $isKept && $source instanceof SignedSource ? $source : null;
+            $rule = $signed ? $context->ruleOf($signed, []) : null;
+            $entry = false;
+            if ($rule) {
+                $key = ['cards', (int) $site->id, $view['version'], $facts['fragments'], $type, $ids, $rule->variant, array_diff_key($variables, ['site' => 1]),
+                    $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()];
+                $entry = $cache->get($key);
+                if ($entry && $entry['signature'] !== $signed->signature($ids, [], $context)) {
+                    $entry = false;
+                }
+            }
+            if ($entry) {
+                $this->page->bytes($entry['bytes']);
+            } elseif ($rule) {
+                $dependency = $cache->depend([...$rule->tags, ...$tags, ...($facts['logo'] ? [DataTags::files(), DataTags::theme((int) $site->id)] : [])]);
+                $signed->prepare([], $context);
+                Snapshot::run(\Yii::$app->db, $cache, function () use ($signed, $rule, $ids, $view, $variables, $facts, $context, &$entry) {
+                    if ($context->ruleOf($signed, [])?->variant !== $rule->variant || ($signature = $signed->signature($ids, [], $context)) === null) {
+                        return;
+                    }
+                    // Записи темы прочитаны до снимка: под подписью лежит только то, что прочитано вместе с ней.
+                    $entry = $this->makeCards($view, $signed, $signed->loadIds($ids, [], $context), $ids, $variables, $facts, $context) + ['signature' => $signature];
+                });
+                $entry && !$context->incomplete and $cache->set($key, $entry, $dependency);
+            }
+            $entry = $entry ?: $this->makeCards($view, $source, $source instanceof RecordSource ? $source->loadRecords($records, $context) : throw new BlockError('source.list', "Списков темы у источника $type нет"), $ids, $variables, $facts, $context);
+        } catch (TemplateError|BlockError $error) {
+            $cache->set($errorKey, [$error->issueCode, $error->getMessage()], $cache->depend([DataTags::schema(), ...$tags]), null, $this->errorDuration);
+            throw $error;
+        }
+        $drawn = $this->drawn(array_merge(...$entry['cards']), $source, $context);
+        $this->addFiles($views, $entry['css'], $entry['js']);
+        foreach ($entry['notices'] as [$code, $message]) {
+            $this->logList($type, $view, "[$code] $message", false);
+        }
+        $cards = [];
+        $from = 0;
+        foreach ($entry['cards'] as $i => $parts) {
+            $cards[$ids[$i]] = $this->join(self::glue(array_slice($drawn, $from, count($parts))), $this->maxDepth + 1);
+            $from += count($parts);
+        }
+
+        return $cards;
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return array{cards: list<list<string|ElementPlace>>, bytes: int, css: list<array>, js: list<array>, notices: list<array{0: string, 1: string}>}
+     */
+    private function makeCards(array $view, SourceInterface $source, ItemList $list, array $ids, array $variables, array $facts, SourceContext $context): array
+    {
+        $count = count($list->items);
+        if ($count !== count($ids)) {
+            throw new BlockError('list.records', 'Источник отдал не все записи списка');
+        }
+        $parts = $this->text($view, $context->site);
+        $engine = $this->engine($context->site, $parts);
+        $blocks = TemplateBlocks::extract($parts['item'], $this->mark);
+        if ($blocks->blocks) {
+            throw new BlockError('list.block', 'В карточке стоит блок <sx-block>: в списках каталога его не бывает');
+        }
+        $template = self::template($view['code'], $blocks->source, 'item', $source->type([], $context));
+        $variables = self::withLogos($variables, $facts, $context);
+        $budget = new Budget($this->limits, $this->page);
+        $host = new BlockHost($context, $source instanceof ElementSource ? $source::elements() : [], $this->mark);
+        $notices = $fragments = $cards = [];
+        foreach ($list->items as $i => $item) {
+            $html = self::rendered($engine->render($template, ['item' => $item, 'loop' => ['index' => $i + 1, 'first' => $i === 0, 'last' => $i === $count - 1, 'count' => $count]] + $variables, $host, $budget), $notices, $fragments);
+            $cards[] = $host->split(self::marked($html, $list, $i));
+        }
+        foreach ($context->notices as $notice) {
+            $notices[$notice[0]] = $notice;
+        }
+        // Со следующей страницы подгрузка берёт одни карточки: стили и скрипты фрагмента, который понадобится только там, нужны уже сейчас.
+        // Обёртки в списке нет, поэтому нет и скрипта шаблона: слайдер принялся бы перестраивать каталог.
+        [$css, $js] = $this->files($view, ['js' => ''] + $parts, array_map('strval', array_keys($facts['fragments'])), $context->site);
+
+        return ['cards' => $cards, 'bytes' => $budget->bytes, 'css' => $css, 'js' => $js, 'notices' => array_values($notices)];
+    }
+
+    private function logList(string $type, ?array $view, string $message, bool $isError = true): void
+    {
+        try {
+            $site = (int) (\Yii::$app->skeeks->site->id ?? 0);
+            if (!$this->isolated && \Yii::$app->cache->add([self::class, 'list-log', $site, $view['code'] ?? '', $message], 1, 600)) {
+                $text = "$message. Карточка списков $type «".($view['code'] ?? '').'», сайт '.$site.', страница /'.(\Yii::$app->request instanceof \yii\web\Request ? \Yii::$app->request->pathInfo : '');
+                $isError ? \Yii::error($text, self::LOG) : \Yii::warning($text, self::LOG);
+            }
+        } catch (\Throwable) {
+            // Журнал не должен ронять страницу.
+        }
+    }
+
     /** Готовый HTML источника. Кеша здесь нет ни у него, ни у ошибки: то, что он выводит, у каждого посетителя своё. */
     private function showHtml(HtmlSourceInterface $source, string $type, array $params, SourceContext $context): BlockResult
     {
@@ -1463,17 +1654,18 @@ class SiteBlocks extends Component
      * Что нужно шаблону: поля, фрагменты, данные страницы. Зависит только от редакций и описания полей, поэтому хранится отдельно
      * от готового HTML и известно ещё до загрузки данных.
      *
+     * @param bool $isCard только карточка: в списке темы обёртка шаблона не участвует
      * @return array{bare: bool, total: bool, uses: list<string>, page: bool, section: bool, site: bool, logo: bool, year: bool, fragments: array<string, int>, notices: list<array{0: string, 1: string}>, parts: array<string, array<string, string>>}
      */
-    private function facts(array $view, SourceInterface $source, CmsSite $site, BlockCache $cache, CurrentPage $page): array
+    private function facts(array $view, SourceInterface $source, CmsSite $site, BlockCache $cache, CurrentPage $page, bool $isCard = false): array
     {
         $pointers = $this->views($site)->fragments();
 
-        return $cache->remember(['facts', (int) $site->id, $view['version'], array_column($pointers, 'version')], [DataTags::schema()], function () use ($view, $source, $site, $cache, $page, $pointers) {
+        return $cache->remember([$isCard ? 'card-facts' : 'facts', (int) $site->id, $view['version'], array_column($pointers, 'version')], [DataTags::schema()], function () use ($view, $source, $site, $cache, $page, $pointers, $isCard) {
             $parts = $this->text($view, $site);
             $uses = $fragments = $notices = $listParts = [];
             $isBare = false;
-            foreach (['item', 'wrapper', 'empty'] as $part) {
+            foreach ($isCard ? ['item'] : ['item', 'wrapper', 'empty'] as $part) {
                 if (trim($parts[$part]) === '') {
                     continue;
                 }
@@ -1540,17 +1732,7 @@ class SiteBlocks extends Component
         $host = new BlockHost($context, $source instanceof ElementSource ? $source::elements() : [], $this->mark);
         $budget = new Budget($this->limits, $this->page);
         $run = function (Template $template, array $data, ?PageHost $places = null) use ($engine, $host, $budget, $variables, &$notices, &$fragments): string {
-            $result = ($places ? $this->wrapperEngine : $engine)->render($template, $data + $variables, $places ?? $host, $budget);
-            if ($result->error) {
-                throw self::error($result->error);
-            }
-            foreach ($result->notices as $issue) {
-                $notices[$issue->code] = [$issue->code, (string) $issue];
-            }
-            $fragments += array_fill_keys($result->fragments, true);
-
-            // Признаки ставит платформа. Имя атрибута из значения собрать нельзя, но написать его в шаблоне можно.
-            return AuthorHtml::withoutReserved($result->html);
+            return self::rendered(($places ? $this->wrapperEngine : $engine)->render($template, $data + $variables, $places ?? $host, $budget), $notices, $fragments);
         };
 
         $questions = [];
@@ -1562,8 +1744,7 @@ class SiteBlocks extends Component
                     $question = self::question($list->questions[$i], VisibleText::of($html), $context);
                     $question === null or $questions[md5(serialize($question))] = $question;
                 }
-                $covered = isset($list->covers[$i]) ? Markup::cover(trim($html), $list->covers[$i]) : null;
-                $items[] = Markup::mark($covered ?? trim($html), ['data-sx-item' => $list->origins[$i] ?? ''] + ($covered === null ? [] : ['data-sx-closed' => '']));
+                $items[] = self::marked($html, $list, $i);
             }
             $inner = $facts['bare'] ? [''] : self::elementPlaces($itemBlocks->split(implode("\n", $items)), $host);
         } else {
@@ -1580,6 +1761,29 @@ class SiteBlocks extends Component
         [$css, $js] = $this->files($view, $parts, array_keys($fragments), $site);
 
         return [['parts' => $result, 'empty' => $empty, 'notices' => array_values($notices), 'css' => $css, 'js' => $js, 'questions' => $questions], $list->until];
+    }
+
+    /** @param array<string, array{0: string, 1: string}> $notices @param array<string, true> $fragments */
+    private static function rendered(RenderResult $result, array &$notices, array &$fragments): string
+    {
+        if ($result->error) {
+            throw self::error($result->error);
+        }
+        foreach ($result->notices as $issue) {
+            $notices[$issue->code] = [$issue->code, (string) $issue];
+        }
+        $fragments += array_fill_keys($result->fragments, true);
+
+        // Признаки ставит платформа. Имя атрибута из значения собрать нельзя, но написать его в шаблоне можно.
+        return AuthorHtml::withoutReserved($result->html);
+    }
+
+    /** Карточка записи с признаками платформы и штатным закрытием. */
+    private static function marked(string $html, ItemList $list, int $i): string
+    {
+        $covered = isset($list->covers[$i]) ? Markup::cover(trim($html), $list->covers[$i]) : null;
+
+        return Markup::mark($covered ?? trim($html), ['data-sx-item' => $list->origins[$i] ?? ''] + ($covered === null ? [] : ['data-sx-closed' => '']));
     }
 
     private function isSame(SignedSource $source, SignedList $kept, array $params, SourceContext $context): bool
@@ -1811,6 +2015,31 @@ class SiteBlocks extends Component
         }
 
         return $issues;
+    }
+
+    /**
+     * Чего списку темы мало в верном шаблоне блока: карточка есть, блоков в ней нет, каждый тег закрыт — незакрытый сдвинул бы весь каталог.
+     *
+     * @return list<Issue>
+     */
+    public function checkCard(string $sourceCode, array $parts): array
+    {
+        $item = (string) ($parts['item'] ?? '');
+        if (trim($item) === '') {
+            return [new Issue('list.item', 'Для списков магазина нужен вид одного элемента', 'item')];
+        }
+        $blocks = TemplateBlocks::extract($item, $this->mark);
+        if ($blocks->blocks) {
+            return [new Issue('list.block', 'В карточке для списков магазина блоков <sx-block> не бывает: он считался бы у каждого товара', 'item', self::lineOf($item, $blocks->blocks[0]->source))];
+        }
+        $check = $this->checkEngine($parts, [])->check(self::template('', $item, 'item', $this->source($sourceCode)->type(null, $this->plainContext())));
+        foreach ($check->samples as $sample) {
+            if ($error = (new SectionHtml($sample, false))->error) {
+                return [new Issue($error[0], $error[1], 'item', $error[2])];
+            }
+        }
+
+        return [];
     }
 
     /**

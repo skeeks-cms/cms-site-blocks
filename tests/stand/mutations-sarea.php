@@ -25,7 +25,7 @@ return [
     'логотип: картинка сайта главнее темы' => [$SL, "\$result['logo'] ??= ", "\$result['logo'] = ", 'logos', 'logo.order'],
     'логотип: подвальный не берёт основной' => [$SL, "fn (\$logo) => \$logo ?? \$result['logo'], \$result", 'fn ($logo) => $logo, $result', 'logos', 'logo.order'],
     'логотип: смена темы не сбрасывает кеш' => ['cache/DataTags.php', 'return [self::theme((int) $record->cms_site_id)];', 'return [];', 'logos', 'logo.fresh'],
-    'логотип: блок не зависит от темы' => [$SB, ', DataTags::theme((int) $site->id)] : [])', '] : [])', 'logos', 'logo.fresh'],
+    'логотип: блок не зависит от темы' => [$SB, "DataTags::theme((int) \$site->id)] : [])]);\n            if (\$this->trace) {", "] : [])]);\n            if (\$this->trace) {", 'logos', 'logo.fresh'],
     'логотип: ищется всегда' => [$SB, "return \$facts['logo'] ? array_replace_recursive", "return \$facts['site'] ? array_replace_recursive", 'logos', 'logo.queries'],
     'логотип: светлый не считается логотипом' => [$SB, '(bool) array_filter(SiteLogos::NAMES, fn ($name) => $about("site.$name"))', "\$about('site.logo')", 'logos', 'logo.queries'],
     'логотип: берётся у текущей темы' => [$ST, 'return new self($record,', 'return new self($view?->theme ? $record : null,', 'logos', 'logo.same.everywhere'],
@@ -35,7 +35,7 @@ return [
     'логотип: белый фон вместо прозрачного' => ['BlockHost.php', "['ta' => 0]", '[]', 'logos', 'logo.thumb'],
     // год
     'год: не по времени сайта' => [$SB, "\$facts['year'] ? ['year' => (int) Period::now(\$this->at)]", "\$facts['year'] ? ['year' => (int) gmdate('Y', \$this->at ?? time())]", 'logos', 'year'],
-    'год: кеш переживает новый год' => [$SB, "\$facts['year'] ? \$variables['site']['year'] : 0, ", '', 'logos', 'year'],
+    'год: кеш переживает новый год' => [$SB, "array_diff_key(\$variables, ['site' => 1]), \$facts['year'] ? \$variables['site']['year'] : 0, ", "array_diff_key(\$variables, ['site' => 1]), ", 'logos', 'year'],
     // политика
     'политика: слова без ссылки' => [$AA, "if (\$token['type'] === 'text' && \$link !== null) {", "if (\$token['type'] === 'text') {\n                    if (self::isPolicy(substr(\$sample, \$token['start'], \$token['end'] - \$token['start']))) { return true; }", 'logos', 'policy'],
     'политика: подпись во фрагменте' => [$AA, '\s*render\b(', '\s*nothing\b(', 'logos', 'policy'],
@@ -48,12 +48,12 @@ return [
     'места: исключения не названы' => [$AE, '$id && $id !== $treeId && $this->after->places()->hasOwn($area, $id)', 'false', 'sarea', 'sarea.place'],
     'места: страница для просмотра — из раздела-исключения' => [$AE, ' && !array_intersect($except, $above)', '', 'sarea', 'sarea.place'],
     'места: смена карточки не видна' => ['services/ViewStore.php', "return \$view['code'].serialize(\$versions);", "return \$view['code'];", 'sarea', 'sarea.effect'],
-    'места: шапка называется блоком' => [$PL, "PlaceStore::areaOf(\$row) ?? (PlaceStore::contentOf(\$row)", "(PlaceStore::contentOf(\$row)", 'sarea', 'sarea.place'],
+    'места: шапка называется блоком' => [$PL, "PlaceStore::areaOf(\$row) ?? (PlaceStore::listOf(\$row)", "(PlaceStore::listOf(\$row)", 'sarea', 'sarea.place'],
     'места: лишний content молча пропущен' => [$PL, '$content !== null || $source !== null ? throw new UserException("У place', 'false ? throw new UserException("У place', 'sarea', 'sarea.refusals'],
     'места: без права видны записи' => [$SV, "\$page['object'] === null || \$access->has(\$rights[\$page['object']])", 'true', 'sarea', 'sarea.rights'],
     'места: ссылка тому, кто не читает набор' => [$SV, '!array_filter($set->items, fn ($item) => !$this->sets()->canRead($item))', 'true', 'sarea', 'sarea.rights'],
-    'места: файл проекта не назван' => [$PL, '$area !== null ? $places->areaWarnings($area) : ', '$area !== null ? [] : ', 'sarea', 'sarea.project'],
-    'места: файл проекта не назван в наборе' => [$CS, '$area !== null ? $views->areaWarnings($area) : ', '$area !== null ? [] : ', 'sarea', 'sarea.project'],
+    'места: файл проекта не назван' => [$PL, '$area !== null => $places->areaWarnings($area),', '$area !== null => [],', 'sarea', 'sarea.project'],
+    'места: файл проекта не назван в наборе' => [$CS, '$area !== null => $views->areaWarnings($area),', '$area !== null => [],', 'sarea', 'sarea.project'],
     'шаблон никуда не назначен' => [$CS, "if (isset(PlaceStore::AREAS[\$view->purpose]) && !array_filter(", 'if (false && !array_filter(', 'sarea', 'sarea.set'],
     'где стоит: шапка не считается' => ['changes/Usage.php', "['card', 'page', ...array_keys(PlaceStore::AREAS)]", "['card', 'page']", 'sarea', 'sarea.effect'],
     // право на скрипты

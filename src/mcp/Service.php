@@ -11,6 +11,7 @@ use skeeks\siteblocks\changes\Access;
 use skeeks\siteblocks\changes\ChangeSets;
 use skeeks\siteblocks\models\CmsSiteChangeSet;
 use skeeks\siteblocks\page\AreaEffect;
+use skeeks\siteblocks\page\ListEffect;
 use skeeks\siteblocks\page\PageEffect;
 use skeeks\siteblocks\preview\PreviewLink;
 use skeeks\siteblocks\SiteBlocks;
@@ -167,17 +168,18 @@ abstract class Service
             unset($pages['examples'], $pages['standard']['ids']);
         }
         $areas = AreaEffect::of($before->views(), $after->views(), $site);
-        if (!$areas) {
+        $lists = ListEffect::of($after, $before->views(), $after->views(), $site);
+        if (!$areas && !$lists) {
             return ['pages' => $pages];
         }
         $rights = ['cms_tree' => 'cms.tree.read', 'cms_content_element' => 'cms.content.read'];
-        $look = array_values(array_filter($areas['look'], fn ($page) => $page['object'] === null || $access->has($rights[$page['object']])));
+        $look = array_values(array_filter([...($areas['look'] ?? []), ...($lists['look'] ?? [])], fn ($page) => $page['object'] === null || $access->has($rights[$page['object']])));
         // На странице видно весь набор, поэтому подписанная ссылка — тому, кто вправе читать каждый его предмет.
         if ($set && !array_filter($set->items, fn ($item) => !$this->sets()->canRead($item))) {
             $look = array_map(fn ($page) => ['preview' => PreviewLink::sign($set, $page['url'])] + $page, $look);
         }
         // Место названо разделом: его код и название видны и в самом списке мест.
-        return ['pages' => $pages, 'areas' => $areas['changes'], 'look' => $look];
+        return ['pages' => $pages] + ($areas ? ['areas' => $areas['changes']] : []) + ($lists ? ['lists' => $lists['changes']] : []) + ['look' => $look];
     }
 
     /** @return CmsTree|CmsContentElement страница этого сайта, открытая посетителю */

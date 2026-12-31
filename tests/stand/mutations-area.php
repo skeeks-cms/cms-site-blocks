@@ -23,12 +23,12 @@ return [
     'шапка: выключенная назначается' => [$PS, "SiteBlocks::areAreasEnabled() || throw new BlockError('areas_off'", "true || throw new BlockError('areas_off'", 'area', 'area.refusals'],
     'шапка: выключенная создаётся' => [$VS, "SiteBlocks::areAreasEnabled() || throw new BlockError('areas_off'", "true || throw new BlockError('areas_off'", 'area', 'area.refusals'],
     'шапка: у шаблона есть обёртка' => [$VS, "isset(PlaceStore::AREAS[\$view->purpose]) && array_filter(", 'false && array_filter(', 'area', 'area.refusals'],
-    'шапка: места без причины простоя' => [$PS, "['p.place' => array_keys(self::AREAS)]]) as \$row) {\n            if (\$why", "['p.place' => []]]) as \$row) {\n            if (\$why", 'area', 'area.order'],
+    'шапка: места без причины простоя' => [$PS, "['p.place' => self::shared()]]) as \$row) {\n            if (\$why", "['p.place' => []]]) as \$row) {\n            if (\$why", 'area', 'area.order'],
     'шапка: файл проекта не замечен' => [$PS, 'return $file && !$asks($file) ? $short($file) : null;', 'return null;', 'area', 'area.project'],
     'шапка: вызов в комментарии' => [$PS, "php_strip_whitespace(\$file));", "(string) file_get_contents(\$file));", 'area', 'area.project'],
     'шапка: макет проекта не замечен' => [$PS, 'if ($layout && !$asks($layout) &&', 'if (false && !$asks($layout) &&', 'area', 'area.project'],
     'шапка: обычная страница создаёт компонент' => [$SB, "\$blocks?->placeDrafts || PlaceStore::hasAreas((int) \$site->id, \\Yii::\$app->cache) ?", 'true ?', 'area', 'area.none'],
-    'шапка: черновик места не виден в просмотре' => [$SB, '$blocks?->placeDrafts || ', '', 'area', 'area.none'],
+    'шапка: черновик места не виден в просмотре' => [$SB, '$blocks?->placeDrafts || PlaceStore::hasAreas(', 'PlaceStore::hasAreas(', 'area', 'area.none'],
     'шапка: первое место видно через десять минут' => ['cache/DataTags.php', "            case 'cms_site_view_place':\n", '', 'area', 'area.none'],
     // проверка до публикации
     'шапка: незакрытый тег публикуется' => [$VS, 'return $this->blocks->checkArea($view->purpose, $version->parts());', 'return [];', 'area', 'area.refusals'],
@@ -63,7 +63,7 @@ return [
     'меню: название без экранирования' => [$AP, "\$name = self::encode((string) \$item['name']);", "\$name = (string) \$item['name'];", 'area', 'area.menu'],
     'меню: выключенный раздел уносит шапку' => [$AP, '} catch (BlockError $error) { // раздел', '} catch (\LogicException $error) { // раздел', 'area', 'area.menu'],
     // скрипт и советы
-    'шапка: скрипт места не судится' => [$PS, "if (\$content !== null || \$area !== null) {", 'if ($content !== null) {', 'area', 'area.script'],
+    'шапка: скрипт места не судится' => [$PS, "if (\$content !== null || \$area !== null || \$list !== null) {", 'if ($content !== null || $list !== null) {', 'area', 'area.script'],
     'совет: h1' => [$AA, "\$h1 and \$say(", 'false and $say(', 'area', 'area.advice'],
     'совет: классы темы' => [$AA, "\$foreign and \$say(", 'false and $say(', 'area', 'area.advice'],
     'совет: меню для телефона' => [$AA, "!in_array('mobile-menu', \$this->check->parts, true)", 'false', 'area', 'area.advice'],

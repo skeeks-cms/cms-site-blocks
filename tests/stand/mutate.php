@@ -27,7 +27,7 @@ $mutations = [
     'общие стили с реплики' => ['theme/SharedAssets.php', "CmsSiteView::getDb()->useMaster(fn () => self::load(\$siteId, \$drafts))", "self::load(\$siteId, \$drafts)", 'edges', 'edges.replica'],
     'предел блоков' => ['SiteBlocks.php', '++$this->count > ($this->blockLimit ?? $this->maxBlocks)', 'false', 'show', 'limit.blocks'],
     'предел вложенности' => ['SiteBlocks.php', '$depth > $this->maxDepth', '$depth > 5', 'show', 'nested'],
-    'расход страницы' => ['SiteBlocks.php', 'new Budget($this->limits, $this->page)', 'new Budget($this->limits)', 'show', 'limit.page'],
+    'расход страницы' => ['SiteBlocks.php', "new Budget(\$this->limits, \$this->page);\n        \$run = ", "new Budget(\$this->limits);\n        \$run = ", 'show', 'limit.page'],
     'расход из кеша' => ['SiteBlocks.php', "\$this->page->bytes(array_sum(array_map(fn (\$part)", 'abs(array_sum(array_map(fn ($part)', 'show', 'limit.page'],
     'признаки из шаблона' => ['SiteBlocks.php', 'return AuthorHtml::withoutReserved($result->html);', 'return $result->html;', 'show', 'markup.platform'],
     'ошибка уносит страницу' => ['SiteBlocks.php', "} catch (\\Throwable \$error) {\n            \$code = match", "} catch (BlockError \$error) {\n            \$code = match", 'show', 'error.source'],
@@ -43,8 +43,8 @@ $mutations = [
     'редакция чужого шаблона' => ['services/ViewStore.php', '$version && (int) $version->cms_site_view_id !== (int) $view->id', 'false', 'show', 'views.publish'],
     'редакция меняется' => ['models/CmsSiteViewVersion.php', 'if (!$insert) {', 'if (false) {', 'show', 'views.versions'],
     'кеш без языка' => ['SiteBlocks.php', "array_diff_key(\$variables, ['site' => 1]), \$facts['year'] ? \$variables['site']['year'] : 0, \\Yii::\$app->language,", "array_diff_key(\$variables, ['site' => 1]),", 'cache', 'cache.key'],
-    'кеш без адреса сайта' => ['SiteBlocks.php', ', self::address(), self::imaging()]', ', self::imaging()]', 'cache', 'cache.key'],
-    'кеш без вида картинок' => ['SiteBlocks.php', ', self::address(), self::imaging()]', ', self::address()]', 'cache', 'cache.key'],
+    'кеш без адреса сайта' => ['SiteBlocks.php', ", self::address(), self::imaging()];\n                \$entry = \$cache->get(\$key);\n            }", ", self::imaging()];\n                \$entry = \$cache->get(\$key);\n            }", 'cache', 'cache.key'],
+    'кеш без вида картинок' => ['SiteBlocks.php', ", self::address(), self::imaging()];\n                \$entry = \$cache->get(\$key);\n            }", ", self::address()];\n                \$entry = \$cache->get(\$key);\n            }", 'cache', 'cache.key'],
     'кеш без редакции' => ['SiteBlocks.php', "['block', (int) \$site->id, \$view['version'],", "['block', (int) \$site->id, \$view['id'],", 'cache', 'cache.key'],
     'кеш без открытого пункта' => [$S.'MenuSource.php', "implode(',', array_map(fn (\$id, \$mark) => \"\$id:\$mark\", array_keys(\$marks), \$marks))", "''", 'cache', 'cache.menu'],
     'кеш без срока публикации' => ['cache/BlockCache.php', '$until === null ? PHP_INT_MAX : $until - time()', 'PHP_INT_MAX', 'cache', 'cache.time'],
@@ -79,7 +79,7 @@ $mutations = [
     'нет раздела — список без отбора' => ['SiteBlocks.php', "\$params[\$name] = (string) (\$page->section?->id ?? throw", "if (!\$page->section) { unset(\$params[\$name]); continue; }\n                \$params[\$name] = (string) (\$page->section?->id ?? throw", 'current', 'current.section'],
     'раздел чужого сайта открыт' => [$S.'CurrentPage.php', '$section instanceof CmsTree && (int) $section->cms_site_id === $siteId', '$section instanceof CmsTree', 'current', 'current.section'],
     'кеш без текущей страницы' => ['SiteBlocks.php', "\$rule->variant, \$pageKey,", '$rule->variant,', 'current', 'current.exclude'],
-    'кеш без данных страницы' => ['SiteBlocks.php', "array_diff_key(\$variables, ['site' => 1])", '[]', 'current', 'page.variables'],
+    'кеш без данных страницы' => ['SiteBlocks.php', "array_diff_key(\$variables, ['site' => 1]), \$facts", '[], $facts', 'current', 'page.variables'],
     'запись другого вида в current' => [$S.'Properties.php', '!$element || ($target && (int) $element->content_id !== $target)', '!$element', 'current', 'current.filter'],
     // сроки, min-items, вопросы
     'until входит' => ['Period.php', '$now < $end', '$now <= $end', 'current', 'period.parse'],
@@ -104,7 +104,7 @@ $mutations = [
     'фрагмент не проверяет зависимых' => ['services/ViewStore.php', 'if ($broken = $this->broken([(int) $view->id => (int) $version->id])) {', 'if (false) {', 'fragments', 'fragment.dependents'],
     'зависимые через фрагмент' => ['services/ViewStore.php', "\$shown[\$user][0]->purpose === 'fragment' and \$queue[] = (string) \$user;", '', 'fragments', 'fragment.usage'],
     'стоящий фрагмент выключается' => ['services/ViewStore.php', "!\$active && \$view->purpose === 'fragment' &&", 'false &&', 'fragments', 'fragment.dependents'],
-    'кеш без редакций фрагментов' => ['SiteBlocks.php', "\$view['version'], \$facts['fragments'], \$type", "\$view['version'], \$type", 'fragments', 'fragment.version'],
+    'кеш без редакций фрагментов' => ['SiteBlocks.php', "\$view['version'], \$facts['fragments'], \$type, \$params", "\$view['version'], \$type, \$params", 'fragments', 'fragment.version'],
     'фрагменты двух сайтов в одном движке' => ['SiteBlocks.php', '$this->engine === null || $this->engineSite !== (int) $site->id', '$this->engine === null', 'fragments', 'fragment.site'],
     'блок во фрагменте' => ['SiteBlocks.php', "            if (stripos(\$text, '<'.AuthorHtml::TAG) !== false) {\n                throw new TemplateError('fragment.block', 'Блок во", "            if (false) {\n                throw new TemplateError('fragment.block', 'Блок во", 'fragments', 'fragment.params'],
     'вид параметра не проверяется' => ['services/SiteFragments.php', "                throw new TemplateError('fragment.params', \"Параметр фрагмента «{\$name}»: вида", "                \$type = Type::string();\n                false and throw new TemplateError('fragment.params', \"Параметр фрагмента «{\$name}»: вида", 'fragments', 'fragment.params'],
@@ -127,6 +127,7 @@ $mutations = [
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
 // php mutate.php product — товары и skip, php mutate.php buttons — кнопки корзины, избранного и сравнения, закрытие 18+.
+// php mutate.php cards — своя карточка в списках темы.
 // php mutate.php hparts — корзина, избранное и сравнение в своей шапке.
 // php mutate.php bfields — поля «Бренд» и «Коллекция», обязательные поля в API.
 // php mutate.php refs — бренды, коллекции, показатели, число товаров.
@@ -134,7 +135,7 @@ $mutations = [
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed', 'time', 'refs', 'hparts', 'bfields' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed', 'time', 'refs', 'hparts', 'bfields', 'cards' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };
@@ -142,7 +143,8 @@ $queue = [];
 $bad = 0;
 $tmp = '/tmp/sx-stand-mutate'.($part !== '' ? "-$part" : '');
 exec('rm -rf '.$tmp);
-foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => [$file, $from, $to, $suite, $test]) {
+foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => $mutation) {
+    [$file, $from, $to, $suite, $test] = $mutation;
     // cms:, mcp:, search:, form2: и shop: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.
     [$package, $file] = str_contains($file, ':') ? explode(':', $file, 2) : ['', $file];
     $code = file_get_contents($package ? dirname($root).'/'.['cms' => 'cms', 'mcp' => 'cms-mcp', 'search' => 'cms-search', 'form2' => 'cms-module-form2', 'shop' => 'cms-shop'][$package]."/src/$file" : "$root/src/$file");
@@ -158,7 +160,13 @@ foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_co
     in_array($package, ['form2', 'shop'], true) and exec('cp -r '.dirname($root).'/'.['form2' => 'cms-module-form2', 'shop' => 'cms-shop'][$package]."/src $dir/$package");
     $target = $dir.'/'.($package ?: 'src').'/'.$file;
     is_dir(dirname($target)) || mkdir(dirname($target), 0777, true);
-    file_put_contents($target, str_replace($from, $to, $code));
+    $code = str_replace($from, $to, $code);
+    // Одной правки бывает мало: защиты две, и обе в одном файле.
+    foreach ($mutation[5] ?? [] as $one => $two) {
+        substr_count($code, $one) === 1 or exit("НЕТ МЕСТА  $name: вторая правка\n");
+        $code = str_replace($one, $two, $code);
+    }
+    file_put_contents($target, $code);
     $queue[] = [$name, "$dir/src", $suite, $test];
 }
 $running = [];

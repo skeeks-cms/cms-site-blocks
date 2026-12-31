@@ -97,7 +97,7 @@ final class Usage
     private function match(array $attributes, array $views): bool
     {
         foreach ($views as $view) {
-            if (isset($attributes['view']) ? $attributes['view'] === $view->code : $view->purpose === 'card' && ($attributes['type'] ?? '') === $view->source && $this->places([$view])) {
+            if (isset($attributes['view']) ? $attributes['view'] === $view->code : $view->purpose === 'card' && ($attributes['type'] ?? '') === $view->source && array_filter($this->places([$view]), fn ($place) => PlaceStore::sourceOf($place) !== null)) {
                 return true;
             }
         }

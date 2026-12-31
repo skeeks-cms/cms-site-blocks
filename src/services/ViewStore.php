@@ -209,9 +209,10 @@ final class ViewStore
      * Проверка редакции: синтаксис, поля, места вывода.
      *
      * @param array<string, string> $params параметры блока, например ['content' => 'dealers']: поля сверяются с этим видом содержимого
+     * @param bool $isListed шаблон назначают карточкой в списки темы; назначенный уже — узнаётся сам
      * @return list<\skeeks\siteblocks\template\Issue>
      */
-    public function check(CmsSiteView $view, CmsSiteViewVersion $version, array $params = []): array
+    public function check(CmsSiteView $view, CmsSiteViewVersion $version, array $params = [], bool $isListed = false): array
     {
         $this->own($view, $version);
 
@@ -231,7 +232,9 @@ final class ViewStore
             return $this->blocks->checkArea($view->purpose, $version->parts());
         }
 
-        return $this->blocks->checkParts($view->source, $version->parts(), $params);
+        $issues = $this->blocks->checkParts($view->source, $version->parts(), $params);
+
+        return $issues || !$isListed && !$this->places()->isListed((int) $view->id) ? $issues : $this->blocks->checkCard($view->source, $version->parts());
     }
 
     /**
@@ -445,7 +448,7 @@ final class ViewStore
     }
 
     /**
-     * Указатели всех шаблонов сайта и места его шапки и подвала — одним запросом, один раз за показ страницы. Текстов здесь нет: строки короткие.
+     * Указатели всех шаблонов сайта, места его шапки, подвала и карточек в списках — одним запросом, один раз за показ страницы. Текстов здесь нет: строки короткие.
      */
     private function load(): void
     {
@@ -454,7 +457,7 @@ final class ViewStore
         }
         $rows = (new Query)->select(['v.id', 'v.code', 'v.source', 'v.purpose', 'v.current_version_id', 'v.is_active', 'place_id' => 'p.id', 'p.place', 'p.scope_type', 'p.scope_id'])
             ->from(['v' => CmsSiteView::tableName()])
-            ->leftJoin(['p' => CmsSiteViewPlace::tableName()], ['and', 'p.cms_site_view_id = v.id', 'p.cms_site_id = v.cms_site_id', ['p.is_active' => 1, 'p.place' => array_keys(PlaceStore::AREAS)]])
+            ->leftJoin(['p' => CmsSiteViewPlace::tableName()], ['and', 'p.cms_site_view_id = v.id', 'p.cms_site_id = v.cms_site_id', ['p.is_active' => 1, 'p.place' => PlaceStore::shared()]])
             ->andWhere(['v.cms_site_id' => $this->siteId])->all(CmsSiteView::getDb());
         $this->published = $this->fragments = $this->areaRows = [];
         foreach ($rows as $row) {
@@ -470,7 +473,7 @@ final class ViewStore
         ksort($this->fragments);
     }
 
-    /** Действующие места шапки и подвала в том виде, в каком их отдаёт PlaceStore; черновиков мест здесь нет. @return list<array> */
+    /** Действующие места шапки, подвала и списков в том виде, в каком их отдаёт PlaceStore; черновиков мест здесь нет. @return list<array> */
     public function areaRows(): array
     {
         $this->load();

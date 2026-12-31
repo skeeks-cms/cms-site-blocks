@@ -35,7 +35,7 @@ return [
     '18+: закрыт и после подтверждения' => [$PS, '\Yii::$app->adult->isBlocked($card->model)', '$card->model->is_adult', 'product', 'product.adult'],
     'товары: цена не нужна, а считается' => [$PS, '$isPrice = (bool)array_diff($fields, self::PLAIN);', '$isPrice = true;', 'product', 'product.need'],
     'товары: отметки читаются' => [$PS, 'ProductCardData::PRICE => $isPrice,', 'ProductCardData::PRICE => $isPrice, ProductCardData::MARKS => true,', 'product', 'product.need'],
-    'товары: фото читается всегда' => [$PS, "\$isImage = array_intersect(['image', 'images'], \$uses);", '$isImage = [1];', 'product', 'product.need'],
+    'товары: фото читается всегда' => [$PS, "\$context->uses('image') || \$context->uses('images') ? ['image'] : []", "['image']", 'product', 'product.need'],
     'товары: чужой номер без отказа' => [$PS, "if (\$unknown = array_diff(\$params['ids'], \$known)) {", 'if (false) {', 'product', 'product.refusals'],
     'товары: чужой сайт в проверке номера' => [$PS, "'e.cms_site_id' => \$context->site->id, ", '', 'product', 'product.refusals'],
     'товары: скрытый без совета' => [$PS, 'return $hidden ? ', 'return false ? ', 'product', 'product.refusals'],
