@@ -42,4 +42,5 @@ return [
     'списки: комментарий принят за вызов' => [$PLC, 'strpos(php_strip_whitespace($path), $text)', 'strpos(file_get_contents($path), $text)', 'cards', 'cards.project'],
     'списки: о слайдере проекта молчат' => [$PLC, "if (basename(\$rail) !== 'products-stick.php' && ", 'if (false && ', 'cards', 'cards.project'],
     'списки: скрипт 18+ пропал' => [$SB, "\$record instanceof CmsContentElement && \\Yii::\$app->has('adult') and", 'false and', 'cards', 'cards.whole'],
+    'списки: чужие свойства молча пусты' => [$PRD, "if (in_array('props', \$uses, true) && array_diff(", 'if (false && array_diff(', 'cards', 'cards.content'],
 ];

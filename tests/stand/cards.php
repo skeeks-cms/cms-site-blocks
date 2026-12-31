@@ -163,6 +163,25 @@ test('cards.records', function () use ($cards, $ids) {
     // Что показать, решил список: выключенный товар в избранном покупатель видит и сейчас.
     same([$ids['Д'], $ids['А']], array_keys($cards([$ids['Д'], $ids['А']]) ?? []));
 });
+test('cards.content', function () use ($cards, $plain, $ids, $set, $db, $content) {
+    // «Связанные» на странице товара показывают и товары другого вида содержимого: их свойств источник не знает.
+    $db->createCommand()->update('{{%cms_content_element}}', ['content_id' => Fixture::$news->id], ['id' => $ids['Б']])->execute();
+    ok($cards($plain) !== null, 'карточке без свойств это не мешает');
+    $prop = (int) (new yii\db\Query)->select('p.id')->from(['p' => '{{%cms_content_property}}'])->innerJoin(['l' => '{{%cms_content_property2content}}'], 'l.cms_content_property_id = p.id')->where(['l.cms_content_id' => $content, 'p.cms_site_id' => Fixture::$site->id])->scalar();
+    if (!$prop) {
+        $db->createCommand()->insert('{{%cms_content_property}}', ['cms_site_id' => Fixture::$site->id, 'name' => 'Цвет', 'code' => 'cdColor', 'property_type' => 'S', 'component' => 'skeeks\cms\relatedProperties\propertyTypes\PropertyTypeText'])->execute();
+        $db->createCommand()->insert('{{%cms_content_property2content}}', ['cms_content_property_id' => (int) $db->lastInsertID, 'cms_content_id' => $content])->execute();
+        Yii::$app->cache->flush();
+    }
+    view('cd-color', 'product', ['item' => '<div>{{ item.name }}{{ item.props.cdColor }}</div>']);
+    $set('cd-color');
+    same(null, $cards($plain), 'список со свойствами — штатный');
+    same(null, $cards($plain, true), 'и когда хранится');
+    ok($cards([$ids['А']]) !== null, 'обычный список со свойствами — свой');
+    $db->createCommand()->update('{{%cms_content_element}}', ['content_id' => $content], ['id' => $ids['Б']])->execute();
+    $set('cd-grid');
+    Yii::$app->cache->flush();
+});
 test('cards.place', function () use ($cards, $plain, $set, $places, $soft, $chairs) {
     view('cd-other', 'product', ['item' => '<b>другая {{ item.id }}</b>']);
     $has = function (?string $dir) use ($cards, $plain): string { visit($dir); return str_contains((string) current($cards($plain) ?? ['тема']), 'другая') ? 'другая' : ($cards($plain) === null ? 'тема' : 'общая'); };
