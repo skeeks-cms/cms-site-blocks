@@ -18,14 +18,8 @@ final class PagePart
     /** @param array<string, string|bool> $args */
     public function __construct(public readonly string $name, public readonly array $args) {}
 
-    /** Крошки и микроразметка. Полный текст (text) готовит сам показ: его ещё нужно проверить на незакрытые теги. */
-    public function html(CmsContentElement $model): string
-    {
-        return $this->name === 'schema' ? self::schema($model, $this->args['type']) : self::breadcrumbs($this->args['class'] ?? '');
-    }
-
-    /** Путь, который контроллер собрал для этой страницы. Одна «Главная» — не путь, её не выводит и штатная страница. */
-    private static function breadcrumbs(string $class): string
+    /** Путь, который контроллер или OpenedPage::head() собрали для этой страницы. Одна «Главная» — не путь, её не выводит и штатная страница. */
+    public static function breadcrumbs(string $class): string
     {
         $items = \Yii::$app->breadcrumbs->parts;
         if (count($items) < 2) {
@@ -46,7 +40,7 @@ final class PagePart
     }
 
     /** То же, что сообщает поисковикам штатная страница статьи. */
-    private static function schema(CmsContentElement $model, string $type): string
+    public static function article(CmsContentElement $model, string $type): string
     {
         $site = \Yii::$app->skeeks->site;
         $logo = (string) (\Yii::$app->view->theme->logo ?? '');

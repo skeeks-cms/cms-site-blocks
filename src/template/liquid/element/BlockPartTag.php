@@ -12,7 +12,7 @@ final class BlockPartTag extends PartTag
         'choices' => ['field' => self::FIELD, 'label' => self::TEXT, 'class' => null],
     ];
     protected const ELSEWHERE = [
-        'text' => self::RECORD, 'breadcrumbs' => self::RECORD, 'schema' => self::RECORD,
+        'text' => self::RECORD, 'breadcrumbs' => self::RECORD, 'schema' => self::RECORD, 'catalog' => self::RECORDS,
         'search' => self::SITE_AREA, 'login' => self::SITE_AREA, 'mobile-menu' => self::SITE_AREA,
     ];
     private const RECORD = 'ставится только в шаблоне страницы записи';

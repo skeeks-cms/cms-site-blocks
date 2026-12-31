@@ -36,6 +36,12 @@ final class PageHost implements RenderHost
         return "<$tag></$tag>";
     }
 
+    /** @return list<array{0: string, 1: array<string, string|bool>}> какие части вывел шаблон */
+    public function parts(): array
+    {
+        return $this->parts;
+    }
+
     /** @return list<string|PagePart> куски HTML и готовые части по порядку */
     public function split(string $html): array
     {

@@ -88,7 +88,22 @@ final class ViewService extends Service
         ] + (Examples::of($code) ? ['examples' => Examples::of($code)] : []) + (in_array($code, ['content', 'section', 'contacts'], true) ? ['wrapper_parts' => ['message' => 'Готовые части ставятся в обёртку (wrapper), каждая — один раз. Скрипт у них свой, права cms.view.script не нужно. С ними limit — до 200.',
             'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => $code === 'contacts' ? ['map' => ['class' => null]] : BlockPartTag::PARTS, 'example' => $code === 'contacts' ? '<div>{% part "map" %}{{ items }}</div>' : '<div>{% part "choices", field: "city" %}{% part "map", point: "coords" %}<div class="cards">{{ items }}</div></div>']] : []) + ($code !== 'content' ? [] : ['page' => ['message' => 'Шаблон с purpose=page выводит всю страницу записи между шапкой и подвалом: одна часть item, поля те же и ещё item.faq. Назначается местом: cms_view_place_set.',
             'fields' => array_map(fn ($type) => $type->label().' — '.$type->title, ContentRecords::ownFields()), 'faq' => ['question', 'answer'], 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => PartTag::PARTS,
-            'example' => ['item' => '{% part "breadcrumbs", class: "crumbs" %}<h1>{{ item.name }}</h1><div>{% part "text" %}</div>{% part "schema", type: "article" %}']]]);
+            'example' => ['item' => '{% part "breadcrumbs", class: "crumbs" %}<h1>{{ item.name }}</h1><div>{% part "text" %}</div>{% part "schema", type: "article" %}']]]) + $this->ownPages($code);
+    }
+
+    /** Страница бренда или коллекции своим шаблоном: чего в ней больше, чем в карточке. */
+    private function ownPages(string $code): array
+    {
+        $owner = $code === 'content' || !SiteBlocks::arePagesEnabled() ? null : $this->blocks()->pageSource($code);
+        if (!$owner) {
+            return [];
+        }
+        $context = new SourceContext($this->site(), new BlockCache(new \yii\caching\ArrayCache, 60));
+        $more = array_diff_key($owner->pageType(null, $context)->fields(), $this->blocks()->source($code)->type(null, $context)->fields());
+
+        return ['page' => ['message' => "Шаблон с purpose=page и source=$code выводит всю страницу между шапкой и подвалом: одна часть item, поля те же. Часть catalog — готовые фильтр, порядок, число, список и подгрузка, ставится одна. Назначают всем или одной записи (record): cms_view_place_set с place=page и source=$code.",
+            'fields' => array_map(fn ($type) => $type->label().' — '.$type->title, $more), 'parts' => $owner->partTag()::parts(),
+            'example' => ['item' => '<div class="container">{% part "breadcrumbs" %}<h1>{{ item.name }}</h1></div>{% part "catalog" %}<div class="container">{% part "text" %}</div>{% part "schema" %}']]];
     }
 
     public function list(array $arguments): array
@@ -228,8 +243,9 @@ final class ViewService extends Service
                 throw new BlockError('view.part', ($area ? 'У шапки и подвала' : 'У страницы записи').' один текст — item, обёртки и пустого списка нет');
             }
             $area && $this->text($arguments, 'source') !== null and throw new BlockError('view.source', 'У шапки и подвала нет источника данных: меню и контакты ставятся блоками');
-            $issues = $area ? $blocks->checkArea($purpose, $parts) : $blocks->checkPage($parts, [isset($with['content']) ? $blocks->views()->places()->contentId($with['content']) : null]);
-            $advice = [...($area ? $blocks->areaAdvice($purpose, $parts) : $blocks->pageAdvice($parts)), ...$blocks->blockAdvice($parts)];
+            $source = $this->text($arguments, 'source') ?? 'content';
+            $issues = $area ? $blocks->checkArea($purpose, $parts) : $blocks->checkPage($parts, [isset($with['content']) ? $blocks->views()->places()->contentId($with['content']) : null], of: $source);
+            $advice = [...($area ? $blocks->areaAdvice($purpose, $parts) : $blocks->pageAdvice($parts, $source)), ...$blocks->blockAdvice($parts)];
 
             return ['valid' => !$issues, 'issues' => self::issues($issues)] + ($advice ? ['advice' => self::issues($advice)] : []);
         }
@@ -253,18 +269,20 @@ final class ViewService extends Service
         $at = $this->text($arguments, 'at');
         $blocks->at = $at === null ? null : \skeeks\siteblocks\Period::moment('at', $at);
         $page = $arguments['page'] ?? null;
+        $record = null;
         if ($page !== null) {
             if (!is_array($page)) {
                 throw new UserException('page — {"object": "cms_tree", "id": 12}');
             }
-            $blocks->opened = CurrentPage::of($this->openPage($site, (string) ($page['object'] ?? ''), (int) ($page['id'] ?? 0)));
+            $record = $this->openPage($site, (string) ($page['object'] ?? ''), (int) ($page['id'] ?? 0));
+            $record instanceof CmsTree || $record instanceof CmsContentElement and $blocks->opened = CurrentPage::of($record);
         }
         $data = ['state' => 'draft', 'code' => $view->code, 'version' => (int) $version->version];
         if ($view->purpose === 'fragment') {
             return $data + $this->fragment($blocks, $site, $view, $version, $arguments['values'] ?? []);
         }
         if ($view->purpose === 'page') {
-            return $data + $this->recordPreview($blocks, $site, $view, $version, $with = $this->map($arguments, 'with') ?? []);
+            return $data + $this->recordPreview($blocks, $view, $version, $record, $this->map($arguments, 'with') ?? []);
         }
         if (isset(PlaceStore::AREAS[$view->purpose])) {
             return $data + $this->areaPreview($blocks, $view, $version);
@@ -292,13 +310,18 @@ final class ViewService extends Service
     }
 
     /** Видна ли страница, решают правила источников. Есть ли закрытая, из ответа не узнать. */
-    private function openPage(\skeeks\cms\models\CmsSite $site, string $object, int $id): CmsTree|CmsContentElement
+    private function openPage(\skeeks\cms\models\CmsSite $site, string $object, int $id): \yii\db\ActiveRecord
     {
+        if (str_starts_with($object, 'shop_') && ($source = $this->blocks()->pageSource(substr($object, 5)))) {
+            $record = $source->recordById($id);
+
+            return $record && $record->is_active ? $record : throw new UserException("$object #$id: такой записи нет, или она выключена");
+        }
         $context = new SourceContext($site, new BlockCache(new \yii\caching\ArrayCache, 60));
         $query = match ($object) {
             'cms_tree' => SectionRecords::visible($context),
             'cms_content_element' => ContentRecords::visible(CmsContentElement::find(), $context, null),
-            default => throw new UserException('object: cms_tree, cms_content_element'),
+            default => throw new UserException('object: cms_tree, cms_content_element, shop_brand, shop_collection'),
         };
 
         return $query->andWhere([($object === 'cms_tree' ? CmsTree::tableName() : CmsContentElement::tableName()).'.id' => $id])->one()
@@ -306,23 +329,23 @@ final class ViewService extends Service
     }
 
     /** Страница записи целиком, без шапки и подвала. */
-    private function recordPreview(SiteBlocks $blocks, \skeeks\cms\models\CmsSite $site, CmsSiteView $view, CmsSiteViewVersion $version, array $with): array
+    private function recordPreview(SiteBlocks $blocks, CmsSiteView $view, CmsSiteViewVersion $version, ?\yii\db\ActiveRecord $record, array $with): array
     {
-        $record = $blocks->opened?->element ?? throw new UserException('Странице нужна запись: page — {"object": "cms_content_element", "id": 90}');
-        $places = $blocks->views()->places();
-        if (isset($with['content']) && $places->contentId($with['content']) !== (int) $record->content_id) {
-            throw new UserException('Запись другого вида содержимого, чем with.content');
+        $object = $view->source === 'content' ? 'cms_content_element' : "shop_{$view->source}";
+        $owner = $blocks->pageSource($view->source) ?? throw new UserException(PlaceStore::noPages($view->source));
+        if (!$record || !$record instanceof ($owner->pageQuery(null, new SourceContext($this->site(), new BlockCache(new \yii\caching\ArrayCache, 60)))->modelClass)) {
+            throw new UserException("Странице нужна запись: page — {\"object\": \"$object\", \"id\": 90}");
         }
-        $places->assertKind($places->pageKey((string) $record->content_id), $view);
+        $places = $blocks->views()->places();
+        if ($view->source === 'content') {
+            if (isset($with['content']) && $places->contentId($with['content']) !== (int) $record->content_id) {
+                throw new UserException('Запись другого вида содержимого, чем with.content');
+            }
+            $places->assertKind($places->pageKey((string) $record->content_id), $view);
+        }
         $crumbs = \Yii::$app->breadcrumbs->parts;
         try {
-            // Путь, который на сайте собирает контроллер.
-            \Yii::$app->breadcrumbs->parts = [];
-            if ($record->cmsTree) {
-                \Yii::$app->breadcrumbs->setPartsByTree($record->cmsTree);
-                \Yii::$app->breadcrumbs->append(['url' => $record->url, 'name' => $record->name]);
-            }
-            $html = self::asGuest(fn () => $blocks->recordPage($record, ['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true]));
+            $html = self::asGuest(fn () => $blocks->ownPage($view->source, $record, ['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true]));
         } finally {
             \Yii::$app->breadcrumbs->parts = $crumbs;
         }
@@ -330,7 +353,7 @@ final class ViewService extends Service
 
         return ['record' => ['id' => (int) $record->id, 'name' => (string) $record->name, 'url' => (string) $record->getUrl(true)], 'status' => $result->status, 'reason' => $result->code,
             'message' => $html === null ? 'На сайте у этой записи осталась бы штатная страница. '.$result->message : 'Страница показана, без шапки и подвала. Целиком — ссылкой набора: cms_change_set_preview',
-            'issues' => self::issues($blocks->views()->check($view, $version, ['content' => (string) $record->content_id])), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices),
+            'issues' => self::issues($blocks->views()->check($view, $version, $view->source === 'content' ? ['content' => (string) $record->content_id] : [])), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices),
             'html' => self::slice((string) $html, 0), 'css' => self::slice($blocks->takeCss(), 0), 'js' => self::slice(PageScript::compose($blocks->views()->scripts([$view->code])), 0)];
     }
 

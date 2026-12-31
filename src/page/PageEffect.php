@@ -26,7 +26,9 @@ final class PageEffect
     private function __construct(private readonly ViewStore $before, private readonly ViewStore $after, private readonly SourceContext $context) {}
 
     /**
-     * @return array{records: int, contents: list<array>, examples: list<array{why: string, id: int, name: string, url: string}>, standard: array{records: int, checked: int, total: int, ids: list<int>}}|null null — страниц записей это не касается
+     * У брендов и коллекций (sources) к общему шаблону прибавляется, скольким он не достанется: у них свой (own).
+     *
+     * @return array{records: int, contents: list<array>, sources?: list<array>, look?: list<array>, examples: list<array{why: string, id: int, name: string, url: string}>, standard: array{records: int, checked: int, total: int, ids: list<int>}}|null null — страниц записей это не касается
      */
     public static function of(ViewStore $before, ViewStore $after, \skeeks\cms\models\CmsSite $site): ?array
     {
@@ -45,7 +47,78 @@ final class PageEffect
             $content->base_role === CmsContent::ROLE_PRODUCTS or $self->content($content, $result, $deadline);
         }
 
+        foreach (array_keys(PlaceStore::PAGES) as $source) {
+            $self->source($source, $result, $deadline);
+        }
+
         return $result['records'] ? $result : null;
+    }
+
+    /** Бренды или коллекции: раздела у места нет, поэтому сверяются два шаблона — общий и свой у каждой записи, которой он назначен. */
+    private function source(string $source, array &$result, float $deadline): void
+    {
+        [$was, $will] = [$this->before->places(), $this->after->places()];
+        $own = array_values(array_unique([...$was->ownRecords($source), ...$will->ownRecords($source)]));
+        [$old, $new] = [$was->recordResolver($source), $will->recordResolver($source)];
+        $isSame = fn (int $id) => $this->before->fingerprint($old($id)) === $this->after->fingerprint($new($id));
+        $changed = array_values(array_filter($own, fn ($id) => !$isSame($id)));
+        $isCommon = !$isSame(0); // 0 — запись, у которой своего места нет
+        $owner = $changed || $isCommon ? \Yii::$app->get('siteBlocks')->pageSource($source) : null;
+        if (!$owner) {
+            return;
+        }
+        $views = [];
+        $works = fn (?array $view) => $view && $view['active'] && $view['version'] ? $view['code'] : null;
+        $query = fn () => $owner->pageQuery(null, $this->context);
+        $table = $query()->modelClass::tableName();
+        $entry = ['source' => $source, 'name' => PlaceStore::PAGES[$source][0], 'records' => 0, 'views' => []];
+        foreach ($changed as $id) {
+            $record = $owner->recordById($id);
+            if ($record) { // удалённая запись место не ломает
+                $views[$works($new($id)) ?? ''][] = $id;
+                $entry['records']++;
+                count($result['look'] ?? []) < self::EXAMPLES and $result['look'][] = self::look(PlaceStore::PAGES[$source][2], $record);
+            }
+        }
+        if ($isCommon) {
+            $without = fn () => $query()->andWhere(['not in', "$table.id", $own]);
+            $entry['records'] += $count = (int) $without()->count();
+            $entry['own'] = array_values(array_map(fn ($record) => ['id' => (int) $record->id, 'name' => (string) $record->name], $will->ownRecords($source) ? $query()->andWhere(["$table.id" => $will->ownRecords($source)])->limit(20)->all() : []));
+            $views[$works($new(0)) ?? ''][] = null;
+            $seen = [];
+            foreach (self::kinds($table, $owner->imageColumn()) as $why => [$where, $order]) {
+                $record = $count ? $without()->andWhere($where)->andWhere(['not in', "$table.id", $seen])->orderBy($order)->limit(1)->one() : null;
+                if ($record) {
+                    $seen[] = (int) $record->id;
+                    $result['look'][] = self::look(PlaceStore::PAGES[$source][2].": $why", $record);
+                }
+            }
+        }
+        if (!$entry['records']) {
+            return;
+        }
+        $entry['views'] = array_map(fn ($code) => $code === '' ? null : (string) $code, array_keys($views));
+        $result['records'] += $entry['records'];
+        $result['sources'][] = $entry;
+        foreach ($views as $code => $ids) {
+            if ($code !== '') {
+                $some = in_array(null, $ids, true) ? ['or', ['not in', "$table.id", $own], ["$table.id" => array_filter($ids)]] : ["$table.id" => $ids];
+                $this->standard($source, fn () => $query()->andWhere($some), $table, (string) $code, $result, $deadline);
+            }
+        }
+    }
+
+    private static function look(string $why, \yii\db\ActiveRecord $record): array
+    {
+        return ['why' => $why, 'object' => null, 'id' => (int) $record->id, 'name' => (string) $record->name, 'url' => (string) $record->getUrl(true)];
+    }
+
+    /** Самая длинная, без картинки и обычная: по ним видно почти всё, что ломается в вёрстке. */
+    private static function kinds(string $table, string $image): array
+    {
+        return ['самый длинный текст' => [[], [new \yii\db\Expression("LENGTH($table.[[description_full]]) DESC"), "$table.id" => SORT_ASC]],
+            'без картинки' => [['or', ["$table.$image" => null], ["$table.$image" => 0]], ["$table.id" => SORT_DESC]],
+            'обычная' => [['>', "$table.$image", 0], ["$table.id" => SORT_DESC]]];
     }
 
     private function query(int $contentId): \skeeks\cms\query\CmsContentElementActiveQuery
@@ -79,7 +152,7 @@ final class PageEffect
         $result['contents'][] = ['content' => $content->code, 'name' => $content->name, 'records' => $records, 'views' => array_map(fn ($code) => $code === '' ? null : (string) $code, array_keys($views))];
         $this->examples($content, $changed, $result);
         foreach ($views as $code => $treeIds) {
-            $code === '' or $this->standard((int) $content->id, (string) $code, $treeIds, $result, $deadline);
+            $code === '' or $this->standard('content', fn () => $this->query((int) $content->id)->andWhere(self::in($treeIds)), CmsContentElement::tableName(), (string) $code, $result, $deadline);
         }
     }
 
@@ -92,14 +165,13 @@ final class PageEffect
         return $where;
     }
 
-    /** Самая длинная, без картинки и обычная: по ним видно почти всё, что ломается в вёрстке. */
     private function examples(CmsContent $content, array $treeIds, array &$result): void
     {
         $table = CmsContentElement::tableName();
         $seen = [];
-        foreach (['самый длинный текст' => [[], [new \yii\db\Expression("LENGTH($table.[[description_full]]) DESC"), "$table.id" => SORT_ASC]],
-            'без картинки' => [['or', ["$table.image_id" => null], ["$table.image_id" => 0]], ["$table.id" => SORT_DESC]],
-            'обычная' => [['>', "$table.image_id", 0], ["$table.published_at" => SORT_DESC, "$table.id" => SORT_DESC]]] as $why => [$where, $order]) {
+        $kinds = self::kinds($table, 'image_id');
+        $kinds['обычная'][1] = ["$table.published_at" => SORT_DESC, "$table.id" => SORT_DESC];
+        foreach ($kinds as $why => [$where, $order]) {
             if (count($result['examples']) >= self::EXAMPLES) {
                 return;
             }
@@ -112,14 +184,13 @@ final class PageEffect
     }
 
     /** У скольких записей из-за незакрытого текста останется штатная страница. */
-    private function standard(int $contentId, string $code, array $treeIds, array &$result, float $deadline): void
+    private function standard(string $source, callable $records, string $table, string $code, array &$result, float $deadline): void
     {
         $version = $this->after->reach([$code])[$code][1] ?? null;
-        if (!$version || !in_array('text', $this->after->pageParts($version), true)) {
+        if (!$version || !in_array('text', $this->after->pageParts($version, $source), true)) {
             return;
         }
-        $table = CmsContentElement::tableName();
-        $query = $this->query($contentId)->andWhere(self::in($treeIds))->andWhere(['>', new \yii\db\Expression("LENGTH($table.[[description_full]])"), 0]);
+        $query = $records()->andWhere(['>', new \yii\db\Expression("LENGTH($table.[[description_full]])"), 0]);
         $result['standard']['total'] += (int) (clone $query)->count();
         foreach ($query->select(["$table.id", "$table.description_full"])->orderBy(["$table.id" => SORT_ASC])->asArray()->batch(50) as $rows) {
             foreach ($rows as $row) {

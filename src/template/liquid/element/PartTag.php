@@ -31,7 +31,8 @@ class PartTag extends Tag
     /** Имя => параметр => допустимые значения; null — класс CSS, TEXT, SECTION, FIELD. Первое из перечисленных значений действует, если параметр не указан. */
     public const PARTS = ['text' => [], 'breadcrumbs' => ['class' => null], 'schema' => ['type' => ['article', 'news']]];
     /** @var array<string, string> части, которые здесь не ставятся => почему */
-    protected const ELSEWHERE = ['search' => self::AREA, 'login' => self::AREA, 'mobile-menu' => self::AREA, 'map' => self::WRAPPER, 'choices' => self::WRAPPER];
+    protected const ELSEWHERE = ['search' => self::AREA, 'login' => self::AREA, 'mobile-menu' => self::AREA, 'map' => self::WRAPPER, 'choices' => self::WRAPPER, 'catalog' => self::RECORDS];
+    protected const RECORDS = 'ставится только на странице бренда или коллекции: шаблон с purpose=page и source=brand или collection';
     protected const WRAPPER = 'ставится только в обёртке (wrapper) шаблона блока';
     private const AREA = 'ставится только в шаблоне шапки или подвала';
 

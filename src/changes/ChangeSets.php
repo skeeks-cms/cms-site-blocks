@@ -916,11 +916,13 @@ final class ChangeSets
                 $content = PlaceStore::contentOf($place);
                 $area = PlaceStore::areaOf($place);
                 $list = PlaceStore::listOf($place);
+                $page = PlaceStore::pageOf($place);
                 if ($this->kind($item)->draft($item)->is_active) {
                     array_push($result, ...match (true) {
                         $area !== null => $views->areaWarnings($area),
                         $list !== null => $views->places()->listWarnings($list),
                         $content !== null => $views->pageWarnings((string) $content),
+                        $page !== null => $views->places()->recordWarnings($place),
                         default => [],
                     });
                 }

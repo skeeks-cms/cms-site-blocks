@@ -1,7 +1,6 @@
 <?php
 namespace skeeks\siteblocks\services;
 
-use skeeks\cms\controllers\ContentElementController;
 use skeeks\cms\models\CmsContent;
 use skeeks\cms\models\CmsSite;
 use skeeks\cms\models\CmsTheme;
@@ -31,12 +30,16 @@ use yii\db\Query;
  *
  * Прав служба не проверяет: их спрашивает тот, кто вызывает, а о скриптах — $guard под теми же замками, что и сама правка.
  *
- * Ключ места — ['place' => 'page.content.5', 'scope_type' => 'tree', 'scope_id' => 12].
+ * Ключ места — ['place' => 'page.content.5', 'scope_type' => 'tree', 'scope_id' => 12]; у одного бренда — ['place' => 'page.brand', 'scope_type' => 'record', 'scope_id' => 7].
  */
 final class PlaceStore
 {
     /** Дальше — номер вида содержимого, поэтому место у вида на сайте одно, а условие остаётся разделу. */
     private const PAGE = 'page.content.';
+    /** Страницы записей других пакетов: дальше — источник, условие — одна запись. */
+    private const RECORD = 'page.';
+    /** Источники, у чьих записей бывает своя страница: чьи страницы, одна запись, страница одной записи. Показывает их PageSource. */
+    public const PAGES = ['brand' => ['страницы брендов', 'бренд', 'страница бренда'], 'collection' => ['страницы коллекций', 'коллекция', 'страница коллекции']];
     private const BLOCK = 'block.';
     /** Карточка записи в списках, которые собирает тема: каталог, поиск, избранное, «похожие». Дальше — источник, условие — раздел вместе с подразделами. */
     private const LIST = 'list.';
@@ -67,6 +70,29 @@ final class PlaceStore
         $treeId = $section === null ? 0 : (int) Sections::find((string) $section, $this->siteId)->id;
 
         return ['place' => self::PAGE.$this->contentId((string) $content), 'scope_type' => $treeId ? 'tree' : '', 'scope_id' => $treeId];
+    }
+
+    /** Страницы брендов или коллекций: всех на этом сайте или одной записи, по коду или номеру. */
+    public function recordKey(string $source, string|int|null $record = null): array
+    {
+        $owner = isset(self::PAGES[$source]) ? $this->blocks->pageSource($source) : null;
+        $owner || throw new BlockError('place.page', self::noPages($source));
+        $id = $record === null ? 0 : (int) $owner->findRecord((string) $record)->getPrimaryKey();
+
+        return ['place' => self::RECORD.$source, 'scope_type' => $id ? 'record' : '', 'scope_id' => $id];
+    }
+
+    /** Почему у источника нет своих страниц. */
+    public static function noPages(string $source): string
+    {
+        return isset(self::PAGES[$source]) ? 'Установленный магазин своих страниц у '.($source === 'brand' ? 'брендов' : 'коллекций').' ещё не умеет, обновите skeeks/cms-shop до 3.2.7.65 или новее вместе с темой'
+            : "Своя страница бывает у записей содержимого (content), брендов (brand) и коллекций (collection), а у источника $source её нет";
+    }
+
+    /** Источник у места страниц: brand или collection; null — это страницы записей содержимого или другое место. */
+    public static function pageOf(array|CmsSiteViewPlace $key): ?string
+    {
+        return str_starts_with($key['place'], self::RECORD) && self::contentOf($key) === null ? substr($key['place'], strlen(self::RECORD)) : null;
     }
 
     /** Место блоков источника, у которых view не указан: для раздела, для вида содержимого или общее. */
@@ -147,7 +173,9 @@ final class PlaceStore
         $name = fn (?\yii\db\ActiveRecord $record, int $id) => $record ? "«{$record->name}»" : "#$id (удалён)";
         $area = self::areaOf($key);
         $list = self::listOf($key);
+        $page = self::pageOf($key);
         $title = match (true) {
+            $page !== null => self::PAGES[$page][0] ?? "страницы «{$page}»",
             $area !== null => self::AREAS[$area].($key['scope_type'] === '' ? ' всего сайта' : ''),
             $list !== null => self::LISTS[$list] ?? "карточка «{$list}» в списках",
             $content !== null => 'страницы записей '.$name(CmsContent::findOne($content), $content),
@@ -157,14 +185,21 @@ final class PlaceStore
         return $title.match ($key['scope_type']) {
             'tree' => ', раздел '.$name(CmsTree::findOne((int) $key['scope_id']), (int) $key['scope_id']),
             'content' => ', записи '.$name(CmsContent::findOne((int) $key['scope_id']), (int) $key['scope_id']),
+            'record' => ', только '.(self::PAGES[$page][1] ?? 'запись').' '.$name(self::recordOf($key), (int) $key['scope_id']),
             default => '',
         };
+    }
+
+    /** Запись, которой назначен отдельный шаблон; null — её удалили, или место не её. */
+    public static function recordOf(array|CmsSiteViewPlace $key): ?\yii\db\ActiveRecord
+    {
+        return $key['scope_type'] === 'record' ? \Yii::$app->get('siteBlocks')->pageSource((string) self::pageOf($key))?->recordById((int) $key['scope_id']) : null;
     }
 
     public function contentId(string $content): int
     {
         // Без общего кеша: место назначают один раз, а вид содержимого могли только что создать или выключить.
-        return ContentTypes::get($content, new SourceContext(CmsSite::findOne($this->siteId), new BlockCache(new \yii\caching\ArrayCache, 60)))['id'];
+        return ContentTypes::get($content, $this->context())['id'];
     }
 
     public function find(array $key): ?CmsSiteViewPlace
@@ -307,8 +342,13 @@ final class PlaceStore
         if ($content !== null) {
             SiteBlocks::arePagesEnabled() || throw new BlockError('pages_off', 'Свои страницы записей на этом сайте не включены. Ничего не изменено');
             $view->purpose === 'page' || throw new BlockError('view.purpose', "Шаблон «{$view->code}» — не страница записи");
+            $view->source === 'content' || throw new BlockError('view.source', "Шаблон «{$view->code}» сделан для страниц источника {$view->source}, а место — для записей содержимого");
             $type = CmsContent::findOne($content) ?? throw new BlockError('content.unknown', "Вида содержимого #$content уже нет");
             $type->base_role !== CmsContent::ROLE_PRODUCTS || throw new BlockError('place.products', "«{$type->name}» — товары: своя страница товара шаблоном пока не задаётся");
+        } elseif (($page = self::pageOf($key)) !== null) {
+            SiteBlocks::arePagesEnabled() || throw new BlockError('pages_off', 'Свои страницы записей на этом сайте не включены. Ничего не изменено');
+            $this->blocks->pageSource($page) || throw new BlockError('place.page', self::noPages($page));
+            $view->purpose === 'page' && $view->source === $page || throw new BlockError('view.source', "Шаблон «{$view->code}» сделан для источника {$view->source} ({$view->purpose}), а место — ".self::PAGES[$page][0].": нужен шаблон с purpose=page и source=$page");
         } elseif (($area = self::areaOf($key)) !== null) {
             SiteBlocks::areAreasEnabled() || throw new BlockError('areas_off', 'Шаблоны шапки и подвала на этом сайте не включены. Ничего не изменено');
             $view->purpose === $area || throw new BlockError('view.purpose', "Шаблон «{$view->code}» — не ".self::AREAS[$area]);
@@ -393,6 +433,53 @@ final class PlaceStore
     public function pageFor(int $contentId, array $treeIds): ?array
     {
         return self::nearest($this->rows(['and', ['p.place' => self::PAGE.$contentId], ['or', ['p.scope_type' => '', 'p.scope_id' => 0], ['p.scope_type' => 'tree', 'p.scope_id' => $treeIds]]]), $treeIds);
+    }
+
+    /**
+     * Шаблон страницы бренда или коллекции: место самой записи, затем общее. Место решает раньше состояния шаблона, как у разделов: сломанный или снятый шаблон записи
+     * общим не заменяется, у неё штатная страница.
+     *
+     * @return array{id: int, code: string, source: string, purpose: string, version: int, active: bool}|null
+     */
+    public function recordPageFor(string $source, int $id): ?array
+    {
+        return self::ofRecord($this->rows(['and', ['p.place' => self::RECORD.$source], ['or', ['p.scope_type' => '', 'p.scope_id' => 0], ['p.scope_type' => 'record', 'p.scope_id' => $id]]]), $id);
+    }
+
+    /** То же для многих записей подряд: места читаются один раз. @return \Closure(int): ?array */
+    public function recordResolver(string $source): \Closure
+    {
+        $rows = $this->rows(['p.place' => self::RECORD.$source]);
+
+        return fn (int $id) => self::ofRecord($rows, $id);
+    }
+
+    /** @return list<int> записи, у которых есть своё действующее место */
+    public function ownRecords(string $source): array
+    {
+        return array_values(array_map(fn ($row) => $row['scope_id'], array_filter($this->rows(['p.place' => self::RECORD.$source]), fn ($row) => $row['scope_type'] === 'record')));
+    }
+
+    private static function ofRecord(array $rows, int $id): ?array
+    {
+        $common = null;
+        foreach ($rows as $row) {
+            if ($row['view']['purpose'] !== 'page') {
+                continue;
+            }
+            if ($row['scope_type'] === 'record' && $row['scope_id'] === $id) {
+                return $row['view'];
+            }
+            $row['scope_type'] === '' and $common = $row['view'];
+        }
+
+        return $common;
+    }
+
+    /** Есть ли у сайта хоть одна своя страница бренда или коллекции. Помнится так же, как о шапке. */
+    public static function hasPages(int $siteId, CacheInterface $store): bool
+    {
+        return self::has('pages', array_map(fn ($source) => self::RECORD.$source, array_keys(self::PAGES)), $siteId, $store);
     }
 
     /**
@@ -552,7 +639,11 @@ final class PlaceStore
             $content = self::contentOf($key);
             $area = self::areaOf($key);
             $list = self::listOf($key);
-            if ($content !== null || $area !== null || $list !== null) {
+            $page = self::pageOf($key);
+            if ($page !== null) {
+                $view = $this->recordPageFor($page, (int) $key['scope_id']);
+                $code = $view && $view['active'] && $view['version'] ? $view['code'] : null;
+            } elseif ($content !== null || $area !== null || $list !== null) {
                 $above = $key['scope_type'] === 'tree' ? self::above(CmsTree::findOne((int) $key['scope_id'])) : [];
                 $view = match (true) {
                     $area !== null => $this->areasFor($above)[$area],
@@ -615,13 +706,15 @@ final class PlaceStore
     public function idle(): array
     {
         $result = [];
-        foreach ($this->rows(['or', ['like', 'p.place', self::PAGE.'%', false], ['p.place' => self::shared()]]) as $row) {
+        foreach ($this->rows(['or', ['like', 'p.place', self::RECORD.'%', false], ['p.place' => self::shared()]]) as $row) {
             if ($why = $this->whyIdle($row)) {
                 $area = self::areaOf($row);
                 $isPage = self::contentOf($row) !== null;
+                $source = self::pageOf($row);
                 $result[$row['id']] = 'место «'.self::title($row)."»: $why, ".match (true) {
                     $area !== null => self::AREAS[$area].' — по настройке темы',
                     $isPage => 'у этих записей штатная страница',
+                    $source !== null => $row['scope_type'] === 'record' ? 'у этой записи штатная страница, а не общий шаблон' : self::PAGES[$source][0].' — штатные',
                     default => 'в списках карточка темы',
                 }.($row['scope_type'] === 'tree' ? ', а не шаблон всего '.($isPage ? 'вида содержимого' : 'сайта') : '');
             }
@@ -635,16 +728,19 @@ final class PlaceStore
         $view = $row['view'];
         $area = self::areaOf($row);
         $list = self::listOf($row);
+        $page = self::pageOf($row);
 
         return match (true) {
             $area !== null && $view['purpose'] !== $area => "«{$view['code']}» — не ".self::AREAS[$area],
             $list !== null && ($view['purpose'] !== 'card' || $view['source'] !== $list) => "«{$view['code']}» — не карточка источника $list",
             $area === null && $list === null && $view['purpose'] !== 'page' => "«{$view['code']}» — не шаблон страницы",
+            $page !== null && $view['source'] !== $page => "«{$view['code']}» — не шаблон страниц источника $page",
             !$view['active'] => "шаблон «{$view['code']}» выключен",
             !$view['version'] => "шаблон «{$view['code']}» не опубликован",
             $area !== null => SiteBlocks::areAreasEnabled() ? null : 'шаблоны шапки и подвала на этом сайте не включены',
             $list !== null => SiteBlocks::areListsEnabled() ? $this->listEffect($list)['off'] : 'своя карточка в списках на этом сайте не включена',
-            CmsContent::findOne((int) self::contentOf($row))?->base_role === CmsContent::ROLE_PRODUCTS => 'это товары',
+            $page !== null && !$this->blocks->pageSource($page) => self::noPages($page),
+            $page === null && CmsContent::findOne((int) self::contentOf($row))?->base_role === CmsContent::ROLE_PRODUCTS => 'это товары',
             !SiteBlocks::arePagesEnabled() => 'свои страницы записей на этом сайте не включены',
             default => null,
         };
@@ -704,21 +800,23 @@ final class PlaceStore
      */
     public function pageWarnings(string|int $content): array
     {
-        $type = CmsContent::findOne($this->contentId((string) $content));
-        $result = $type->is_have_page ? [] : ["У вида содержимого «{$type->name}» отключены собственные страницы: ссылок на них на сайте нет"];
-        try {
-            $module = \Yii::$app->getModule('cms');
-            $class = $module?->controllerMap['content-element'] ?? ContentElementController::class;
-            $class = is_array($class) ? $class['class'] ?? $class['__class'] ?? '' : $class;
-            $owner = (new \ReflectionMethod($class, 'actionView'))->getDeclaringClass()->getName();
-            if ($owner !== ContentElementController::class) {
-                $result[] = "Страницы записей на этом сайте выводит свой код проекта ($owner): назначенный шаблон может не действовать";
-            }
-        } catch (\Throwable) {
-            $result[] = 'Не удалось узнать, чем сайт выводит страницы записей: назначенный шаблон может не действовать';
+        return $this->blocks->pageSource('content')->pageWarnings($this->contentId((string) $content), null, $this->theme(), $this->context());
+    }
+
+    /** То же для страниц брендов и коллекций. @return list<string> */
+    public function recordWarnings(array|CmsSiteViewPlace $key): array
+    {
+        $record = self::recordOf($key);
+        if ($key['scope_type'] === 'record' && !$record) {
+            return [self::title($key).': такой записи уже нет, место ни на что не влияет'];
         }
 
-        return $result;
+        return $this->blocks->pageSource((string) self::pageOf($key))?->pageWarnings(null, $record, $this->theme(), $this->context()) ?? [self::noPages((string) self::pageOf($key))];
+    }
+
+    private function context(): SourceContext
+    {
+        return new SourceContext(CmsSite::findOne($this->siteId), new BlockCache(new \yii\caching\ArrayCache, 60));
     }
 
     /**
@@ -801,7 +899,7 @@ final class PlaceStore
     }
 
     /** Тема, с которой посетитель видит страницы этого сайта: в админке и в API текущая тема другая. */
-    private function theme(): ?Theme
+    public function theme(): ?Theme
     {
         $view = \Yii::$app->view;
         $current = $view->theme instanceof Theme ? $view->theme : null;

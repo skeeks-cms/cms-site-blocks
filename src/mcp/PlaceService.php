@@ -31,7 +31,7 @@ final class PlaceService extends Service
 
         return ['items' => array_map(fn ($row) => $this->data($places, $row, $drafts) + (isset($idle[$row['id']]) ? ['works' => false, 'warning' => $idle[$row['id']]] : ['works' => $row['on']]), array_slice($rows, $offset, $limit)),
             'total' => count($rows), 'limit' => $limit, 'offset' => $offset,
-            'message' => 'Действует место ближайшего вверх раздела, затем общее: у страниц записей — их вида содержимого, у шапки (header), подвала (footer) и карточки в списках (list) — всего сайта. Места нет — страницу, шапку, подвал или карточку выводит тема.'];
+            'message' => 'Действует место ближайшего вверх раздела, затем общее; у бренда и коллекции — своё место записи (record), затем общее. Общее у страниц записей — их вида содержимого, у шапки (header), подвала (footer) и карточки в списках (list) — всего сайта. Места нет — страницу, шапку, подвал или карточку выводит тема.'];
     }
 
     private function history(PlaceStore $places, int $id, array $drafts, int $limit, int $offset): array
@@ -53,16 +53,18 @@ final class PlaceService extends Service
         $place = $places->byId($row['id']);
         $contentId = PlaceStore::contentOf($row) ?? ($row['scope_type'] === 'content' ? $row['scope_id'] : null);
         $tree = $row['scope_type'] === 'tree' ? CmsTree::findOne($row['scope_id']) : null;
+        $record = PlaceStore::recordOf($row);
 
-        return ['id' => $row['id'], 'place' => PlaceStore::areaOf($row) ?? (PlaceStore::listOf($row) !== null ? 'list' : (PlaceStore::contentOf($row) === null ? 'block' : 'page')), 'title' => PlaceStore::title($row), 'source' => PlaceStore::sourceOf($row) ?? PlaceStore::listOf($row), 'content' => $contentId ? CmsContent::find()->select('code')->andWhere(['id' => $contentId])->scalar() ?: null : null,
+        return ['id' => $row['id'], 'place' => PlaceStore::areaOf($row) ?? (PlaceStore::listOf($row) !== null ? 'list' : (PlaceStore::sourceOf($row) !== null ? 'block' : 'page')), 'title' => PlaceStore::title($row), 'source' => PlaceStore::sourceOf($row) ?? PlaceStore::listOf($row) ?? PlaceStore::pageOf($row), 'content' => $contentId ? CmsContent::find()->select('code')->andWhere(['id' => $contentId])->scalar() ?: null : null,
             'section' => $tree ? (string) $tree->dir : null, 'view' => $row['on'] ? $row['view']['code'] : null, 'is_active' => $row['on'], 'revision' => isset($drafts[$row['id']]) ? "draft-{$drafts[$row['id']]}" : PlaceStore::revision($place)]
+            + ($row['scope_type'] === 'record' ? ['record' => ['id' => $row['scope_id'], 'code' => $record?->code, 'name' => $record ? (string) $record->name : null]] : [])
             + (isset($drafts[$row['id']]) ? ['is_draft' => true, 'published_view' => $place->is_active ? CmsSiteView::find()->select('code')->andWhere(['id' => $place->cms_site_view_id])->scalar() ?: null : null] : [])
             + ['changed_at' => $place->currentVersion?->created_at === null ? null : (int) $place->currentVersion->created_at, 'changed_by' => self::person($place->currentVersion?->created_by)];
     }
 
     public function set(array $arguments): array
     {
-        $this->only($arguments, ['place', 'content', 'section', 'source', 'view', 'is_active', 'revision', 'change_set_id', 'check', 'cms_site_id']);
+        $this->only($arguments, ['place', 'content', 'section', 'source', 'record', 'view', 'is_active', 'revision', 'change_set_id', 'check', 'cms_site_id']);
         $this->assertUser();
         $this->site($arguments);
         $places = $this->blocks()->views()->places();
@@ -120,7 +122,7 @@ final class PlaceService extends Service
         return ['state' => $check ? 'check' : 'published', 'changed' => $changed && !$check, 'title' => PlaceStore::title($key), 'view' => $code, 'revision' => $check ? $revision : PlaceStore::revision($places->find($key))] + $effect + self::warn($view ? $this->warnings($places, $key) : [])
             + ['message' => match (true) {
                 !$changed => 'Так и есть, ничего не изменено.',
-                $check => 'Ничего не изменено: это проверка. Чтобы применить, повторите без check.'.(PlaceStore::areaOf($key) === null && PlaceStore::listOf($key) === null ? '' : ' Посмотреть новое на страницах до публикации можно только набором: change_set_id, затем cms_change_set_preview.'),
+                $check => 'Ничего не изменено: это проверка. Чтобы применить, повторите без check.'.(PlaceStore::contentOf($key) !== null || PlaceStore::sourceOf($key) !== null ? '' : ' Посмотреть новое на страницах до публикации можно только набором: change_set_id, затем cms_change_set_preview.'),
                 PlaceStore::listOf($key) !== null && $code !== null => 'Видно на сайте сразу: это карточка во всех списках, какие выводит тема'.($key['scope_id'] ? ' в этом разделе' : '').'. Из шаблона взята часть item с её CSS и фрагментами; сетка, число колонок, фильтр и подгрузка — темы, обёртка и скрипт шаблона не участвуют. Вернуть карточку темы — is_active=false с revision из этого ответа.',
                 default => 'Видно на сайте сразу. Вернуть — назначить прежний шаблон или выключить место с revision из этого ответа.',
             }];
@@ -134,10 +136,13 @@ final class PlaceService extends Service
 
             return is_int($value) ? (string) $value : $this->text($arguments, $name);
         };
-        [$content, $section, $source] = [$ref('content'), $ref('section'), $this->text($arguments, 'source')];
+        [$content, $section, $source, $record] = [$ref('content'), $ref('section'), $this->text($arguments, 'source'), $ref('record')];
+        $isRecords = $kind === 'page' && $source !== null && $source !== 'content';
+        $record !== null && !$isRecords and throw new UserException('record — один бренд или одна коллекция, вместе с place=page и source=brand или collection. У записей содержимого шаблон назначают разделу: section');
+        $isRecords && ($content !== null || $section !== null) and throw new UserException("У страниц source=$source нет ни content, ни section: шаблон назначают всем или одной записи — record, код или номер");
 
         return match ($kind) {
-            'page' => $source !== null ? throw new UserException('source нужен месту блоков (place=block) и карточке в списках (place=list)') : $places->pageKey($content ?? throw new UserException('Нужен content — вид содержимого, чьи страницы выводит шаблон'), $section),
+            'page' => $isRecords ? $places->recordKey($source, $record) : $places->pageKey($content ?? throw new UserException('Нужен content — вид содержимого, чьи страницы выводит шаблон, или source=brand, collection — страницы брендов и коллекций'), $section),
             'header', 'footer' => $content !== null || $source !== null ? throw new UserException("У place=$kind нет ни content, ни source: место — весь сайт или раздел (section)") : $places->areaKey($kind, $section),
             'block' => $places->blockKey($source ?? throw new UserException('Нужен source — источник блоков, например content'), $content, $section),
             'list' => $content !== null ? throw new UserException('У place=list нет content: место — все списки сайта или раздел (section)') : $places->listKey($source ?? throw new UserException('Нужен source — чья карточка: '.implode(', ', array_keys(PlaceStore::LISTS))), $section),
@@ -156,6 +161,7 @@ final class PlaceService extends Service
             $area !== null => $places->areaWarnings($area),
             $list !== null => $places->listWarnings($list),
             $contentId !== null => $places->pageWarnings((string) $contentId),
+            PlaceStore::pageOf($key) !== null => $places->recordWarnings($key),
             default => [],
         };
     }

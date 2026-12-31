@@ -77,7 +77,7 @@ final class ViewStore
         }
         if ($purpose === 'page') {
             SiteBlocks::arePagesEnabled() || throw new BlockError('pages_off', 'Свои страницы записей на этом сайте не включены. Ничего не изменено');
-            $source === 'content' || throw new BlockError('view.source', 'Своя страница бывает у записей: источник шаблона страницы — content');
+            $this->blocks->pageSource($source) || throw new BlockError('view.source', PlaceStore::noPages($source));
         }
         $view = new CmsSiteView(['cms_site_id' => $this->siteId, 'code' => $code, 'name' => $name, 'source' => $source, 'purpose' => $purpose]);
         $this->save($view);
@@ -223,6 +223,9 @@ final class ViewStore
             return $this->blocks->checkFragment($view->code, $version->parts(), $version->fragmentParams());
         }
         if ($view->purpose === 'page') {
+            if ($view->source !== 'content') {
+                return $this->blocks->checkPage($version->parts(), of: $view->source);
+            }
             // Шаблон обязан подходить каждому виду содержимого, за которым он закреплён, а не только тому, что назван.
             $contents = array_values(array_unique([...(isset($params['content']) ? [$this->places()->contentId((string) $params['content'])] : []), ...$this->places()->contentsOf((int) $view->id)]));
 
@@ -247,7 +250,7 @@ final class ViewStore
         $this->own($view, $version);
 
         return [...match (true) {
-            $view->purpose === 'page' => $this->blocks->pageAdvice($version->parts()),
+            $view->purpose === 'page' => $this->blocks->pageAdvice($version->parts(), $view->source),
             isset(PlaceStore::AREAS[$view->purpose]) => $this->blocks->areaAdvice($view->purpose, $version->parts()),
             default => [],
         }, ...$this->blocks->blockAdvice($version->parts())];
@@ -603,7 +606,7 @@ final class ViewStore
     /** @return list<string> */
     private function fragmentsOf(CmsSiteView $view, CmsSiteViewVersion $version): array
     {
-        return $this->blocks->fragmentsOf($view->purpose === 'card' ? $view->source : null, $version->parts(), $version->fragmentParams(), $view->purpose);
+        return $this->blocks->fragmentsOf(in_array($view->purpose, ['card', 'page'], true) ? $view->source : null, $version->parts(), $version->fragmentParams(), $view->purpose);
     }
 
     /**
@@ -654,9 +657,9 @@ final class ViewStore
     }
 
     /** @return list<string> готовые части страницы, стоящие в этой редакции */
-    public function pageParts(CmsSiteViewVersion $version): array
+    public function pageParts(CmsSiteViewVersion $version, string $source = 'content'): array
     {
-        return $this->blocks->pageParts($version->parts());
+        return $this->blocks->pageParts($version->parts(), $source);
     }
 
     /**

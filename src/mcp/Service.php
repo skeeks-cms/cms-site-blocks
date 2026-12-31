@@ -165,15 +165,17 @@ abstract class Service
         $pages = PageEffect::of($before->views(), $after->views(), $site) ?? ['records' => 0];
         // Названия и адреса записей — их содержание: без права читать записи остаётся только число.
         if (!$access->has('cms.content.read')) {
-            unset($pages['examples'], $pages['standard']['ids']);
+            unset($pages['examples'], $pages['standard']['ids'], $pages['look']);
         }
         $areas = AreaEffect::of($before->views(), $after->views(), $site);
         $lists = ListEffect::of($after, $before->views(), $after->views(), $site);
-        if (!$areas && !$lists) {
+        $records = $pages['look'] ?? [];
+        unset($pages['look']);
+        if (!$areas && !$lists && !$records) {
             return ['pages' => $pages];
         }
         $rights = ['cms_tree' => 'cms.tree.read', 'cms_content_element' => 'cms.content.read'];
-        $look = array_values(array_filter([...($areas['look'] ?? []), ...($lists['look'] ?? [])], fn ($page) => $page['object'] === null || $access->has($rights[$page['object']])));
+        $look = array_values(array_filter([...$records, ...($areas['look'] ?? []), ...($lists['look'] ?? [])], fn ($page) => $page['object'] === null || $access->has($rights[$page['object']])));
         // На странице видно весь набор, поэтому подписанная ссылка — тому, кто вправе читать каждый его предмет.
         if ($set && !array_filter($set->items, fn ($item) => !$this->sets()->canRead($item))) {
             $look = array_map(fn ($page) => ['preview' => PreviewLink::sign($set, $page['url'])] + $page, $look);

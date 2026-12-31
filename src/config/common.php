@@ -46,7 +46,9 @@ return [
             'section' => SectionSource::class,
             'menu' => MenuSource::class,
             'contacts' => ContactsSource::class,
-        ]],
+        ],
+            // Чьи страницы выводятся своим шаблоном: PageSource. Пакет магазина добавляет бренды и коллекции.
+            'pageSources' => ['content' => \skeeks\siteblocks\source\ContentPages::class]],
         // Поиск по сайту. Без skeeks/cms-search этот класс никто не загружает.
         'cmsSearch' => ['pageTexts' => ['site-blocks' => \skeeks\siteblocks\section\SectionSearch::class]],
         // Инструменты API. Без skeeks/cms-mcp эти классы никто не загружает.
