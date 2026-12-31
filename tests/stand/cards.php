@@ -412,9 +412,9 @@ test('cards.queries', function () use ($cards, $ids, $plain) {
         foreach ([[$ids['А'], $ids['Б']], $plain] as $list) {
             Yii::$app->cache->flush();
             $cards($list, $kept);
-            $count[] = [count(queries(fn () => $cards($list, $kept)))];
+            $count[] = queries(fn () => $cards($list, $kept));
         }
-        same($count[0], $count[1], 'два товара и четыре');
+        same(count($count[0]), count($count[1]), 'два товара и четыре: '.implode("\n", array_map(fn ($sql) => mb_substr($sql, 0, 200), $count[count($count[0]) > count($count[1]) ? 0 : 1])));
     }
 });
 test('cards.off', function () use ($cards, $plain, $set) {

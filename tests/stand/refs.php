@@ -549,13 +549,14 @@ test('refs.hold', function () use ($context, $enter, $age, $sql, $P, $B, $db, $s
         Yii::$app->set('shop', $shop);
     }
     same(6, $new()->total(), 'и чужих чисел не осталось');
-    // Доступ к товарам по записям — тоже личное.
+    // Доступ к товарам по записям — тоже личное. Вид «Товары» один на всю базу: правка не завершается, иначе её увидели бы соседние испытания.
+    $tx = $db->beginTransaction();
     $db->createCommand()->update('{{%cms_content}}', ['is_access_check_element' => 1], ['id' => $content])->execute();
     Yii::$app->cache->flush();
     try {
         same(null, ShownProducts::key($context()));
     } finally {
-        $db->createCommand()->update('{{%cms_content}}', ['is_access_check_element' => 0], ['id' => $content])->execute();
+        $tx->rollBack();
         Yii::$app->cache->flush();
     }
 });
