@@ -330,7 +330,7 @@ test('rcards.queries', function () use ($models, $brands, $sets, $lists, $fresh,
         same(count($count[0]), count($count[1]), "$source: запросов поровну: ".implode("\n", $count[1]));
     }
 });
-test('rcards.api', function () use ($cards, $lists, $db, $ids) {
+test('rcards.api', function () use ($cards, $lists, $db, $wall) {
     person('Анна');
     $all = fn () => array_column(array_filter(call('cms_view_place_list')['items'], fn ($row) => $row['place'] === 'list' && $row['section'] === null), null, 'source');
     denied('Не указывайте section', fn () => call('cms_view_place_set', ['place' => 'list', 'source' => 'brand', 'section' => 'catalog', 'view' => 'rc-brand']));
@@ -351,6 +351,11 @@ test('rcards.api', function () use ($cards, $lists, $db, $ids) {
     same(['brand', 'collection', 'product', 'section'], $changed);
     $why = implode('; ', array_column($valid['look'], 'why'));
     foreach (['страница всех брендов', 'раздел в режиме «Коллекции»', 'страница подразделов', 'главная страница каталога', 'раздел с товарами'] as $page) { ok(str_contains($why, $page), "посмотреть: $page — $why"); }
+    // Товары лежат в «Стене», а режим «Коллекции» включён у «Плитки»: у их бренда его нет, и звать туда нечего.
+    ok(!str_contains($why, 'страница бренда, режим'), $why);
+    $db->createCommand()->update('{{%cms_tree}}', ['shop_has_collections' => 1], ['id' => $wall->id])->execute();
+    ok(str_contains(implode('; ', array_column(call('cms_change_set_validate', ['change_set_id' => $setId])['look'], 'why')), 'страница бренда, режим'), 'включили у раздела товара — страница есть');
+    $db->createCommand()->update('{{%cms_tree}}', ['shop_has_collections' => 0], ['id' => $wall->id])->execute();
     publishSet($setId);
     foreach ($lists as $source => $list) { same(2, count($cards($source, $list) ?? []), "$source опубликована"); }
     call('cms_change_set_publish', ['change_set_id' => $setId, 'change_set_state' => setState($setId), 'revert' => true]);

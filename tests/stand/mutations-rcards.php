@@ -31,6 +31,7 @@ return [
     'карточки: о сравнении проекта молчат' => [$LC, "if (\$name = \$own('modules/shop/compare/index')) {", 'if (false) {', 'rcards', 'rcards.project'],
     'карточки: о подразделах проекта молчат' => [$LC, "\$pages(\$views, 'Разделы', null);", '', 'rcards', 'rcards.project'],
     'карточки: нечего посмотреть' => ['shop:blocks/SectionLists.php', "COALESCE(NULLIF(t.view_file, ''), NULLIF(type.view_file, ''), type.code)", 'type.code', 'rcards', 'rcards.api'],
+    'карточки: зовут к бренду без коллекций' => ['shop:blocks/CollectionSource.php', '->andWhere(["$element.tree_id" => (new Query)', '->andWhere(["not in", "$element.tree_id", (new Query)', 'rcards', 'rcards.api'],
     'карточки: подразделы внутри готового HTML' => [$SUB, '<?php if ($cards !== null) : ?>', '<?php if ($cards !== null && !\Yii::$app->cache->get("x") && \Yii::$app->cache->set("x", 1)) : ?>', 'rcards', 'rcards.theme'],
     'карточки: главная каталога без стилей' => [$MAIN, '<?php \skeeks\cms\themes\unifyshop\helpers\OwnCards::register($this); ?>', '', 'rcards', 'rcards.theme'],
     'карточки: состав подразделов застрял' => ['theme:helpers/SectionList.php', '(new CmsTree())->getTableCacheTagCmsSite(),', '', 'rcards', 'rcards.order'],
