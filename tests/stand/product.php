@@ -346,7 +346,7 @@ test('buttons.escape', function () use ($raw, $ids) {
 test('buttons.marks', function () use ($raw, $on, $buyer, $ids, $guest, $db, $site) {
     $one = $buyer([$ids['А'], $ids['В']], [$ids['Б']]);
     $two = $buyer([$ids['Б']], []);
-    $count = fn () => (int) $db->createCommand('SELECT COUNT(*) FROM {{%shop_user}}')->queryScalar();
+    $count = fn () => (int) $db->createCommand('SELECT COUNT(*) FROM {{%shop_user}} WHERE cms_site_id='.(int) Fixture::$site->id)->queryScalar();
     $before = $count();
     foreach ([[null, [], []], [$one, [$ids['А'], $ids['В']], [$ids['Б']]], [null, [], []], [$two, [$ids['Б']], []], [$one, [$ids['А'], $ids['В']], [$ids['Б']]], [null, [], []]] as $i => [$who, $favorite, $compare]) {
         $html = $raw('sort="popular"', 'pb-buttons', $who ? ShopUser::findOne($who->id) : null);
@@ -417,7 +417,7 @@ test('product.kept', function () use ($guest, $buyer, $add, $db, $ids, $site, $c
     $sql = fn (string $text) => $db->createCommand($text)->execute();
     $live = "ids=\"{$ids['А']},{$ids['Б']},{$ids['С вариантами']}\""; // без товара 18+
     Yii::$app->cache->flush();
-    $before = $db->createCommand('SELECT (SELECT COUNT(*) FROM {{%shop_user}}) + (SELECT COUNT(*) FROM {{%shop_order}})')->queryScalar();
+    $before = $db->createCommand('SELECT (SELECT COUNT(*) FROM {{%shop_user}} WHERE cms_site_id='.(int) Fixture::$site->id.') + (SELECT COUNT(*) FROM {{%shop_order}} WHERE cms_site_id='.(int) Fixture::$site->id.')')->queryScalar();
     $first = $show(null, $live);
     same([false, ''], [$result->cached, $result->live]);
     same([$first, true], [$show(null, $live), $result->cached], 'гость — из кеша, до байта');
@@ -462,7 +462,7 @@ test('product.kept', function () use ($guest, $buyer, $add, $db, $ids, $site, $c
     ok(str_contains($got = $show(null, $wide), 'Б='), "настройка и поиск по каталогу: $got");
     ok(str_contains($got = $show(null, $live), 'Б=') && str_contains($got, 'А='), "настройку вернули — вернулись и товары: $got");
     $sql("UPDATE {{%shop_store_product}} SET quantity=5 WHERE shop_product_id={$ids['А']}");
-    same($before, $db->createCommand('SELECT (SELECT COUNT(*) FROM {{%shop_user}}) + (SELECT COUNT(*) FROM {{%shop_order}})')->queryScalar(), 'показ покупателя и заказ не создаёт');
+    same($before, $db->createCommand('SELECT (SELECT COUNT(*) FROM {{%shop_user}} WHERE cms_site_id='.(int) Fixture::$site->id.') + (SELECT COUNT(*) FROM {{%shop_order}} WHERE cms_site_id='.(int) Fixture::$site->id.')')->queryScalar(), 'показ покупателя и заказ не создаёт');
 
     // Скидка по роли: у каждого своё, и оба — из кеша.
     require_once __DIR__.'/key.php';
@@ -644,14 +644,14 @@ test('buttons.queries', function () use ($guest, $buyer, $ids, $db) {
 });
 test('buttons.preview', function () use ($raw, $buyer, $ids, $db) {
     $who = $buyer([$ids['А']], [$ids['А']]);
-    $before = $db->createCommand('SELECT COUNT(*) FROM {{%shop_user}}')->queryScalar();
+    $before = $db->createCommand('SELECT COUNT(*) FROM {{%shop_user}} WHERE cms_site_id='.(int) Fixture::$site->id)->queryScalar();
     Yii::$app->view->assetBundles = [];
     foreach ([['isolated' => true], []] as $config) {
         $config or Yii::$app->params['siteBlocks']['preview'] = 'просмотр';
         try { $html = $raw("ids=\"{$ids['А']}\"", 'pb-buttons', ShopUser::findOne($who->id), $config); } finally { unset(Yii::$app->params['siteBlocks']['preview']); }
         ok(!str_contains($html, 'data-sx-element') && !str_contains($html, 'aria-pressed="true"') && substr_count($html, 'aria-disabled="true"') === 3 && str_contains($html, 'title="Это просмотр черновика'), $html);
     }
-    same([$before, []], [$db->createCommand('SELECT COUNT(*) FROM {{%shop_user}}')->queryScalar(), Yii::$app->view->assetBundles]);
+    same([$before, []], [$db->createCommand('SELECT COUNT(*) FROM {{%shop_user}} WHERE cms_site_id='.(int) Fixture::$site->id)->queryScalar(), Yii::$app->view->assetBundles]);
 });
 test('buttons.script', function () use ($raw, $ids) {
     $view = Yii::$app->view;
@@ -683,6 +683,7 @@ test('buttons.closed', function () use ($raw, $ids, $guest) {
         view('pb-any', 'product', ['item' => $item]);
         $html = $raw("ids=\"{$ids['Г']}\"", 'pb-any');
         same([1, 1, $times], [substr_count($html, ' data-sx-closed'), substr_count($html, 'class="sx-adult-block"'), substr_count($html, 'sx-adult-cover')], $html);
+        ok(!preg_match('~data-sx-item=[^>]*display:contents~', $html), 'закрытие лежит внутри карточки, а не рядом с ней: '.$html);
     }
     // Строку таблицы закрывать нечем: браузер вынес бы блок наружу. Фото в ней и так нет.
     view('pb-any', 'product', ['item' => '<tr><td>{{ item.name }}{{ item.image.src }}</td></tr>', 'wrapper' => '<table>{{ items }}</table>']);

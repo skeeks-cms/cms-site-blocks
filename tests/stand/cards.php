@@ -119,7 +119,7 @@ fragment('cd-js', '<i>x</i>', []);
 $store = Fixture::page()->views();
 $store->publish($store->find('cd-js'), $store->addVersion($store->find('cd-js'), ['item' => '<i>x</i>', 'js' => 'window.hit = 1']));
 view('cd-with-js', 'product', ['item' => '<div>{% render "cd-js" %}</div>']);
-$GLOBALS['before'] = function () use ($set) {
+$GLOBALS['sxBefore'] = function () use ($set) {
     Yii::$app->user->setIdentity(null);
     Yii::$app->cache->flush();
     visit(null);
@@ -426,4 +426,4 @@ test('cards.off', function () use ($cards, $plain, $set) {
     ok($cards($plain) !== null, 'снова включено');
 });
 Yii::$app->cms->cmsSite = $wasSite;
-$GLOBALS['before'] = null;
+$GLOBALS['sxBefore'] = null;

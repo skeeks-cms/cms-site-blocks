@@ -21,7 +21,7 @@ return [
     'кнопки: место осталось меткой' => [$SB, 'is_string($part) ? $host->split($part) : [$part]', '[$part]', 'product', 'buttons.html'],
     'отметки: рисуются при сборке' => [$BH, '$this->places[] = new ElementPlace($name, $record, $args);', '$this->places[] = new ElementPlace($name, $record + ["seen" => mt_rand()], $args);', 'product', 'buttons.kept'],
     'отметки: избранное вместо сравнения' => [$PD, "'compare'  => \$shopUser ? array_fill_keys(self::compareQuery(", "'compare'  => \$shopUser ? array_fill_keys(self::favoriteQuery(", 'product', 'buttons.marks'],
-    'отметки: всем одни' => [$PS, '$this->marks ??= ProductCardData::visitorMarks(\Yii::$app->shop)', '$this->marks ??= (static function () { static $all; return $all ??= ProductCardData::visitorMarks(\Yii::$app->shop); })()', 'product', 'buttons.marks'],
+    'отметки: всем одни' => [$PS, '$this->marks ??= ProductCardData::visitorMarks(\Yii::$app->shop)', '$GLOBALS["allMarks"] ??= ProductCardData::visitorMarks(\Yii::$app->shop)', 'product', 'buttons.marks'],
     'отметки: запрос на каждый блок' => [$PS, '$this->marks ??= ProductCardData', '$this->marks = ProductCardData', 'product', 'buttons.queries'],
     'отметки: гостю без корзины — запрос' => [$SC, 'return $this->_shopUser->isNewRecord ? null : $this->_shopUser;', 'return $this->_shopUser;', 'product', 'buttons.queries'],
     'отметки: вошедшему заводят корзину' => [$SC, "return \$id ? \$this->getShopUser() : \$this->_shopUser = ShopUser::findOne(['cms_user_id' => \\Yii::\$app->user->id, 'cms_site_id' => \\Yii::\$app->skeeks->site->id]);", 'return $this->getShopUser();', 'product', 'buttons.queries'],

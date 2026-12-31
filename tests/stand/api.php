@@ -201,6 +201,9 @@ test('api.rights', function () use ($blog, $first, $theme) {
         $forbidden($right, fn () => $do(keyOf([$right])));
     }
     same(0, (int) CmsSiteChangeSetItem::find()->andWhere(['cms_site_change_set_id' => $set])->count());
+    // И сама служба: её зовут не только через API.
+    $sets = new skeeks\siteblocks\changes\ChangeSets(Fixture::page(), (int) Fixture::$site->id, new skeeks\siteblocks\changes\Access(fn (string $right) => $right !== 'cms.tree.write'));
+    $forbidden('cms.tree.write', fn () => $sets->put($set, 'cms_tree', $blog, ['description_full' => 'мимо API'], null));
     foreach ($draft as $do) {
         $do(keyOf());
     }

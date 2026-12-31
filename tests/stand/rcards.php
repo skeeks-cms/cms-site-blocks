@@ -125,7 +125,7 @@ test('rcards.same', function () use ($cards, $lists, $set, $fresh) {
     ok(str_contains(implode($cards('section', $lists['section'])), 'Плитка|4|') && str_contains(implode($cards('section', $lists['section'])), '[Пол &lt;i&gt;][Стена]</article>'), 'число товаров и вложенные разделы: '.implode($cards('section', $lists['section'])));
 });
 // Дальше у каждого испытания одно начало: пустой кеш, гость, открытой страницы нет, тема без правок, назначены все три карточки.
-$GLOBALS['before'] = function () use ($set, $lists, &$enterTheme) {
+$GLOBALS['sxBefore'] = function () use ($set, $lists, &$enterTheme) {
     Yii::$app->user->setIdentity(null);
     Yii::$app->cache->flush();
     visit(null);
@@ -365,4 +365,4 @@ test('rcards.api', function () use ($cards, $lists, $db, $wall) {
 });
 [Yii::$app->view->themes, Yii::$app->view->theme] = $wasThemes;
 Yii::$app->cms->cmsSite = $wasSite;
-$GLOBALS['before'] = null;
+$GLOBALS['sxBefore'] = null;

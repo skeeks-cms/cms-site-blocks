@@ -8,10 +8,16 @@ function test(string $id, callable $body): void
     if ($only && !in_array($id, explode(',', $only), true)) {
         return;
     }
+    // SX_UNTIL — испытания набора по порядку до этого включительно: ему нужно то, что оставили прежние.
+    static $isDone = false;
+    if ($isDone) {
+        return;
+    }
+    $isDone = getenv('SX_UNTIL') === $id;
     echo "> $id\n"; // имя печатается до выполнения: если PHP упал, видно на чём
     try {
         // Одно исходное состояние у каждого испытания набора: поломки гоняют их поодиночке.
-        isset($GLOBALS['before']) && $GLOBALS['before']();
+        isset($GLOBALS['sxBefore']) && $GLOBALS['sxBefore']();
         $time = microtime(true);
         $body();
         $time = microtime(true) - $time;

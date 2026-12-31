@@ -284,7 +284,7 @@ test('faq.areas', function () use ($first) {
         return substr_count(ob_get_clean(), 'FAQPage');
     };
     $request = function (Closure $page): int { // новый запрос: своего компонента и вида ещё нет
-        Fixture::page();
+        Yii::$app->set('siteBlocks', ['class' => skeeks\siteblocks\SiteBlocks::class]);
         Yii::$app->set('view', ['class' => yii\web\View::class]);
 
         return $page();

@@ -61,7 +61,7 @@ return [
     'страница: «<» срастается' => [$SB, "implode('', array_map(AuthorHtml::seal(...), \$pieces))", "implode('', \$pieces)", 'record', 'part.text'],
     'страница: пустая показана' => [$SB, "if (SectionHtml::isBlank(\$html)) {\n            throw new BlockError('page.blank', \"", "if (false) {\n            throw new BlockError('page.blank', \"", 'record', 'record.errors'],
     'переход: следы остаются' => [$SB, "\$this->isAssembling = false;\n            \$before === null or \$this->restore(\$before);", '$this->isAssembling = false;', 'record', 'record.fallback.clean'],
-    'переход: следы у страницы сайта' => [$SB, '\Yii::$app->view->$field = $value;', '', 'record', 'record.fallback.clean'],
+    'переход: следы у страницы сайта' => [$SB, '\Yii::$app->view->$field = $value;', '', 'cards', 'cards.whole'],
     'переход: стили подключены заранее' => [$SB, "if (\$this->isAssembling) {\n            return;", "if (false) {\n            return;", 'record', 'record.fallback.clean'],
     'переход: ошибка не помнится' => [$SB, "if (\$fresh) { // предел", "if (false) { // предел", 'record', 'record.errors'],
     'переход: журнал на каждый показ' => [$SB, "\\Yii::\$app->cache->add([self::class, 'page-log', \$site, \$view['code'] ?? '', \$message], 1, 600)", 'true', 'record', 'record.log'],

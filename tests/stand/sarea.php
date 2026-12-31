@@ -111,6 +111,11 @@ test('sarea.place', function () use ($save, $place, $seen, $where, $revision, $a
     same([null, '<footer>f</footer>'], [$seen(), $seen('blog', 'footer')]);
     $history = call('cms_view_place_list', ['place_id' => $row['id']])['items'];
     same([[3, null], [2, 'head2'], [1, 'head']], array_map(fn ($item) => [$item['version'], $item['view']], $history));
+    // «Услуги» — первые по порядку: без исключения на просмотр предложили бы их, а там своя шапка.
+    $place(['view' => 'short', 'section' => 'uslugi']);
+    $done = $place(['view' => 'head2']);
+    ok(!array_intersect(['Услуги', 'Дизайн', 'Третья'], array_column($done['look'], 'name')), json_encode($done['look'], JSON_UNESCAPED_UNICODE));
+    foreach ([[], ['section' => 'uslugi']] as $where) { $place($where + ['is_active' => false]); }
 });
 test('sarea.refusals', function () use ($place, $save, $clean, $seen) {
     $save('head', '<header>h <a href="/">x</a></header>');

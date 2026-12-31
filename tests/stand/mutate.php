@@ -169,41 +169,61 @@ foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_co
     file_put_contents($target, $code);
     $queue[] = [$name, "$dir/src", $suite, $test];
 }
-// Сначала каждое названное испытание — одно и на целом коде: то, что падает и без поломки, «заметило» бы любую.
+/** Прогоны рядом друг с другом: [имя, папка с кодом, набор, испытание, способ]. Ответ — [код или сигнал, журнал] в том же порядке. */
+$run = function (array $queue): array {
+    $running = $done = [];
+    $jobs = (int) (getenv('SX_JOBS') ?: 8);
+    while ($queue || $running) {
+        while ($queue && count($running) < $jobs) {
+            $i = array_key_first($queue);
+            [, $src, $suite, $test, $way] = $queue[$i];
+            unset($queue[$i]);
+            $process = proc_open(['timeout', '-s', 'KILL', $way === 'SX_ONLY' ? '40' : '100', PHP_BINARY, __DIR__.'/run.php', $suite], [1 => ['file', "$src.log", 'w'], 2 => ['file', "$src.log", 'a']], $pipes, null, ['SX_SRC' => $src, $way => $test, 'ENV' => 'dev', 'PATH' => getenv('PATH')]);
+            $running[$i] = [$process, $src];
+        }
+        foreach ($running as $i => [$process, $src]) {
+            $status = proc_get_status($process);
+            if (!$status['running']) {
+                unset($running[$i]);
+                $done[$i] = [$status['exitcode'] !== 0 || $status['signaled'], file_get_contents("$src.log")];
+            }
+        }
+        usleep(20000);
+    }
+
+    return $done;
+};
+// Сначала каждое названное испытание — одно и на целом коде: то, что падает и без поломки, «заметило» бы любую. Не идёт одно — идёт следом за прежними.
+$ways = $whole = [];
 foreach ($queue as [, , $suite, $test]) {
-    $whole["$suite $test"] ??= [null, $tmp.'/whole-'.count($whole ?? []).'/src', $suite, $test];
+    $whole["$suite $test"] ??= [null, $tmp.'/whole-'.count($whole).'/src', $suite, $test, 'SX_ONLY'];
 }
-foreach ($whole ?? [] as [, $src]) {
+foreach ($whole as [, $src]) {
     exec('mkdir -p '.dirname($src)." && ln -s $root/src $src");
 }
-$queue = [...array_values($whole ?? []), ...$queue];
-$running = [];
-while ($queue || $running) {
-    while ($queue && count($running) < (int) (getenv('SX_JOBS') ?: 8)) {
-        [$name, $src, $suite, $test] = array_shift($queue);
-        $process = proc_open(['timeout', '-s', 'KILL', '40', PHP_BINARY, __DIR__.'/run.php', $suite], [1 => ['file', "$src.log", 'w'], 2 => ['file', "$src.log", 'a']], $pipes, null, ['SX_SRC' => $src, 'SX_ONLY' => $test, 'ENV' => 'dev', 'PATH' => getenv('PATH')]);
-        $running[] = [$name, $src, $test, $process];
-    }
-    foreach ($running as $i => [$name, $src, $test, $process]) {
-        $status = proc_get_status($process);
-        if ($status['running']) {
-            continue;
+foreach (['SX_ONLY', 'SX_UNTIL'] as $way) {
+    foreach ($run(array_map(fn ($job) => [4 => $way] + $job, array_diff_key($whole, $ways))) as $key => [$isBad, $log]) {
+        // Прежние испытания набора могут упасть и сами: рядом другие поломки. Важно, что названное прошло.
+        $test = $whole[$key][3];
+        if (str_contains($log, "> $test\n") && !str_contains($log, "FAIL $test:") && (!$isBad || str_contains($log, 'пройдено '))) {
+            $ways[$key] = $way;
+        } elseif ($way === 'SX_UNTIL') {
+            echo "НЕ ИДЁТ БЕЗ ПОЛОМКИ  $test\n".mb_substr($log, 0, 600)."\n";
+            $bad++;
         }
-        unset($running[$i]);
-        $log = file_get_contents("$src.log");
-        if ($name === null) {
-            if ($status['exitcode'] !== 0 || $status['signaled'] || !str_contains($log, "> $test\n")) {
-                echo "НЕ ИДЁТ БЕЗ ПОЛОМКИ  $test\n".mb_substr($log, 0, 600)."\n";
-                $bad++;
-            }
-            continue;
-        }
-        // Упасть обязано само испытание (или PHP на нём): синтаксическая ошибка и сбой до него защитой не считаются.
-        $caught = str_contains($log, "> $test\n") && ($status['exitcode'] !== 0 || $status['signaled']) && !preg_match('~Parse error|ParseError|syntax error, unexpected|Undefined (constant|function)|undefined (method|function)~', $log);
-        printf("%s  %s -> %s%s\n", $caught ? 'ЗАМЕЧЕНО' : 'ПРОПУЩЕНО', $name, $test, $caught ? '' : "\n".mb_substr($log, 0, 900));
-        $bad += $caught ? 0 : 1;
     }
-    usleep(20000);
 }
+$chained = count(array_filter($ways, fn ($way) => $way === 'SX_UNTIL'));
+$queue = array_map(fn ($job) => [...$job, $ways["$job[2] $job[3]"] ?? 'SX_ONLY'], $queue);
+$results = $run($queue);
+ksort($results);
+foreach ($results as $i => [$isBad, $log]) {
+    [$name, , , $test, $way] = $queue[$i];
+    // Упасть обязано само испытание (или PHP на нём): синтаксическая ошибка и сбой до него защитой не считаются.
+    $caught = str_contains($log, "> $test\n") && $isBad && ($way === 'SX_ONLY' || str_contains($log, "FAIL $test:") || !str_contains($log, 'пройдено ')) && !preg_match('~Parse error|ParseError|syntax error, unexpected|Undefined (constant|function)|undefined (method|function)~', $log);
+    printf("%s  %s -> %s%s\n", $caught ? 'ЗАМЕЧЕНО' : 'ПРОПУЩЕНО', $name, $test, $caught ? '' : "\n".mb_substr($log, 0, 900));
+    $bad += $caught ? 0 : 1;
+}
+$chained and print("\nвместе с прежними испытаниями набора: $chained\n");
 echo "\nполомок ".count($mutations).", не замечено $bad\n";
 exit($bad ? 1 : 0);
