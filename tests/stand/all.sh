@@ -43,6 +43,8 @@ timeout 60 php tests/stand/bench-list.php > /tmp/r_bench_list 2>&1 || code=1
 timeout 60 php tests/stand/bench.php > /tmp/r_bench 2>&1 || code=1
 timeout 60 php tests/stand/bench-record.php > /tmp/r_bench_record 2>&1 || code=1
 timeout 60 php tests/stand/bench-area.php > /tmp/r_bench_area 2>&1 || code=1
+# Рядом сейчас никто не идёт: сайты прошедших испытаний больше не нужны, а место в базе — нужно.
+timeout 300 php tests/stand/clean.php > /tmp/r_clean 2>&1 || code=1
 timeout 200 env SX_JOBS=6 php tests/stand/mutate.php > /tmp/r_mutate 2>&1 & p_mutate=$!
 timeout 200 env SX_JOBS=6 php tests/stand/mutate.php sets > /tmp/r_mutate_sets 2>&1 & p_mutate_sets=$!
 wait $p_mutate || code=1; wait $p_mutate_sets || code=1
@@ -51,6 +53,7 @@ timeout 200 env SX_JOBS=10 php tests/stand/mutate.php record > /tmp/r_mutate_rec
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php admin > /tmp/r_mutate_admin 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php area > /tmp/r_mutate_area 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php sarea > /tmp/r_mutate_sarea 2>&1 || code=1
+timeout 300 php tests/stand/clean.php >> /tmp/r_clean 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php form > /tmp/r_mutate_form 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php list > /tmp/r_mutate_list 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php kept > /tmp/r_mutate_kept 2>&1 || code=1
@@ -67,5 +70,6 @@ timeout 200 env SX_JOBS=10 php tests/stand/mutate.php cards > /tmp/r_mutate_card
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php rcards > /tmp/r_mutate_rcards 2>&1 || code=1
 timeout 200 env SX_JOBS=1 php tests/stand/mutate.php race > /tmp/r_mutate_race 2>&1 || code=1
 timeout 400 php tests/stand/mutate-preview.php > /tmp/r_mutate_preview 2>&1 || code=1
-for s in show attack links current fragments cache load processes api sets race assets crop core edges sections ssets admin search record same places area meta form lists logos sarea kept signed time product refs hparts bfields cards rcards srace prace migration neighbors composer pages records rest srest arest prest areas visitor whole forms dealers product_rest bench bench_list bench_record bench_area mutate mutate_sets mutate_record mutate_sections mutate_admin mutate_area mutate_sarea mutate_form mutate_list mutate_kept mutate_data mutate_meta mutate_product mutate_buttons mutate_signed mutate_time mutate_refs mutate_hparts mutate_bfields mutate_cards mutate_rcards mutate_race mutate_preview; do echo "=== $s"; cat /tmp/r_$s; done
+timeout 300 php tests/stand/clean.php >> /tmp/r_clean 2>&1 || code=1
+for s in show attack links current fragments cache load processes api sets race assets crop core edges sections ssets admin search record same places area meta form lists logos sarea kept signed time product refs hparts bfields cards rcards srace prace migration neighbors composer pages records rest srest arest prest areas visitor whole forms dealers product_rest bench bench_list bench_record bench_area mutate mutate_sets mutate_record mutate_sections mutate_admin mutate_area mutate_sarea mutate_form mutate_list mutate_kept mutate_data mutate_meta mutate_product mutate_buttons mutate_signed mutate_time mutate_refs mutate_hparts mutate_bfields mutate_cards mutate_rcards mutate_race mutate_preview clean; do echo "=== $s"; cat /tmp/r_$s; done
 exit $code

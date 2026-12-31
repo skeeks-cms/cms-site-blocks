@@ -97,7 +97,13 @@ try {
         $view = fn (string $code) => $db->createCommand('SELECT id FROM cms_site_view WHERE cms_site_id=6 AND code=:c', [':c' => $code])->queryScalar();
         $db->createCommand("DELETE FROM cms_site_view_place WHERE cms_site_id=6 AND place LIKE 'page.content.%'")->execute();
         $db->createCommand("DELETE FROM cms_site_view WHERE cms_site_id=6 AND code='sxa-post'")->execute();
-        $note = fn () => preg_match('~<p class="sx-content-page-note">(.*?)</p>~s', $open($anna, '/~sxx/cms/admin-cms-content/update?pk=1')[1], $m) ? $m[1] : null;
+        $note = function () use ($open, $anna): ?string {
+            [$status, $html] = $open($anna, '/~sxx/cms/admin-cms-content/update?pk=1');
+            // Упавшая форма — тоже «строки нет»: сначала убедиться, что это она.
+            ok($status === 200 && str_contains($html, 'CmsContent[view_file]'), "форма вида содержимого не открылась: $status, ".strlen($html).' байт, '.mb_substr(trim(preg_replace('~\s+~', ' ', strip_tags($html))), -200));
+
+            return preg_match('~<p class="sx-content-page-note">(.*?)</p>~s', $html, $m) ? $m[1] : null;
+        };
         same(null, $note(), 'без места строки нет');
         call('cms_view_draft_save', ['code' => 'sxa-post', 'name' => 'Страница <b>статьи</b>', 'purpose' => 'page', 'parts' => ['item' => '<h1>{{ item.name }}</h1>']]);
         call('cms_view_publish', ['code' => 'sxa-post', 'version' => 1, 'current_version' => 0]);

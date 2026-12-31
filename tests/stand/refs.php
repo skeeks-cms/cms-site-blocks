@@ -379,6 +379,27 @@ test('refs.fields', function () use ($run, &$last, $enter) {
     }
 });
 
+test('refs.whole', function () use ($B, $C, $sql, $enter, $context) {
+    // Блок без единого параметра всё равно отвечает за состав: правка того, кого в нём нет, меняет подпись. Список темы (параметров нет совсем) — не меняет.
+    foreach (['brand' => ['shop_brand', $B['Альфа'], $B['Бета']], 'collection' => ['shop_collection', $C['Осло'], $C['Берген']]] as $type => [$table, $shown, $hidden]) {
+        $enter();
+        $page = Fixture::page();
+        $params = (new ReflectionMethod($page, 'params'))->invoke($page, $page->source($type), ['type' => $type]);
+        same(['limit' => 12], $params, "$type: что получает источник от блока без параметров");
+        $sign = function (array $params) use ($type, $shown, $enter, $context): string {
+            $enter();
+
+            return (string) Fixture::page()->source($type)->signature([$shown], $params, $context(null));
+        };
+        $before = [$sign($params), $sign([])];
+        same($before, [$sign($params), $sign([])], "$type: сама подпись не меняется");
+        $sql("UPDATE $table SET priority=priority+7 WHERE id=$hidden");
+        $after = [$sign($params), $sign([])];
+        $sql("UPDATE $table SET priority=priority-7 WHERE id=$hidden");
+        ok($after[0] !== $before[0], "$type: состав в подписи блока");
+        same($before[1], $after[1], "$type: список темы справочник не сверяет");
+    }
+});
 test('refs.fresh', function () use ($land, $key, $brands, $sets, $run, $sql, $B, $C, $extraImage, $image, $sticker, &$last, $add) {
     // Прямой запрос мимо моделей: следующий же показ — новый. Метки никто не сбрасывал.
     [$a, $o] = [$B['Альфа'], $C['Осло']];
