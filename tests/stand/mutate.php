@@ -131,11 +131,11 @@ $mutations = [
 // php mutate.php hparts — корзина, избранное и сравнение в своей шапке.
 // php mutate.php bfields — поля «Бренд» и «Коллекция», обязательные поля в API.
 // php mutate.php refs — бренды, коллекции, показатели, число товаров.
-// php mutate.php signed — источник с подписью и кеш товаров, php mutate.php meta — блоки в заголовках и скрытые контакты, php mutate.php kept — собранная шапка в кеше, php mutate.php data — телефон и время, меню из выбранных разделов, число записей, php mutate.php list — карта и выбор, php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
+// php mutate.php opages — своя страница бренда и коллекции, php mutate.php signed — источник с подписью и кеш товаров, php mutate.php meta — блоки в заголовках и скрытые контакты, php mutate.php kept — собранная шапка в кеше, php mutate.php data — телефон и время, меню из выбранных разделов, число записей, php mutate.php list — карта и выбор, php mutate.php form — готовый HTML и форма, php mutate.php area — шапка и подвал, php mutate.php record — своя страница записи, php mutate.php sections — страница из секций, php mutate.php admin — её экран в админке, поиск и копия раздела.
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed', 'time', 'refs', 'hparts', 'bfields', 'cards', 'rcards' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed', 'time', 'refs', 'hparts', 'bfields', 'cards', 'rcards', 'opages' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };

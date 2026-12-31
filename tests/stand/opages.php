@@ -1,0 +1,432 @@
+<?php
+// Своя страница бренда и коллекции: какой шаблон действует, что отвергается, готовые части, поломка без следов, личная цена, соседний сайт, набор изменений и API.
+use skeeks\cms\models\CmsTree;
+use skeeks\cms\shop\helpers\OwnPages;
+use skeeks\cms\shop\models\{ShopBrand, ShopCollection};
+use skeeks\siteblocks\services\PlaceStore;
+use skeeks\siteblocks\SiteBlocks;
+require_once __DIR__.'/key.php';
+
+$db = Yii::$app->db;
+$shop = Yii::$app->shop;
+$site = (int) Fixture::$site->id;
+$content = (int) $shop->contentProducts->id;
+$add = function (string $table, array $row) use ($db): int {
+    $db->createCommand()->insert('{{%'.$table.'}}', $row)->execute();
+
+    return (int) $db->lastInsertID;
+};
+$sql = fn (string $text) => $db->createCommand($text)->execute();
+$prices = [];
+foreach ([$site, (int) Fixture::$other->id] as $id) {
+    $add('shop_site', ['id' => $id, 'is_show_product_only_quantity' => 0]);
+    $add('cms_theme', ['cms_site_id' => $id, 'code' => 'unify_shop', 'is_active' => 1, 'priority' => 1]);
+    $prices[$id] = $add('shop_type_price', ['cms_site_id' => $id, 'name' => 'Розничная', 'is_default' => 1]);
+}
+$sites = [$site => skeeks\cms\shop\models\CmsSite::findOne($site), (int) Fixture::$other->id => skeeks\cms\shop\models\CmsSite::findOne((int) Fixture::$other->id)];
+[Fixture::$site, Fixture::$other] = array_values($sites);
+$enterSite = function (int $id) use ($sites): void {
+    Fixture::enter($sites[$id]);
+    Yii::$app->cms->cmsSite = $sites[$id];
+};
+$wasSite = Yii::$app->cms->cmsSite;
+$enterSite($site);
+$goods = [];
+foreach (array_keys($sites) as $id) {
+    $catalog = Fixture::tree($sites[$id], Fixture::$trees["$id/"], 'catalog', 'Каталог', ['view_file' => 'main-catalog']);
+    $db->createCommand()->update('{{%shop_site}}', ['catalog_cms_tree_id' => $catalog->id], ['id' => $id])->execute();
+    $goods[$id] = Fixture::tree($sites[$id], $catalog, 'plitka', 'Плитка', ['view_file' => 'catalog']);
+    Fixture::tree($sites[$id], Fixture::$trees["$id/"], 'brands', 'Бренды', ['view_file' => 'brands']);
+}
+$brands = $sets = [];
+foreach (['Альфа' => ['logo_image_id' => Fixture::$image, 'country_alpha2' => 'IT', 'description_short' => '<p>Кратко</p>', 'description_full' => '<p>Полный <button onclick="x()">текст</button></p>'], 'Бета' => [], 'Вега' => ['is_active' => 0], 'Гамма' => []] as $name => $more) {
+    $brands[$name] = $add('shop_brand', $more + ['name' => $name, 'code' => Fixture::$key.'-'.count($brands), 'is_active' => 1]);
+    $sets[$name] = $add('shop_collection', ['name' => "Серия $name", 'code' => Fixture::$key.'-c'.count($sets), 'is_active' => $more['is_active'] ?? 1, 'shop_brand_id' => $brands[$name], 'cms_image_id' => $name === 'Бета' ? null : Fixture::$image]);
+}
+$product = function (int $id, string $name, string $brand, float $price) use ($add, $content, $goods, $brands, $sets, $prices): int {
+    $row = $add('cms_content_element', ['content_id' => $content, 'cms_site_id' => $id, 'tree_id' => $goods[$id]->id, 'code' => 'op-'.md5($id.$name), 'name' => $name, 'active' => 'Y', 'published_at' => time() - 1000, 'show_counter' => 1, 'meta_title' => '', 'seo_h1' => '']);
+    $add('shop_product', ['id' => $row, 'quantity' => 5, 'measure_code' => '796', 'product_type' => 'simple', 'brand_id' => $brands[$brand]]);
+    $add('shop_product_price', ['product_id' => $row, 'type_price_id' => $prices[$id], 'price' => $price, 'currency_code' => 'RUB']);
+    $add('shop_product2collection', ['shop_product_id' => $row, 'shop_collection_id' => $sets[$brand]]);
+
+    return $row;
+};
+$items = [$product($site, 'Товар один', 'Альфа', 1000), $product($site, 'Товар два', 'Альфа', 2000), $product($site, 'Товар три', 'Бета', 3000)];
+$foreign = $product((int) Fixture::$other->id, 'ЧУЖОЙ товар', 'Альфа', 777);
+
+$enterTheme = function (array $files = []): void { // файлы проекта — раньше файлов темы
+    static $n = 0;
+    $view = Yii::$app->view;
+    $root = sys_get_temp_dir().'/opages-'.getmypid().'/'.++$n;
+    foreach ($files as $file => $text) { is_dir(dirname("$root/$file.php")) || mkdir(dirname("$root/$file.php"), 0777, true); file_put_contents("$root/$file.php", $text); }
+    $config = $view->themes['unify_shop'];
+    $config = is_array($config) ? $config : ['class' => $config];
+    $config['pathMap'] = ['@app/views' => [$root, '@skeeks/cms/themes/unifyshop/views', '@skeeks/cms/themes/unify/views']];
+    $view->themes = ['unify_shop' => $config] + $view->themes;
+    $view->theme = Yii::createObject($config);
+};
+$wasThemes = [Yii::$app->view->themes, Yii::$app->view->theme];
+$classes = ['brand' => ShopBrand::class, 'collection' => ShopCollection::class];
+/** Страница, как её спрашивает контроллер: заголовок уже поставлен, память магазина о прежнем посетителе сброшена. */
+$open = function (string $source, int $id, array $config = []) use ($shop, $classes): ?string {
+    (function () { $this->_shopUser = $this->_stores = $this->_supplierStores = null; })->call($shop);
+    unset(Yii::$app->skeeks->site->shopSite);
+    ($GLOBALS['opVisitor'] ?? null) && $GLOBALS['opVisitor']();
+    Fixture::page($config);
+    $view = Yii::$app->view;
+    $view->clear();
+    $view->params = [];
+    $view->title = 'Заголовок контроллера';
+    $view->registerMetaTag(['name' => 'description', 'content' => 'Описание контроллера'], 'description');
+    Yii::$app->breadcrumbs->parts = [];
+    $controller = Yii::$app->createController("shop/$source/view")[0];
+    $controller->action = $controller->createAction('view');
+    $controller->_model = $classes[$source]::findOne($id);
+    Yii::$app->controller = $controller;
+
+    return OwnPages::of($source, $controller->_model);
+};
+$why = fn () => ($r = Yii::$app->siteBlocks->recordPageResult()) ? trim("$r->status $r->code") : 'нет места';
+$pageView = function (string $code, string $source, string $item, bool $publish = true) {
+    $store = Fixture::page()->views();
+    $view = $store->find($code) ?? $store->create($code, "Страница $code", $source, 'page');
+    $version = $store->addVersion($view, ['item' => $item]);
+    $publish and $store->publish($view, $version);
+
+    return $view;
+};
+$places = fn (): PlaceStore => Fixture::page()->views()->places();
+$set = function (string $source, ?string $code, string|int|null $record = null) use ($places): bool {
+    $store = $places();
+
+    return $store->set($store->recordKey($source, $record), $code === null ? null : Yii::$app->get('siteBlocks')->views()->find($code));
+};
+$offAll = function () use ($db, $site): void {
+    $db->createCommand()->delete('{{%cms_site_view_place}}', ['cms_site_id' => $site])->execute();
+    Yii::$app->cache->flush();
+};
+$enterTheme();
+$wasSeo = Yii::$app->seo->canUrl;
+Yii::$app->seo->canUrl = new skeeks\siteblocks\preview\SilentCanUrl; // на сайте канонический адрес — объект: списки с отборами называют ему свои параметры
+$pageView('op-brand', 'brand', '<h1>ОБЩАЯ {{ item.name }}</h1>');
+$pageView('op-own', 'brand', '<h1>СВОЯ {{ item.name }}</h1>');
+$pageView('op-coll', 'collection', '<h1>СЕРИЯ {{ item.name }}|{{ item.brand.name }}</h1>');
+
+test('opages.none', function () use ($open, $brands, $sets, $why) {
+    Yii::$app->cache->flush();
+    same([null, null], [$open('brand', $brands['Альфа']), $open('collection', $sets['Альфа'])], 'мест нет');
+    $model = ShopBrand::findOne($brands['Альфа']);
+    Yii::$app->clear('siteBlocks');
+    Yii::$app->set('siteBlocks', ['class' => SiteBlocks::class]);
+    same([], queries(fn () => SiteBlocks::sourcePage('brand', $model)), 'и это не стоит ни запроса');
+    ok(!Yii::$app->has('siteBlocks', true), 'ни компонента');
+});
+test('opages.choose', function () use ($open, $set, $brands, $sets, $why, $offAll) {
+    $offAll();
+    ok($set('brand', 'op-brand'), 'назначен');
+    same(['<h1>ОБЩАЯ Альфа</h1>', '<h1>ОБЩАЯ Бета</h1>', null], [$open('brand', $brands['Альфа']), $open('brand', $brands['Бета']), $open('collection', $sets['Альфа'])], 'общий — всем брендам, коллекциям — нет');
+    ok($set('brand', 'op-own', Fixture::$key.'-0'), 'по коду');
+    same(['<h1>СВОЯ Альфа</h1>', '<h1>ОБЩАЯ Бета</h1>'], [$open('brand', $brands['Альфа']), $open('brand', $brands['Бета'])], 'сосед не изменился');
+    same(false, $set('brand', 'op-own', $brands['Альфа']), 'номер — то же место');
+    $one = queries(fn () => Fixture::page()->views()->places()->recordPageFor('brand', $brands['Альфа']));
+    same(1, count($one), 'выбор — один запрос');
+    ok($set('brand', null, $brands['Альфа']), 'выключено');
+    same('<h1>ОБЩАЯ Альфа</h1>', $open('brand', $brands['Альфа']), 'своё место выключили — действует общее');
+    $set('brand', 'op-own', $brands['Альфа']);
+    $views = Fixture::page()->views();
+    $views->setActive($views->find('op-own'), false);
+    same([null, 'error view.off'], [$open('brand', $brands['Альфа']), $why()], 'шаблон записи снят — штатная, а не общая');
+    same('<h1>ОБЩАЯ Бета</h1>', $open('brand', $brands['Бета']));
+    $views = Fixture::page()->views();
+    $views->setActive($views->find('op-own'), true);
+    same('<h1>СВОЯ Альфа</h1>', $open('brand', $brands['Альфа']));
+    $set('brand', null);
+    same(['<h1>СВОЯ Альфа</h1>', null], [$open('brand', $brands['Альфа']), $open('brand', $brands['Бета'])], 'свой работает и без общего');
+    $set('collection', 'op-coll', $sets['Бета']);
+    same([null, '<h1>СЕРИЯ Серия Бета|Бета</h1>'], [$open('collection', $sets['Альфа']), $open('collection', $sets['Бета'])]);
+    same('<h1>СВОЯ Альфа</h1>', $open('brand', $brands['Альфа']), 'номера брендов и коллекций не путаются');
+});
+test('opages.sites', function () use ($open, $set, $brands, $offAll, $enterSite, $site, $foreign, $pageView) {
+    $offAll();
+    $pageView('op-list', 'brand', '<h1>{{ item.name }} {{ item.products_count }}</h1>{% part "catalog" %}{% part "schema" %}');
+    $set('brand', 'op-list');
+    $html = (string) $open('brand', $brands['Альфа']);
+    ok(str_contains($html, '<h1>Альфа 2</h1>') && !str_contains($html, 'ЧУЖОЙ') && str_contains($html, '"numberOfItems":2'), 'товары и числа своего сайта');
+    try {
+        $enterSite((int) Fixture::$other->id);
+        same(null, $open('brand', $brands['Альфа']), 'шаблон соседнему сайту не виден');
+        [Fixture::$site, Fixture::$other] = [Fixture::$other, Fixture::$site];
+        $pageView('op-list', 'brand', '<h1>{{ item.name }} {{ item.products_count }}</h1>{% part "catalog" %}');
+        $set('brand', 'op-list');
+        $html = (string) $open('brand', $brands['Альфа']);
+        ok(str_contains($html, '<h1>Альфа 1</h1>') && str_contains($html, 'ЧУЖОЙ') && !str_contains($html, 'Товар один'), 'у соседа — его товары');
+        $set('brand', null);
+    } finally {
+        Fixture::$site->id === $site or [Fixture::$site, Fixture::$other] = [Fixture::$other, Fixture::$site];
+        $enterSite($site);
+    }
+    ok(str_contains((string) $open('brand', $brands['Альфа']), 'Товар один'), 'и снова свой');
+});
+test('opages.refusals', function () use ($set, $offAll, $brands, $places, $pageView, $db) {
+    $offAll();
+    $code = fn (callable $call) => explode(' ', refusal($call))[0];
+    same('record.unknown', $code(fn () => $set('brand', 'op-brand', 'net-takogo')));
+    same('record.unknown', $code(fn () => $set('brand', 'op-brand', 999999999)));
+    same('view.source', $code(fn () => $set('collection', 'op-brand')), 'шаблон бренда — коллекциям');
+    view('op-card', 'brand', '<b>{{ item.name }}</b>');
+    same('view.source', $code(fn () => $set('brand', 'op-card')), 'карточка — не страница');
+    same('view.source', $code(fn () => Fixture::page()->views()->setPagePlace(Fixture::page()->views()->find('op-brand'), Fixture::$news->code)), 'шаблон бренда — записям');
+    same('place.page', $code(fn () => $places()->recordKey('product')));
+    same('view.source', $code(fn () => Fixture::page()->views()->create('op-menu', 'x', 'menu', 'page')));
+    $db->createCommand()->update('{{%shop_brand}}', ['code' => Fixture::$key.'-0'], ['id' => $brands['Гамма']])->execute();
+    ok(str_contains($said = refusal(fn () => $set('brand', 'op-brand', Fixture::$key.'-0')), 'record.ambiguous') && str_contains($said, (string) $brands['Гамма']), 'код не один: '.$said);
+    $db->createCommand()->update('{{%shop_brand}}', ['code' => Fixture::$key.'-3'], ['id' => $brands['Гамма']])->execute();
+    // Код, который выглядит чужим номером, — это код.
+    $db->createCommand()->update('{{%shop_brand}}', ['code' => (string) $brands['Бета']], ['id' => $brands['Гамма']])->execute();
+    same($brands['Гамма'], $places()->recordKey('brand', $brands['Бета'])['scope_id']);
+    $db->createCommand()->update('{{%shop_brand}}', ['code' => Fixture::$key.'-3'], ['id' => $brands['Гамма']])->execute();
+    // Магазин прежний: источник есть, а страниц нет.
+    $was = Yii::$app->params['siteBlocks']['pageSources'];
+    Yii::$app->params['siteBlocks']['pageSources'] = ['content' => $was['content']];
+    ok(str_contains($said = refusal(fn () => $set('brand', 'op-brand')), 'обновите skeeks/cms-shop'), $said);
+    Yii::$app->params['siteBlocks']['pageSources'] = $was;
+    Yii::$app->params['siteBlocks']['pages'] = false;
+    same('pages_off', $code(fn () => $set('brand', 'op-brand')), 'быстрый сайт');
+    unset(Yii::$app->params['siteBlocks']['pages']);
+    same(0, (int) $db->createCommand("SELECT COUNT(*) FROM {{%cms_site_view_place}} WHERE cms_site_id=".Fixture::$site->id)->queryScalar(), 'после отказов мест нет');
+});
+test('opages.switch', function () use ($set, $offAll, $open, $brands) {
+    $offAll();
+    $set('brand', 'op-brand');
+    Yii::$app->params['siteBlocks']['pages'] = false;
+    same([null, null], [$open('brand', $brands['Альфа']), SiteBlocks::sourcePage('brand', ShopBrand::findOne($brands['Альфа']))], 'выключатель');
+    unset(Yii::$app->params['siteBlocks']['pages']);
+    same('<h1>ОБЩАЯ Альфа</h1>', $open('brand', $brands['Альфа']));
+});
+test('opages.item', function () use ($set, $offAll, $open, $pageView, $brands, $sets) {
+    $offAll();
+    foreach (['brand' => ['{{ item.id }}|{{ item.code }}|{{ item.name }}|{{ item.url }}|{{ item.country }}|{{ item.intro | raw }}|{{ item.products_count }}|{{ item.collections_count }}|{{ item.logo | thumb: 90, 90 }}', $brands],
+        'collection' => ['{{ item.id }}|{{ item.name }}|{{ item.url }}|{{ item.brand.name }}|{{ item.brand.country }}|{{ item.products_count }}|{{ item.image | thumb: 90, 90 }}|{{ item.images.size }}', $sets]] as $source => [$fields, $list]) {
+        $pageView("op-fields-$source", $source, "<div>$fields</div>");
+        view("op-card-$source", $source, "<div>$fields</div>");
+        $set($source, "op-fields-$source");
+        $card = preg_replace('~ data-sx-[a-z]+(="[^"]*")?~', '', show("<sx-block type=\"$source\" view=\"op-card-$source\" ids=\"{$list['Альфа']}\"></sx-block>"));
+        same($card, trim((string) $open($source, $list['Альфа'])), "$source: поля — те же, что у карточки");
+        ok(str_contains((string) $open($source, $list['Гамма']), 'Гамма'), 'у записи без товаров страница есть, хотя карточки нет');
+    }
+    $pageView('op-text', 'brand', '<h1>{{ item.name }}</h1><main>{% if item.text %}<h2>О бренде</h2>{% part "text" %}{% endif %}</main><aside>{{ item.text | raw }}</aside>');
+    $set('brand', 'op-text');
+    same('<h1>Альфа</h1><main><h2>О бренде</h2><p>Полный <button onclick="x()">текст</button></p></main><aside><p>Полный </p></aside>', $open('brand', $brands['Альфа']), 'часть — как на штатной, поле — очищенное');
+    same('<h1>Бета</h1><main></main><aside></aside>', $open('brand', $brands['Бета']), 'описания нет — нет и заголовка над ним');
+    $set('brand', 'op-brand');
+    $open('brand', $brands['Альфа']);
+    $few = queries(fn () => $open('brand', $brands['Альфа']));
+    ok(!array_filter($few, fn ($q) => preg_match('~storage_file|cms_country~', $q)), 'не названное не загружается: '.implode("\n", $few));
+});
+test('opages.parts', function () use ($pageView, $enterTheme) {
+    $code = fn (string $source, string $text) => array_values(array_unique(array_map(fn ($issue) => $issue->code, Fixture::page()->checkPage(['item' => $text], of: $source))));
+    foreach (['brand', 'collection'] as $source) {
+        same([], $code($source, '<h1>{{ item.name }}</h1>{% part "schema" %}{% part "breadcrumbs", class: "a" %}{% part "catalog" %}<div>{% part "text" %}</div>'), $source);
+        same(['part.twice'], $code($source, '{% part "catalog" %}{% part "catalog" %}'), 'дважды');
+        ok($code($source, '{% for i in item.images %}{% part "catalog" %}{% endfor %}{% for i in (1..3) %}{% part "catalog" %}{% endfor %}') !== [], 'в цикле');
+        foreach (['<a href="/x">{% part "catalog" %}</a>', '<form>{% part "catalog" %}</form>', '<div>{% part "catalog" %}'] as $bad) { ok($code($source, $bad) !== [], $bad); }
+        same(['part.argument'], $code($source, '{% part "schema", type: "article" %}'));
+        ok($code($source, '{{ item.price }}') !== [], 'чужое поле');
+    }
+    same(['part.unknown'], $code('content', '<h1>{{ item.name }}</h1>{% part "catalog" %}'), 'на странице записи');
+    foreach (['header', 'footer'] as $area) { ok(str_contains(implode(' ', Fixture::page()->checkArea($area, ['item' => '<div>{% part "catalog" %}</div>'])), 'бренда или коллекции'), $area); }
+    ok(str_contains(implode(' ', Fixture::page()->checkParts('brand', ['item' => 'x', 'wrapper' => '{% part "catalog" %}{{ items }}', 'empty' => ''])), 'бренда или коллекции'), 'обёртка');
+    ok(Fixture::page()->checkParts('brand', ['item' => '{% part "catalog" %}', 'wrapper' => '', 'empty' => '']) !== [], 'карточка');
+    // Тема без каталога: сказано до назначения.
+    $params = Yii::$app->params;
+    Yii::$app->params['siteBlocks']['shopPages'] = [];
+    $said = implode(' ', Fixture::page()->checkPage(['item' => '<h1>x</h1>{% part "catalog" %}'], of: 'brand'));
+    ok(str_contains($said, 'обновите skeeks/theme-unify-shop'), $said);
+    same([], $code('brand', '<h1>x</h1>'), 'без каталога и прежняя тема годится');
+    Yii::$app->params = $params;
+    $advice = fn (string $text) => array_map(fn ($issue) => $issue->code, Fixture::page()->pageAdvice(['item' => $text], 'brand'));
+    same(['page.catalog', 'page.schema', 'page.h1'], $advice('<h2>{{ item.name }}</h2>'));
+    same([], $advice('<h1>{{ item.name }}</h1>{% part "schema" %}{% part "catalog" %}'));
+    fragment('op-title', '<h1>{{ text }}</h1>', ['text' => 'string']);
+    same([], $advice('{% render "op-title", text: item.name %}{% part "schema" %}{% part "catalog" %}'), 'заголовок во фрагменте');
+});
+test('opages.page', function () use ($set, $offAll, $open, $pageView, $brands, $sets, $items) {
+    $offAll();
+    $view = Yii::$app->view;
+    $body = '{% part "schema" %}<div class="mine">{% part "breadcrumbs", class: "crumbs" %}<h1>{{ item.name }}</h1></div>{% part "catalog" %}';
+    foreach (['brand' => [$brands, 'Бренды', 'sx-brand-catalog'], 'collection' => [$sets, 'Плитка', 'products-section']] as $source => [$list, $path, $class]) {
+        $pageView("op-full-$source", $source, $body);
+        $set($source, "op-full-$source");
+        $html = (string) $open($source, $list['Альфа']);
+        ok(str_contains($html, $path) && str_contains($html, 'class="crumbs"') && str_contains($html, "class=\"$class\"") && str_contains($html, 'id="sx-own-catalog"'), "$source: ".$why = Yii::$app->siteBlocks->recordPageResult()->message.mb_substr($html, 0, 300));
+        same(2, preg_match_all('~class="[^"]*sx-product-card-wrapper[^"]*" data-key="('.$items[0].'|'.$items[1].')"~', $html), 'товары');
+        preg_match('~<script type="application/ld\+json">(.*?)</script>~s', $html, $m);
+        $data = json_decode($m[1] ?? '', true);
+        same(['CollectionPage', 2, 2, 'Описание контроллера'], [$data['@type'] ?? null, $data['mainEntity']['numberOfItems'] ?? null, count($data['mainEntity']['itemListElement'] ?? []), $data['description'] ?? null], 'разметка стоит раньше каталога, а о товарах знает');
+        ok(!isset($view->metaTags['robots']), 'индексируется');
+        ok(!str_contains($html, "sx-".substr((fn () => $this->mark)->call(Yii::$app->siteBlocks), 0, 12)), 'меток на странице нет');
+        $html = (string) $open($source, $list['Гамма']);
+        ok(str_contains($html, '<h1>') && !str_contains($html, 'ld+json') && !str_contains($html, 'data-key'), 'без товаров — без разметки');
+        same($source === 'brand', isset($view->metaTags['robots']), 'robots — как у штатной');
+    }
+    ok(str_contains($view->title, 'Серия Гамма') && str_contains($view->title, 'в магазине'), 'заголовок окна коллекции: '.$view->title);
+    // Каталога в шаблоне нет: пустой бренд всё равно не индексируется.
+    $set('brand', 'op-brand');
+    $open('brand', $brands['Гамма']);
+    ok(isset($view->metaTags['robots']), 'noindex и без части catalog');
+    $open('brand', $brands['Альфа']);
+    ok(!isset($view->metaTags['robots']) && $view->title === 'Заголовок контроллера', 'а обычный — индексируется');
+});
+test('opages.clean', function () use ($set, $offAll, $open, $pageView, $brands, $why, $enterTheme) {
+    $offAll();
+    $view = Yii::$app->view;
+    $state = function () use ($view): array {
+        return [$view->title, $view->metaTags, $view->css, $view->js, array_keys($view->assetBundles), $view->params, Yii::$app->breadcrumbs->parts];
+    };
+    $open('brand', $brands['Гамма']);
+    $before = $state();
+    // Каталог уже собран, крошки, robots и стили поставлены, а страница не вышла.
+    view('op-broken', 'brand', '<div><b>{{ item.name }}</b>');
+    $pageView('op-bad', 'brand', '<h1>{{ item.name }}</h1>{% part "catalog" %}{% part "text" %}');
+    $set('brand', 'op-bad');
+    Yii::$app->db->createCommand()->update('{{%shop_brand}}', ['description_full' => '<div><button>x</button>'], ['id' => $brands['Гамма']])->execute();
+    Yii::$app->cache->flush();
+    same([null, 'error page.text'], [$open('brand', $brands['Гамма']), $why()]);
+    same($before, $state(), 'следов нет');
+    Yii::$app->db->createCommand()->update('{{%shop_brand}}', ['description_full' => null], ['id' => $brands['Гамма']])->execute();
+    Yii::$app->cache->flush();
+    ok(is_string($open('brand', $brands['Гамма'])), 'исправили — вышла');
+    // Каталог упал: не пустое место, а штатная страница.
+    $enterTheme(['modules/shop/brand/_catalog' => '<?php throw new Exception("сломан"); ?>']);
+    same([null, 'error internal'], [$open('brand', $brands['Альфа']), $why()]);
+    ok(str_contains(Yii::$app->siteBlocks->recordPageResult()->message, 'сломан'), 'причина названа');
+    $enterTheme();
+    // Тему сменили на прежнюю уже после назначения.
+    $params = Yii::$app->params;
+    Yii::$app->params['siteBlocks']['shopPages'] = [];
+    same([null, 'error part.catalog'], [$open('brand', $brands['Альфа']), $why()]);
+    Yii::$app->params = $params;
+    Yii::$app->cache->flush();
+    ok(is_string($open('brand', $brands['Альфа'])), 'тему вернули');
+});
+test('opages.private', function () use ($set, $offAll, $open, $pageView, $brands, $add, $site, $shop) {
+    $offAll();
+    $pageView('op-price', 'brand', '<h1>{{ item.name }}</h1>{% part "catalog" %}');
+    $set('brand', 'op-price');
+    $draft = ['cms_site_id' => $site, 'currency_code' => 'RUB', 'status_at' => time(), 'delivery_floor' => '', 'delivery_apartment_number' => '', 'delivery_comment' => '', 'code' => Yii::$app->security->generateRandomString()];
+    $discount = $add('shop_discount', ['cms_site_id' => $site, 'name' => 'Купон', 'is_active' => 1, 'value' => 50, 'value_type' => 'P', 'currency_code' => 'RUB', 'assignment_type' => 'product', 'priority' => 2, 'is_last' => 0, 'max_discount' => 0]);
+    $order = $add('shop_order', $draft);
+    $add('shop_order2discount_coupon', ['order_id' => $order, 'discount_coupon_id' => $add('shop_discount_coupon', ['shop_discount_id' => $discount, 'coupon' => 'OP'.Fixture::$key, 'is_active' => 1])]);
+    $buyer = $add('shop_user', ['cms_site_id' => $site, 'shop_order_id' => $order]);
+    $show = function (bool $isBuyer) use ($open, $brands, $shop, $buyer): array {
+        $GLOBALS['opVisitor'] = $isBuyer ? fn () => $shop->setCart(skeeks\cms\shop\models\ShopUser::findOne($buyer)) : null;
+        (new ReflectionProperty(skeeks\cms\shop\helpers\ProductPriceHelper::class, '_shopDiscounts'))->setValue(null, false);
+        $html = strip_tags((string) $open('brand', $brands['Альфа']));
+        $GLOBALS['opVisitor'] = null;
+
+        return [(bool) preg_match('~\b500\s*₽~u', $html), (bool) preg_match('~2\s000\s*₽~u', $html)];
+    };
+    foreach ([[false, true], [true, false], [false, true, false]] as $visitors) {
+        Yii::$app->cache->flush();
+        foreach ($visitors as $isBuyer) { same($isBuyer, $show($isBuyer)[0], ($isBuyer ? 'покупатель с купоном: половина' : 'гость: без скидки').' в порядке '.json_encode($visitors)); }
+    }
+    ok(!array_filter((function () { return $this->_cache; })->call(Yii::$app->cache), fn ($row) => str_contains(serialize($row), 'sx-brand-catalog')), 'каталога в общем кеше нет');
+});
+test('opages.warnings', function () use ($places, $enterTheme, $brands, $sets, $db) {
+    $said = fn (string $source, ?int $record = null) => implode(' ', $places()->recordWarnings($places()->recordKey($source, $record)));
+    $enterTheme();
+    same(['', ''], [$said('brand'), $said('collection', $sets['Альфа'])], 'всё в порядке');
+    ok(str_contains($said('brand', $brands['Вега']), '404'), 'выключенный: '.$said('brand', $brands['Вега']));
+    ok(str_contains($said('brand', $brands['Гамма']), 'нет показанных товаров'), $said('brand', $brands['Гамма']));
+    $enterTheme(['modules/shop/brand/view' => 'страница проекта']);
+    ok(str_contains($said('brand'), 'modules/shop/brand/view.php') && $said('collection') === '', $said('brand'));
+    $module = Yii::$app->getModule('shop');
+    $map = $module->controllerMap;
+    $own = new class('brand', $module) extends skeeks\cms\shop\controllers\BrandController { public function actionView() {} };
+    $module->controllerMap = ['brand' => $own::class] + $map;
+    ok(str_contains($said('brand'), 'свой код проекта'), $said('brand'));
+    $module->controllerMap = $map;
+    $enterTheme();
+    $params = Yii::$app->params;
+    Yii::$app->params['siteBlocks']['shopPages'] = [];
+    ok(str_contains($said('brand'), 'обновите skeeks/theme-unify-shop'), 'прежняя тема');
+    Yii::$app->params = $params;
+});
+test('opages.api', function () use ($offAll, $open, $brands, $sets, $site, $enterTheme, $db) {
+    $offAll();
+    $enterTheme();
+    person();
+    $sourceInfo = call('cms_view_source_get', ['source' => 'brand']);
+    ok(isset($sourceInfo['page']['parts']['catalog'], $sourceInfo['page']['fields']['text']) && !isset($sourceInfo['page']['fields']['name']), 'описание страницы');
+    call('cms_view_draft_save', ['code' => 'api-brand', 'purpose' => 'page', 'source' => 'brand', 'parts' => ['item' => $sourceInfo['page']['example']['item'], 'css' => '.x { color: red }']]);
+    $valid = call('cms_view_validate', ['code' => 'api-brand']);
+    ok($valid['valid'] && !isset($valid['advice']), 'пример годится без замечаний: '.json_encode($valid, 256));
+    ok(call('cms_view_validate', ['purpose' => 'page', 'source' => 'collection', 'parts' => ['item' => $sourceInfo['page']['example']['item']]])['valid'], 'и коллекции');
+    $shown = call('cms_view_preview', ['code' => 'api-brand', 'page' => ['object' => 'shop_brand', 'id' => $brands['Альфа']]]);
+    ok($shown['status'] === 'ok' && str_contains(json_encode($shown['html'], 256), 'Альфа') && in_array('part.preview', array_column($shown['notices'], 'code'), true) && str_contains(json_encode($shown['html'], 256), 'Бренды'), json_encode($shown, 256));
+    denied('shop_brand', fn () => call('cms_view_preview', ['code' => 'api-brand']));
+    denied('shop_brand', fn () => call('cms_view_preview', ['code' => 'api-brand', 'page' => ['object' => 'shop_collection', 'id' => $sets['Альфа']]]));
+    denied('выключена', fn () => call('cms_view_preview', ['code' => 'api-brand', 'page' => ['object' => 'shop_brand', 'id' => $brands['Вега']]]));
+    call('cms_view_publish', ['code' => 'api-brand', 'version' => 1, 'current_version' => 0]);
+    denied('record', fn () => call('cms_view_place_set', ['content' => Fixture::$news->code, 'record' => '1', 'view' => 'api-brand']));
+    denied('section', fn () => call('cms_view_place_set', ['source' => 'brand', 'section' => 'blog', 'view' => 'api-brand']));
+    denied('в магазине нет', fn () => call('cms_view_place_set', ['source' => 'brand', 'record' => 'net', 'view' => 'api-brand']));
+    denied('у источника menu её нет', fn () => call('cms_view_place_set', ['source' => 'menu', 'view' => 'api-brand']));
+    $check = call('cms_view_place_set', ['source' => 'brand', 'view' => 'api-brand', 'check' => true]);
+    same([2, 'brand', 2, [], ['api-brand']], [$check['pages']['records'], $check['pages']['sources'][0]['source'], $check['pages']['sources'][0]['records'], $check['pages']['sources'][0]['own'], $check['pages']['sources'][0]['views']], 'сменятся Альфа и Бета');
+    ok(count($check['look']) >= 2 && str_contains($check['look'][0]['url'], '-b'), json_encode($check['look'], 256));
+    same(null, $open('brand', $brands['Альфа']), 'проверка ничего не меняет');
+    $one = call('cms_view_place_set', ['source' => 'brand', 'record' => Fixture::$key.'-1', 'view' => 'api-brand']);
+    same([1, "страницы брендов, только бренд «Бета»"], [$one['pages']['records'], $one['title']]);
+    $all = call('cms_view_place_set', ['source' => 'brand', 'view' => 'api-brand', 'check' => true]);
+    same([1, ['Бета']], [$all['pages']['records'], array_column($all['pages']['sources'][0]['own'], 'name')], 'общий не подействует у того, у кого свой');
+    $row = call('cms_view_place_list')['items'][0];
+    same(['page', 'brand', $brands['Бета'], 'Бета', 'api-brand', true], [$row['place'], $row['source'], $row['record']['id'], $row['record']['name'], $row['view'], $row['works']]);
+    ok(is_string($open('brand', $brands['Бета'])), 'видна');
+    // Запись удалили: место ничего не ломает.
+    $db->createCommand()->update('{{%cms_site_view_place}}', ['scope_id' => 987654321], ['cms_site_id' => $site, 'scope_type' => 'record'])->execute();
+    $row = call('cms_view_place_list')['items'][0];
+    ok(str_contains($row['title'], '#987654321 (удалён)') && $row['record']['name'] === null, $row['title']);
+    call('cms_view_place_set', ['source' => 'brand', 'view' => 'api-brand']);
+    ok(is_string($open('brand', $brands['Бета'])), 'общий действует');
+    Yii::$app->user->setIdentity(null);
+});
+test('opages.sets', function () use ($offAll, $open, $brands, $sets, $enterTheme) {
+    $offAll();
+    $enterTheme();
+    person();
+    foreach (['brand' => $brands, 'collection' => $sets] as $source => $list) {
+        call('cms_view_place_set', ['source' => $source, 'view' => $source === 'brand' ? 'op-brand' : 'op-coll']);
+        $was = [$open($source, $list['Альфа']), $open($source, $list['Бета'])];
+        $id = newSet();
+        call('cms_view_draft_save', ['code' => "set-$source", 'purpose' => 'page', 'source' => $source, 'change_set_id' => $id, 'parts' => ['item' => '<h1>НАБОР {{ item.name }}</h1>{% part "catalog" %}{% part "schema" %}']]);
+        $draft = call('cms_view_place_set', ['source' => $source, 'record' => (string) $list['Альфа'], 'view' => "set-$source", 'change_set_id' => $id]);
+        ok(str_contains($draft['look'][0]['preview'] ?? '', 'sx-preview='), 'ссылка просмотра: '.json_encode($draft, 256));
+        same($was, [$open($source, $list['Альфа']), $open($source, $list['Бета'])], 'посетитель видит прежнее');
+        $set = Fixture::page();
+        $drafts = (new skeeks\siteblocks\changes\ChangeSets($set, (int) Fixture::$site->id, skeeks\siteblocks\changes\Access::full()));
+        $shown = new skeeks\siteblocks\preview\Drafts;
+        foreach (skeeks\siteblocks\models\CmsSiteChangeSet::findOne($id)->items as $item) { $drafts->kind($item)->show($item, $shown); }
+        $config = ['isolated' => true, 'drafts' => $shown->views, 'placeDrafts' => $shown->places];
+        ok(str_contains((string) $open($source, $list['Альфа'], $config), 'НАБОР'), 'черновик в просмотре');
+        same($was[1], $open($source, $list['Бета'], $config), 'сосед в просмотре прежний');
+        $valid = call('cms_change_set_validate', ['change_set_id' => $id]);
+        ok($valid['valid'], json_encode($valid, 256));
+        publishSet($id);
+        ok(str_contains((string) $open($source, $list['Альфа']), 'НАБОР'), 'опубликован');
+        same($was[1], $open($source, $list['Бета']));
+        call('cms_change_set_publish', ['change_set_id' => $id, 'change_set_state' => setState($id), 'revert' => true]);
+        same($was, [$open($source, $list['Альфа']), $open($source, $list['Бета'])], 'возврат');
+    }
+    // Скрипт по месту — отдельное право, и у страницы бренда тоже.
+    $store = Fixture::page()->views();
+    $view = $store->create('js-brand', 'x', 'brand', 'page');
+    $store->publish($view, $store->addVersion($view, ['item' => '<h1>x</h1>', 'js' => 'var a = 1;']));
+    barred('cms.view.script', fn () => call('cms_view_place_set', ['source' => 'brand', 'record' => (string) $brands['Бета'], 'view' => 'js-brand']));
+    ok(call('cms_view_place_set', ['source' => 'brand', 'record' => (string) $brands['Бета'], 'view' => 'js-brand'], scripter())['changed'], 'с правом — можно');
+    Yii::$app->user->setIdentity(null);
+});
+[Yii::$app->view->themes, Yii::$app->view->theme] = $wasThemes;
+Yii::$app->seo->canUrl = $wasSeo;
+Yii::$app->cms->cmsSite = $wasSite;
+Yii::$app->controller = null;
