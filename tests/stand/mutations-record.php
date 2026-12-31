@@ -81,7 +81,7 @@ return [
     'same: открыта не запись' => [$CO, "\$context->page->element ?? throw new BlockError('same.missing', array_values(\$fields)[0].'=\"same\" берёт значение у открытой записи, а на этой странице открыта не запись');\n", "\$context->page->element;\n        if (!\$element) {\n            return array_diff_key(\$params, array_flip(\$fields));\n        }\n", 'same', 'same.refused'],
     // история и наборы
     'места: чужая правка не видна' => [$PS, '$seen !== null && $seen !== self::revision($place)', 'false', 'places', 'places.set'],
-    'места: сверка после старого снимка' => [$PV, "            \$this->blocks()->views()->lock();\n            \$worked", '            $worked', 'prace', 'prace.sets'],
+    'места: сверка после старого снимка' => [$PV, "            \$this->blocks()->views()->lock();\n            \$worked", '            $worked', 'prace', 'prace.snapshot'],
     'места: чужое место по номеру' => [$PS, "->andWhere(['id' => \$id, 'cms_site_id' => \$this->siteId])->one()", "->andWhere(['id' => \$id])->one()", 'places', 'places.refusals'],
     'места: проверка сохраняет' => [$PV, '$check ? $transaction->rollBack() : $transaction->commit();', '$transaction->commit();', 'places', 'places.set'],
     'места: прежнее без истории потеряно' => [$PS, "        \$this->baseline(\$place);\n\n        return [\$place, \$this->insert(\$place, \$viewId, \$active)];", '        return [$place, $this->insert($place, $viewId, $active)];', 'places', 'places.old'],

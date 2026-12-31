@@ -89,6 +89,31 @@ test('prace.sets', function () use ($go, $whole, $codeOf, $now, $news) {
         $codeOf($whole('после')) === null and call('cms_view_place_set', ['content' => $news, 'view' => 'p-a', 'revision' => $now()]);
     }
 });
+test('prace.snapshot', function () use ($rows, $start, $folder, $whole, $codeOf, $now, $news) {
+    // Порядок задан, а не угадан: второй процесс упёрся в замок, место за это время сменили. Прочитай он место до замка — видел бы прежнее и молча затёр бы чужое.
+    $db = Yii::$app->db;
+    $rows() or call('cms_view_place_set', ['content' => $news, 'view' => 'p-a']);
+    $current = $codeOf($whole('до'));
+    [$first, $late] = array_values(array_diff(['p-a', 'p-b', 'p-c'], [$current]));
+    $transaction = $db->beginTransaction();
+    Fixture::page()->views()->lock();
+    touch($file = "$folder/snapshot");
+    $wait = $start('cms_view_place_set', ['content' => $news, 'view' => $late, 'revision' => $now()], $file);
+    $isWaiting = false;
+    for ($i = 0; $i < 400 && !$isWaiting; $i++) {
+        usleep(25000);
+        foreach ($db->createCommand('SHOW FULL PROCESSLIST')->queryAll() as $process) {
+            $isWaiting = $isWaiting || str_contains((string) $process['Info'], 'FOR UPDATE') && str_contains((string) $process['Info'], (string) Fixture::$site->id);
+        }
+    }
+    ok($isWaiting, 'второй процесс ждёт замка');
+    $places = Fixture::page()->views()->places();
+    $places->set($places->pageKey($news), Yii::$app->get('siteBlocks')->views()->find($first));
+    $transaction->commit();
+    $out = $wait();
+    ok(preg_match('~^refused place\.stale ~', $out) === 1, "опоздавший узнаёт о чужом назначении: $out");
+    same($first, $codeOf($whole('после')));
+});
 test('prace.revert', function () use ($go, $whole, $codeOf, $now, $news) {
     $before = $codeOf($whole('до'));
     [$new, $hand] = array_values(array_diff(['p-a', 'p-b', 'p-c'], [$before]));
