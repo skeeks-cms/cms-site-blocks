@@ -782,7 +782,7 @@ final class PlaceStore
         try {
             $owner = $this->blocks->source($source);
 
-            return $owner instanceof RecordSource ? $owner->listWarnings($this->theme()) : ['off' => "списков темы у источника $source нет", 'partly' => []];
+            return $owner instanceof RecordSource ? $owner->listWarnings($this->theme()) : ['off' => 'установленный магазин своих карточек в списках ещё не умеет, обновите его вместе с темой', 'partly' => []];
         } catch (\Throwable $error) {
             return ['off' => null, 'partly' => ['Не удалось узнать, чем сайт выводит списки: назначенный шаблон может не подействовать']];
         }

@@ -309,6 +309,16 @@ test('rcards.project', function () use ($enterTheme, $places, $theme, $models, $
     ok(str_contains($said('product'), 'он главнее'), 'карточка');
     $enterTheme(['modules/shop/brand/view' => '<?= $this->render("@app/views/products/product-list-item"); ?>']);
     ok(str_contains($said('product'), 'страницу бренда'), 'карточка напрямую — не общий список: '.$said('product'));
+    // Магазин новый, а тема прежняя: назначение не подействует нигде, и об этом сказано.
+    $old = sys_get_temp_dir().'/rcards-'.getmypid().'/theme-unify-shop';
+    foreach (['products/product-list-item' => 'прежняя', 'products/product-list' => '<?php // ListCards ?>прежний'] as $name => $text) { is_dir(dirname("$old/$name")) || mkdir(dirname("$old/$name"), 0777, true); file_put_contents("$old/$name.php", $text); }
+    $enterTheme();
+    $config = Yii::$app->view->themes['unify_shop'];
+    $config['pathMap'] = ['@app/views' => [$old]];
+    Yii::$app->view->themes = ['unify_shop' => $config] + Yii::$app->view->themes;
+    Yii::$app->view->theme = Yii::createObject($config);
+    foreach (['product', 'brand', 'collection', 'section'] as $source) { ok(str_contains($said($source), 'обновите skeeks/theme-unify-shop'), "$source, прежняя тема: ".$said($source)); }
+    $enterTheme();
     // Без магазина разделы карточками никто не выводит.
     $was = Yii::$app->params['siteBlocks']['sectionLists'];
     Yii::$app->params['siteBlocks']['sectionLists'] = null;

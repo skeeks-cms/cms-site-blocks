@@ -33,6 +33,7 @@ return [
     'карточки: нечего посмотреть' => ['shop:blocks/SectionLists.php', "COALESCE(NULLIF(t.view_file, ''), NULLIF(type.view_file, ''), type.code)", 'type.code', 'rcards', 'rcards.api'],
     'карточки: зовут к бренду без коллекций' => ['shop:blocks/CollectionSource.php', '->andWhere(["$element.tree_id" => (new Query)', '->andWhere(["not in", "$element.tree_id", (new Query)', 'rcards', 'rcards.api'],
     'карточки: сверяется весь справочник' => [$REF, "\$params ? \$this->directory(\$params) : ''", '$this->directory($params)', 'rcards', 'rcards.queries'],
+    'карточки: о прежней теме молчат' => [$LC, "strpos(php_strip_whitespace(\$path), 'ListCards') === false) {\n            return ['off'", "false) {\n            return ['off'", 'rcards', 'rcards.project'],
     'карточки: подразделы внутри готового HTML' => [$SUB, '<?php if ($cards !== null) : ?>', '<?php if ($cards !== null && !\Yii::$app->cache->get("x") && \Yii::$app->cache->set("x", 1)) : ?>', 'rcards', 'rcards.theme'],
     'карточки: главная каталога без стилей' => [$MAIN, '<?php \skeeks\cms\themes\unifyshop\helpers\OwnCards::register($this); ?>', '', 'rcards', 'rcards.theme'],
     'карточки: состав подразделов застрял' => ['theme:helpers/SectionList.php', '(new CmsTree())->getTableCacheTagCmsSite(),', '', 'rcards', 'rcards.order'],
