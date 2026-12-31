@@ -66,7 +66,7 @@ test('content.fields', function () {
     view('all', 'content', '{{ item.id }}|{{ item.code }}|{{ item.date | date: "%Y" }}|{{ item.views }}|{{ item.intro | raw }}|{{ item.text | raw }}|{{ item.section.name }}|{{ item.section.url }}|{{ item.url }}|{{ item.image.alt }}|{{ item.image.width }}|<img src="{{ item.image | thumb: 60, 40 }}">|{{ item.props.city }}|{{ item.props.rate }}|{{ item.props.kind | join: "+" }}|{% if item.props.isTop %}да{% endif %}|<img src="{{ item.props.photo.image | thumb: 50, 50 }}">{{ item.props.photo.ext }}|{{ item.props.body | raw }}');
     $id = Fixture::$ids['first'];
     $parts = explode('|', show(block(news("view=\"all\" ids=\"$id\""))));
-    same([(string) $id, 'e-first', date('Y', time() - 3000), '5', '<p>Кратко <b>о первой</b></p>', '<p>Полный текст</p>', 'Блог'], array_slice($parts, 0, 7), 'незакрытые теги закрыты');
+    same([(string) $id, 'e-first', (new DateTime('@'.(time() - 3000)))->setTimezone(new DateTimeZone('Europe/Moscow'))->format('Y'), '5', '<p>Кратко <b>о первой</b></p>', '<p>Полный текст</p>', 'Блог'], array_slice($parts, 0, 7), 'незакрытые теги закрыты');
     ok(str_ends_with($parts[7], '/blog') && str_ends_with($parts[8], "/e-first-$id"), "$parts[7] $parts[8]");
     same('Первая', $parts[9]);
     ok($parts[10] > 700 && preg_match('~<img src="/uploads/[^"]+sx-filter__skeeks-cms-components-imaging-filters-Thumbnail/[^"]+w=60&amp;h=40~', $parts[11]), $parts[11]);
