@@ -72,6 +72,8 @@ $truth = function (int $n) use ($db, $sites, $content): array {
     $stock = $price = $variants = $places = $sets = [];
     foreach ($all("SELECT t.* FROM shop_store_product t JOIN $own ON e.id=t.shop_product_id") as $r) { if ($r['quantity'] > 0 && ($storeOk[$r['shop_store_id']] ?? false)) { $stock[$r['shop_product_id']] = true; } }
     foreach ($all("SELECT t.* FROM shop_product_price t JOIN $own ON e.id=t.product_id") as $r) { if ($r['price'] > 0) { $price[$r['product_id']] = true; } }
+    // У товара с вариантами своей цены может не быть: карточка пишет цену включённого варианта.
+    foreach ($all("SELECT v.offers_pid, x.active, t.price, w.product_type FROM shop_product v JOIN $own ON e.id=v.id JOIN cms_content_element x ON x.id=v.id JOIN shop_product_price t ON t.product_id=v.id JOIN shop_product w ON w.id=v.offers_pid") as $r) { if ($r['product_type'] === 'offers' && $r['active'] === 'Y' && $r['price'] > 0) { $price[$r['offers_pid']] = true; } }
     foreach ($all("SELECT t.id, t.offers_pid FROM shop_product t JOIN $own ON e.id=t.id WHERE t.offers_pid IS NOT NULL") as $r) { $variants[$r['offers_pid']][] = $r['id']; }
     foreach ($all("SELECT t.* FROM cms_content_element_tree t JOIN $own ON e.id=t.element_id") as $r) { $places[$r['element_id']][] = $r['tree_id']; }
     foreach ($all("SELECT t.* FROM shop_product2collection t JOIN $own ON e.id=t.shop_product_id") as $r) { $sets[$r['shop_product_id']][] = $r['shop_collection_id']; }
@@ -174,6 +176,27 @@ test('refs.truth', function () use ($make, $brand, $collection, $truth, $counted
         }
     }
     ok(min($sums) >= 0 && max($sums) > 10 && count(array_unique($sums)) > 8, 'данные разные: '.implode(' ', $sums));
+    $clean();
+});
+
+/** Товары без цены скрыты: товар с вариантами виден ровно тогда, когда цену пишет его карточка. */
+test('refs.variants', function () use ($make, $enter, $setting, $clean) {
+    $clean();
+    $setting(['is_show_product_only_quantity' => 0, 'is_show_product_no_price' => 0]);
+    $family = function (string $name, ?float $own, array $variants) use ($make): void {
+        $id = $make(0, ['name' => $name], ['product_type' => 'offers'], $own, []);
+        foreach ($variants as [$price, $active]) { $make(0, ['active' => $active], ['product_type' => 'offer', 'offers_pid' => $id], $price); }
+    };
+    $family('включённый', null, [[700, 'Y'], [null, 'Y']]);
+    $family('выключенный', null, [[300, 'N'], [null, 'Y']]);
+    $family('только своя', 900, [[null, 'Y'], [0, 'Y']]);
+    $family('ни у кого', null, [[null, 'Y'], [0, 'Y']]);
+    $family('своя нулевая', 0, [[800, 'Y']]);
+    Yii::$app->cache->flush();
+    $enter();
+    view('rf-variants', 'product', ['item' => '{{ item.name }}={% if item.price %}цена{% else %}ПУСТО{% endif %};', 'wrapper' => '<div>{{ items }}</div>']);
+    $shown = array_filter(explode(';', trim(strip_tags(Fixture::page()->prepare('<sx-block type="product" view="rf-variants" sort="name">ничего</sx-block>')))));
+    same(['включённый=цена', 'своя нулевая=цена', 'только своя=цена'], array_values(array_map('trim', $shown)));
     $clean();
 });
 

@@ -12,6 +12,8 @@ $MF = 'source/MoreFields.php';
 return [
     'числа: правило видимости записей' => [$SP, 'ContentRecords::visible(ShopCmsContentElement::find(), $context, self::contentId($context))', 'ShopCmsContentElement::find()->andWhere([ShopCmsContentElement::tableName().".content_id" => self::contentId($context)])', 'refs', 'refs.truth'],
     'числа: варианты и цена' => [$SP, '->filterBaseContentElementQuery($query)->filterByQuantityQuery($query);', '->filterByQuantityQuery($query->joinWith("shopProduct as shopProduct"));', 'refs', 'refs.truth'],
+    'числа: цена вариантов забыта' => ['shop:components/ShopComponent.php', "['shopProduct.product_type' => ShopProduct::TYPE_OFFERS]", "'0 = 1'", 'refs', 'refs.variants'],
+    'числа: цена выключенного варианта' => ['shop:components/ShopComponent.php', " AND `pricedElement`.`active` = \\'Y\\'", '', 'refs', 'refs.variants'],
     'числа: наличие' => [$SP, '->filterByQuantityQuery($query);', ';', 'refs', 'refs.truth'],
     'числа: строки размножены' => [$SP, "return \$query->groupBy([ShopCmsContentElement::tableName().'.id']);", 'return $query->groupBy(["pricesFilter.id"]);', 'refs', 'refs.truth'],
     'числа: чужой сайт в связях' => [$PN, "isset(\$shown[\$id]) && \$result[\$id][] = (int)\$to;", '$result[$id][] = (int)$to;', 'refs', 'refs.truth'],
