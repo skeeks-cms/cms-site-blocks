@@ -540,12 +540,14 @@ test('product.kept', function () use ($guest, $buyer, $add, $db, $ids, $site, $c
     $page = Fixture::page(); $page->prepare("<sx-block type=\"product\" view=\"pk\" $live>НЕТ</sx-block>");
     Yii::$app->set('shop', $shop);
     same(['ok', 'расчёт цены в проекте свой'], [$page->results()[0]->status, $page->results()[0]->live]);
-    // Доступ к записям выдаётся отдельно: что видно, зависит от человека.
+    // Доступ к записям выдаётся отдельно: что видно, зависит от человека. Вид «Товары» один на всю базу: правка не завершается, иначе соседнее испытание,
+    // сбросившее в этот миг свой кеш, тоже перестало бы хранить карточки.
+    $tx = $db->beginTransaction();
     $sql("UPDATE {{%cms_content}} SET is_access_check_element=1 WHERE id=$content");
     Yii::$app->cache->flush();
     $show(null, $live);
     $said = $result->live;
-    $sql("UPDATE {{%cms_content}} SET is_access_check_element=0 WHERE id=$content");
+    $tx->rollBack();
     Yii::$app->cache->flush();
     same('доступ к записям выдаётся отдельно', $said);
 

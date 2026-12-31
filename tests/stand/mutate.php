@@ -201,8 +201,8 @@ foreach ($queue as [, , $suite, $test]) {
 foreach ($whole as [, $src]) {
     exec('mkdir -p '.dirname($src)." && ln -s $root/src $src");
 }
-foreach (['SX_ONLY', 'SX_UNTIL'] as $way) {
-    foreach ($run(array_map(fn ($job) => [4 => $way] + $job, array_diff_key($whole, $ways))) as $key => [$isBad, $log]) {
+foreach (['SX_ONLY', 'SX_UNTIL'] as $way) { // второй способ — без соседей: им достаётся и то, что упало от чужого бренда
+    foreach ($run(array_map(fn ($job) => [4 => $way] + $job, array_diff_key($whole, $ways)), $way === 'SX_UNTIL' ? 1 : null) as $key => [$isBad, $log]) {
         // Прежние испытания набора могут упасть и сами: рядом другие поломки. Важно, что названное прошло.
         $test = $whole[$key][3];
         if (str_contains($log, "> $test\n") && !str_contains($log, "FAIL $test:") && (!$isBad || str_contains($log, 'пройдено '))) {

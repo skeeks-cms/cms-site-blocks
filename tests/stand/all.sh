@@ -2,9 +2,10 @@
 # Внутри контейнера стенда: наборы рядом, поломки и замеры — после них, чтобы не мешать друг другу.
 cd /app/new/vendor/skeeks/cms-site-blocks || exit 1
 code=0
-for s in show attack links current fragments cache load processes api sets assets crop core edges sections ssets admin search record same places area meta; do timeout 90 php tests/stand/run.php $s > /tmp/r_$s 2>&1 & eval p_$s=$!; done
+# refs — здесь: подпись справочника считает всю таблицу брендов, а во второй волне бренды добавляют cards, rcards, product и bfields.
+for s in show attack links current fragments cache load processes api sets assets crop core edges sections ssets admin search record same places area meta refs; do timeout 90 php tests/stand/run.php $s > /tmp/r_$s 2>&1 & eval p_$s=$!; done
 timeout 60 php tests/stand/migration.php > /tmp/r_migration 2>&1 & p_migration=$!
-for s in show attack links current fragments cache load processes api sets assets crop core edges sections ssets admin search record same places area meta migration; do eval wait \$p_$s || code=1; done
+for s in show attack links current fragments cache load processes api sets assets crop core edges sections ssets admin search record same places area meta refs migration; do eval wait \$p_$s || code=1; done
 # Второй волной: рядом со всеми сразу соседи мешают друг другу — общая папка стилей, замки базы.
 timeout 110 php tests/stand/run.php logos > /tmp/r_logos 2>&1 & p_logos=$!
 timeout 110 php tests/stand/run.php form > /tmp/r_form 2>&1 & p_form=$!
@@ -13,13 +14,12 @@ timeout 110 php tests/stand/run.php signed > /tmp/r_signed 2>&1 & p_signed=$!
 timeout 110 php tests/stand/run.php time > /tmp/r_time 2>&1 & p_time=$!
 timeout 110 php tests/stand/run.php kept > /tmp/r_kept 2>&1 & p_kept=$!
 timeout 110 php tests/stand/run.php product > /tmp/r_product 2>&1 & p_product=$!
-timeout 110 php tests/stand/run.php refs > /tmp/r_refs 2>&1 & p_refs=$!
 timeout 110 php tests/stand/run.php hparts > /tmp/r_hparts 2>&1 & p_hparts=$!
 timeout 110 php tests/stand/run.php bfields > /tmp/r_bfields 2>&1 & p_bfields=$!
 timeout 110 php tests/stand/run.php cards > /tmp/r_cards 2>&1 & p_cards=$!
 timeout 110 php tests/stand/run.php rcards > /tmp/r_rcards 2>&1 & p_rcards=$!
 timeout 110 php tests/stand/run.php sarea > /tmp/r_sarea 2>&1 || code=1
-wait $p_logos || code=1; wait $p_form || code=1; wait $p_lists || code=1; wait $p_kept || code=1; wait $p_product || code=1; wait $p_signed || code=1; wait $p_time || code=1; wait $p_refs || code=1; wait $p_hparts || code=1; wait $p_bfields || code=1; wait $p_cards || code=1; wait $p_rcards || code=1
+wait $p_logos || code=1; wait $p_form || code=1; wait $p_lists || code=1; wait $p_kept || code=1; wait $p_product || code=1; wait $p_signed || code=1; wait $p_time || code=1; wait $p_hparts || code=1; wait $p_bfields || code=1; wait $p_cards || code=1; wait $p_rcards || code=1
 # Гонки — отдельно: им нужны свободные процессоры, иначе одновременности не выйдет.
 timeout 60 php tests/stand/run.php race > /tmp/r_race 2>&1 || code=1
 timeout 60 php tests/stand/run.php srace > /tmp/r_srace 2>&1 || code=1
