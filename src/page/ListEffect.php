@@ -40,7 +40,7 @@ final class ListEffect
                 }
                 $inside = array_filter(array_keys($treeIds), fn ($id) => $id && $id !== $treeId && $after->places()->hasOwnList($source, $id));
                 $except = array_filter($inside ? CmsTree::find()->andWhere(['id' => $inside, 'cms_site_id' => $site->id])->all() : [], fn ($other) => !$tree || in_array($treeId, PlaceStore::above($other), true));
-                $changes[] = ['list' => $source, 'where' => $tree ? "раздел «{$tree->name}» с подразделами" : 'все списки сайта', 'section' => $tree ? (string) $tree->dir : null,
+                $changes[] = ['list' => $source, 'where' => $tree ? "раздел «{$tree->name}» с подразделами".($source === 'product' ? ' и страницы его товаров: «похожие», «просмотренные»' : '') : 'все списки сайта', 'section' => $tree ? (string) $tree->dir : null,
                     'except' => array_values(array_map(fn ($other) => (string) $other->name, $except)), 'view' => $works($new), 'published_view' => $works($old)];
                 try {
                     $owner = $blocks->source($source);

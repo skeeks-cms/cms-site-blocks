@@ -314,6 +314,8 @@ test('cards.api', function () use ($cards, $plain, $db) {
     ok($cards($plain) !== null, 'назначено');
     $check = call('cms_view_place_set', $key + ['view' => 'cd-late', 'revision' => $places()[0]['revision'], 'check' => true]);
     same([['list' => 'product', 'where' => 'все списки сайта', 'section' => null, 'except' => [], 'view' => 'cd-late', 'published_view' => 'cd-grid']], $check['lists']);
+    $part = call('cms_view_place_set', $key + ['view' => 'cd-late', 'section' => 'catalog/chairs', 'check' => true]);
+    same(['раздел «Кресла» с подразделами и страницы его товаров: «похожие», «просмотренные»'], array_column($part['lists'], 'where'), 'у раздела — и страницы его товаров');
     ok(count($check['look']) >= 2 && $check['look'][0]['why'] === 'раздел с товарами', json_encode($check['look'], JSON_UNESCAPED_UNICODE));
     ok(str_contains(current($cards($plain)), 'class="cd"'), 'проверка ничего не меняет');
     denied('Нужен source', fn () => call('cms_view_place_set', ['place' => 'list', 'view' => 'cd-grid']));
