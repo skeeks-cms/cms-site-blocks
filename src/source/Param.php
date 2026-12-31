@@ -22,10 +22,16 @@ final class Param
         public readonly int $wide = 0,
         /** наименьшее число */
         public readonly int $min = 1,
+        /** @var list<string> на чьих страницах current называет запись этого параметра: brand, collection. У раздела пусто: он бывает открыт на любой */
+        public readonly array $pages = [],
     ) {}
 
-    /** Символьный код, путь раздела или номер. */
-    public static function code(string $title): self { return new self('code', $title); }
+    /**
+     * Символьный код, путь раздела или номер.
+     *
+     * @param list<string> $pages на чьих страницах можно написать current: источник получит номер записи (int) или 0 — связи нет. Имя параметра — код её источника
+     */
+    public static function code(string $title, array $pages = []): self { return new self('code', $title, current: (bool) $pages, pages: $pages); }
 
     /** Раздел: код, путь, номер или current. */
     public static function section(string $title): self { return new self('section', $title, [], null, false, 0, true); }
@@ -53,7 +59,7 @@ final class Param
     /** Несколько значений через «|». Имя такого параметра в описании источника кончается на «*»: filter-*. */
     public static function values(string $title, bool $same = false): self { return new self('values', $title, [], null, false, 0, true, $same); }
 
-    public function required(): self { return new self($this->kind, $this->title, $this->values, $this->default, true, $this->max, $this->current, $this->same, $this->wide, $this->min); }
+    public function required(): self { return new self($this->kind, $this->title, $this->values, $this->default, true, $this->max, $this->current, $this->same, $this->wide, $this->min, $this->pages); }
 
     public function parse(string $name, string $text): mixed
     {

@@ -53,9 +53,9 @@ HTML-поле записи, где теги вложены глубже 200 ур
 | `root` | `menu` | раздел, подразделы которого составляют меню, так же; не указан — первый уровень сайта |
 | `items` | `menu` | пункты первого уровня по одному, вместо `root`: коды или пути через «\|», `catalog\|resheniya\|tehinfo`; порядок — как написан |
 | `subsections` | `content` и `product` (yes), `section` (no) | вместе с подразделами: `yes` или `no` |
-| `brand`, `collection` | `product` | бренд, коллекция: код или номер |
+| `brand`, `collection` | `product`, `brand` — ещё у `collection` | бренд, коллекция: код, номер или `current` — открытые |
 | `ids` | `content`, `section`, `product` | выбранные вручную, `101,205`; порядок — как перечислены |
-| `exclude` | `content`, `section`, `product` | кроме этих номеров; `current` — кроме открытой страницы, можно вместе: `15,current` |
+| `exclude` | `content`, `section`, `product`, `brand`, `collection` | кроме этих номеров; `current` — кроме открытой страницы, можно вместе: `15,current` |
 | `has` | `content`, `section`, `product` | `image` — только с картинкой |
 | `filter-<код поля>` | `content`, `section`, `product` | значение дополнительного поля, несколько — через «\|». У поля-ссылки — номер, код или `current`. У `content` ещё `same` — как у открытой записи |
 | `sort` | `content`, `section`, `product` | `own`, `name`, `name-desc`; у записей ещё `date`, `date-asc`, `popular`; у товаров — `own`, `popular`, `new`, `name` |
@@ -75,6 +75,9 @@ HTML-поле записи, где теги вложены глубже 200 ур
   все подходящие, вместе с пропущенными.
 - **`current`** — то, что открыто. Нет открытого раздела или записи нужного вида — ошибка и запасной текст, а не список без отбора. Исключение — `exclude`:
   на странице, где исключать нечего, список остаётся целым.
+- **`current` на странице бренда и коллекции** (`skeeks/cms-shop` 3.2.7.65): `brand="current"` у `product` и `collection`, `collection="current"` у `product`, `filter-<поле>="current"` по полю «Бренд» или «Коллекция», `exclude="current"` у
+  `brand` и `collection`. На странице коллекции `brand="current"` и `filter-<поле бренда>="current"` — её бренд; бренда нет или он выключен — список пустой, и блока нет вместе с заголовком из обёртки. `page.kind` на этих страницах —
+  `brand` и `collection`. В шаблоне страницы, где такой `current` не сработал бы никогда, — отказ до публикации.
 - **`filter-<поле>="same"`** — то же значение, что в поле с этим кодом у открытой записи: «другие дилеры города» — `filter-city="same" exclude="current"`. Сама открытая запись из списка не уходит, её убирает
   `exclude`. У множественного поля хватает одного общего значения. Поле у записи пустое — блок пустой. Открыта не запись, такого поля у неё нет или оно другого вида — запасной текст и причина в журнале. Списки значений
   сверяются по названию, ссылки — только на один и тот же вид содержимого. Связь с записью, закрытой для посетителя, — то же, что пустое поле. `same` ставится один, без других значений.
@@ -570,10 +573,14 @@ $store->pagePlaces(); $store->pageWarnings('news'); $store->advice($view, $versi
 
 ### Страница бренда и коллекции
 
-Нужны магазин и тема магазина (`skeeks/cms-shop` 3.2.7.65, `skeeks/theme-unify-shop` 2.2.1.41 или новее). Шаблон — `purpose: "page"`, `source: "brand"` или `"collection"`, поля те же, что у карточки, и ещё `item.text`.
+Нужны магазин и тема магазина (`skeeks/cms-shop` 3.2.7.65, `skeeks/theme-unify-shop` 2.2.1.41 или новее). Шаблон — `purpose: "page"`, `source: "brand"` или `"collection"`, поля те же, что у карточки, и ещё `item.text`,
+у бренда `item.sections`, у коллекции `item.features` и `item.min_price`.
 
 ```liquid
-<div class="container">{% part "breadcrumbs" %}<h1>{{ item.name }}</h1></div>
+<div class="container">{% part "breadcrumbs" %}<h1>{{ item.name }}</h1>
+  {% for link in item.sections %}<a href="{{ link.url }}" title="{{ link.title }}">{{ link.name }}</a>{% endfor %}
+  <sx-block type="collection" view="collections-grid" brand="current" limit="4"></sx-block>
+</div>
 {% part "catalog" %}
 <div class="container">{% if item.text %}<h2>О бренде</h2>{% part "text" %}{% endif %}</div>
 {% part "schema" %}
@@ -585,6 +592,14 @@ $store->pagePlaces(); $store->pageWarnings('news'); $store->advice($view, $versi
 | `schema` | разметку `CollectionPage` с товарами, которые вышли на странице. Место в шаблоне любое, параметров нет |
 | `breadcrumbs`, `text` | путь и полное описание, как у страницы записи |
 
+| Поле | Что в нём |
+|---|---|
+| `item.sections` (бренд) | ссылки «раздел + бренд», по которым ходят и поисковики: `id`, `code`, `name`, `title`, `url`, `image`. Состав, порядок и адреса — как у штатной страницы |
+| `item.features` (коллекция) | характеристики товаров: `code`, `name`, `value` — все значения через запятую с единицей, `values` — по одному, `unit`. Характеристика без значения не выходит |
+| `item.min_price` (коллекция) | наименьшая цена товаров для этого посетителя, без «от»; цены скрыты или их нет — пусто |
+
+Поле, не названное в шаблоне, не считается. Чего не хватает против штатной страницы, говорит совет проверки (`page.sections`, `page.features`, `page.min_price`).
+
 ```json
 {"source": "brand", "view": "brand-page"}
 {"source": "brand", "record": "kerama-marazzi", "view": "brand-kerama"}
@@ -595,7 +610,7 @@ $store->pagePlaces(); $store->pageWarnings('news'); $store->advice($view, $versi
 - Адрес, заголовок окна, описание, Open Graph, канонический адрес и `noindex` пустого бренда — как у штатной страницы: шаблон их не меняет.
 - Ответ называет, у скольких страниц сменится вид (`pages.sources`), у кого свой шаблон (`own`) и на чём посмотреть (`look`).
 - Файл проекта `modules/shop/brand/view.php` при назначенном шаблоне не работает, об этом есть предупреждение.
-- Ссылок «бренд + раздел», характеристик коллекции и «цены от» в каталоге нет: на штатной странице они стоят отдельно от него.
+- Адрес «раздел + бренд» — сохранённый фильтр. Недостающий создаётся при первом показе посетителю, как у штатной страницы; просмотр ничего не создаёт, и ссылка в нём ведёт в сам раздел.
 - Выключатель тот же: `params['siteBlocks']['pages']`.
 
 ## Шапка и подвал

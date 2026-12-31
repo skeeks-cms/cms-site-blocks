@@ -32,8 +32,12 @@ interface PageSource
     /** Поля item. Они же есть у карточки этого источника, поэтому фрагменты общие. */
     public function pageType(?int $kind, SourceContext $context): Type;
 
-    /** Значения этих полей; тяжёлое — только названное в шаблоне ($context->uses()). */
-    public function pageItem(ActiveRecord $record, SourceContext $context): array;
+    /**
+     * Значения этих полей; тяжёлое — только названное в шаблоне ($context->uses()). Готовая страница не хранится, поэтому поле вправе зависеть от посетителя.
+     *
+     * @param bool $isShown false — просмотр через API: ничего не создавать и не сохранять
+     */
+    public function pageItem(ActiveRecord $record, SourceContext $context, bool $isShown): array;
 
     /** Полный текст записи, как его написал автор: часть text. */
     public function pageText(ActiveRecord $record): string;
@@ -74,4 +78,17 @@ interface PageSource
 
     /** Та же запись по номеру из места; null — её удалили. */
     public function recordById(int $id): ?ActiveRecord;
+
+    /** Запись, чья страница сейчас открыта; null — открыта другая. Спрашивают на каждой странице, где есть блоки: без запросов. */
+    public function openedRecord(): ?ActiveRecord;
+
+    /**
+     * Какую запись источника $source значит current на странице этой записи: CurrentPage::idOf(). Только показанную посетителю: выключенный бренд — 0.
+     *
+     * @return int|null 0 — связь бывает, но у этой записи её нет; null — такой связи нет вовсе
+     */
+    public function currentId(string $source, ActiveRecord $record): ?int;
+
+    /** Образец страницы для автора шаблона: всё, что есть на штатной. */
+    public function pageExample(): string;
 }

@@ -5,15 +5,19 @@ use skeeks\cms\controllers\ContentElementController;
 use skeeks\cms\controllers\TreeController;
 use skeeks\cms\models\CmsContentElement;
 use skeeks\cms\models\CmsTree;
+use yii\db\ActiveRecord;
 
 /** Что открыто сейчас: значение current в параметрах блока, page и section в шаблоне. */
 final class CurrentPage
 {
     private function __construct(
-        /** section — страница раздела, record — страница записи, other — остальное: поиск, кабинет, сохранённый фильтр */
+        /** section — страница раздела, record — страница записи, brand и collection — страницы магазина (код их PageSource), other — остальное: поиск, кабинет, сохранённый фильтр */
         public readonly string $kind,
         public readonly ?CmsTree $section,
         public readonly ?CmsContentElement $element,
+        /** Запись другого пакета, чья страница открыта: бренд, коллекция. */
+        private readonly ?ActiveRecord $record = null,
+        private readonly ?PageSource $owner = null,
     ) {}
 
     public static function detect(int $siteId): self
@@ -32,8 +36,22 @@ final class CurrentPage
             $section !== null && $controller instanceof TreeController => 'section',
             default => 'other',
         };
+        if ($kind === 'other' && $controller) {
+            foreach (\Yii::$app->params['siteBlocks']['pageSources'] ?? [] as $source => $config) {
+                $owner = $config ? \Yii::createObject($config) : null;
+                if ($record = $owner?->openedRecord()) {
+                    return new self($source, $section, null, $record, $owner);
+                }
+            }
+        }
 
         return new self($kind, $section, $element);
+    }
+
+    /** Страница записи другого пакета. @param string $source код её источника: brand, collection */
+    public static function owned(string $source, PageSource $owner, ActiveRecord $record): self
+    {
+        return new self($source, null, null, $record, $owner);
     }
 
     /** Страница, у которой нет ни раздела, ни записи: ошибка 404. */
@@ -51,13 +69,23 @@ final class CurrentPage
     /** Отличает одну страницу от другой в ключе кеша. */
     public function key(): string
     {
-        return "{$this->kind}:".(int) $this->section?->id.':'.(int) $this->element?->id;
+        return "{$this->kind}:".(int) $this->section?->id.':'.(int) ($this->element ?? $this->record)?->id;
+    }
+
+    /**
+     * Какую запись этого источника значит current: на странице бренда — его самого, на странице коллекции — её и её бренд.
+     *
+     * @return int|null 0 — страница такая, но записи у неё нет (коллекция без бренда): список по ней пустой; null — на этой странице current её не называет
+     */
+    public function idOf(string $source): ?int
+    {
+        return $this->record ? $this->owner->currentId($source, $this->record) : null;
     }
 
     /** @return array{name: ?string, url: ?string, kind: string} */
     public function page(): array
     {
-        $record = $this->kind === 'record' ? $this->element : ($this->kind === 'section' ? $this->section : null);
+        $record = $this->record ?? ($this->kind === 'record' ? $this->element : ($this->kind === 'section' ? $this->section : null));
 
         return ['name' => $record ? (string) $record->name : null, 'url' => $record ? (string) $record->getUrl() : null, 'kind' => $this->kind];
     }

@@ -88,7 +88,7 @@ final class ViewService extends Service
         ] + (Examples::of($code) ? ['examples' => Examples::of($code)] : []) + (in_array($code, ['content', 'section', 'contacts'], true) ? ['wrapper_parts' => ['message' => 'Готовые части ставятся в обёртку (wrapper), каждая — один раз. Скрипт у них свой, права cms.view.script не нужно. С ними limit — до 200.',
             'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => $code === 'contacts' ? ['map' => ['class' => null]] : BlockPartTag::PARTS, 'example' => $code === 'contacts' ? '<div>{% part "map" %}{{ items }}</div>' : '<div>{% part "choices", field: "city" %}{% part "map", point: "coords" %}<div class="cards">{{ items }}</div></div>']] : []) + ($code !== 'content' ? [] : ['page' => ['message' => 'Шаблон с purpose=page выводит всю страницу записи между шапкой и подвалом: одна часть item, поля те же и ещё item.faq. Назначается местом: cms_view_place_set.',
             'fields' => array_map(fn ($type) => $type->label().' — '.$type->title, ContentRecords::ownFields()), 'faq' => ['question', 'answer'], 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => PartTag::PARTS,
-            'example' => ['item' => '{% part "breadcrumbs", class: "crumbs" %}<h1>{{ item.name }}</h1><div>{% part "text" %}</div>{% part "schema", type: "article" %}']]]) + $this->ownPages($code);
+            'example' => ['item' => $this->blocks()->pageSource('content')->pageExample()]]]) + $this->ownPages($code);
     }
 
     /** Страница бренда или коллекции своим шаблоном: чего в ней больше, чем в карточке. */
@@ -101,9 +101,9 @@ final class ViewService extends Service
         $context = new SourceContext($this->site(), new BlockCache(new \yii\caching\ArrayCache, 60));
         $more = array_diff_key($owner->pageType(null, $context)->fields(), $this->blocks()->source($code)->type(null, $context)->fields());
 
-        return ['page' => ['message' => "Шаблон с purpose=page и source=$code выводит всю страницу между шапкой и подвалом: одна часть item, поля те же. Часть catalog — готовые фильтр, порядок, число, список и подгрузка, ставится одна. Назначают всем или одной записи (record): cms_view_place_set с place=page и source=$code.",
+        return ['page' => ['message' => "Шаблон с purpose=page и source=$code выводит всю страницу между шапкой и подвалом: одна часть item, поля те же. Часть catalog — готовые фильтр, порядок, число, список и подгрузка, ставится одна. Блоки на ней понимают, что открыто: product brand=\"current\", content с filter-<поле-ссылка>=\"current\", exclude=\"current\"; записей нет — блок не выводится вместе с заголовком из обёртки. Назначают всем или одной записи (record): cms_view_place_set с place=page и source=$code.",
             'fields' => array_map(fn ($type) => $type->label().' — '.$type->title, $more), 'parts' => $owner->partTag()::parts(),
-            'example' => ['item' => '<div class="container">{% part "breadcrumbs" %}<h1>{{ item.name }}</h1></div>{% part "catalog" %}<div class="container">{% part "text" %}</div>{% part "schema" %}']]];
+            'example' => ['item' => $owner->pageExample()]]];
     }
 
     public function list(array $arguments): array
@@ -275,7 +275,8 @@ final class ViewService extends Service
                 throw new UserException('page — {"object": "cms_tree", "id": 12}');
             }
             $record = $this->openPage($site, (string) ($page['object'] ?? ''), (int) ($page['id'] ?? 0));
-            $record instanceof CmsTree || $record instanceof CmsContentElement and $blocks->opened = CurrentPage::of($record);
+            $source = substr((string) $page['object'], 5);
+            $blocks->opened = $record instanceof CmsTree || $record instanceof CmsContentElement ? CurrentPage::of($record) : CurrentPage::owned($source, $blocks->pageSource($source), $record);
         }
         $data = ['state' => 'draft', 'code' => $view->code, 'version' => (int) $version->version];
         if ($view->purpose === 'fragment') {

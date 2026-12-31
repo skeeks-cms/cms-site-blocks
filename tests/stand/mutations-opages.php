@@ -9,6 +9,11 @@ $OP = 'shop:helpers/OwnPages.php';
 $TP = 'shop:blocks/ThemePage.php';
 $BASE = 'theme:helpers/RecordPage.php';
 $BRAND = 'theme:helpers/BrandPage.php';
+$BS = 'shop:blocks/BrandSections.php';
+$CF = 'shop:blocks/CollectionFeatures.php';
+$CP = 'shop:blocks/CollectionPages.php';
+$SP = 'shop:blocks/ShownProducts.php';
+$CUR = 'source/CurrentPage.php';
 
 return [
     'страницы: сайт без мест платит' => [$SB, "return \$blocks?->placeDrafts || PlaceStore::hasPages((int) \$site->id, \\Yii::\$app->cache) ? \\Yii::\$app->get('siteBlocks')->ownPage(\$source, \$model) : null;", "return \\Yii::\$app->get('siteBlocks')->ownPage(\$source, \$model);", 'opages', 'opages.none'],
@@ -47,4 +52,35 @@ return [
     'страницы: чужие записи в счёте' => [$RP, "->andWhere(\$ids ? new Expression(\"\$table.id IN (\".implode(',', \$ids).')') : '0=1')", '', 'opages', 'opages.api'],
     'страницы: просмотр выключенной' => ['mcp/ViewService.php', 'return $record && $record->is_active ? $record', 'return $record ? $record', 'opages', 'opages.api'],
     'страницы: скрипт без права' => [$PS, "            if (\$page !== null) {\n                \$view = \$this->recordPageFor(", "            if (\$page !== null) {\n                \$view = false && \$this->recordPageFor(", 'opages', 'opages.sets'],
+    'поля страницы: просмотр создаёт фильтры' => [$BS, '($isShown ? self::create($brand, $tree) : null)', 'self::create($brand, $tree)', 'opages', 'opages.sections'],
+    'поля страницы: фильтры не создаются' => [$BS, '($isShown ? self::create($brand, $tree) : null)', 'null', 'opages', 'opages.sections'],
+    'поля страницы: фильтр на раздел отдельным запросом' => [$BS, '$filters[(int)$tree->id] ??', '(self::saved($brand, [(int)$tree->id])[(int)$tree->id] ?? null) ??', 'opages', 'opages.sections'],
+    'поля страницы: сбой ссылки роняет страницу' => [$BS, '            $error = $e->getMessage();', '            throw $e;', 'opages', 'opages.sections'],
+    'поля страницы: созданный рядом потерян' => [$BS, 'if ($filter = self::saved($brand, [(int)$tree->id])[(int)$tree->id] ?? null) {', 'if (false) {', 'opages', 'opages.sections'],
+    'поля страницы: заголовок фильтра забыт' => [$BS, '$title = $filter ? (string)$filter->seoName :', '$title =  false ? "" :', 'opages', 'opages.sections'],
+    'поля страницы: картинка фильтра забыта' => [$BS, '$files[(int)$filter?->cms_image_id] ?? $files[(int)$tree->image_id]', '$files[(int)$tree->image_id]', 'opages', 'opages.sections'],
+    'поля страницы: неназванное считается' => [$RP, '$item[$name] = $context->uses($name) ? $value() : null;', '$item[$name] = $value();', 'opages', 'opages.sections'],
+    'поля страницы: характеристики считаются всегда' => [$RP, '$item[$name] = $context->uses($name) ? $value() : null;', '$item[$name] = $value();', 'opages', 'opages.features'],
+    'поля страницы: артикулы выведены' => [$CF, "['collection', 'sku']", "['collection']", 'opages', 'opages.features'],
+    'поля страницы: характеристика без значения' => [$CF, '$list && $rows[] =', '$rows[] =', 'opages', 'opages.features'],
+    'поля страницы: значение с тегами' => [$CF, "strpbrk((string)\$value, '<&') === false ?", 'true ?', 'opages', 'opages.features'],
+    'поля страницы: единица потеряна' => [$CF, "implode(', ', \$list).(\$unit === '' ? '' : \" \$unit\")", "implode(', ', \$list)", 'opages', 'opages.features'],
+    'поля страницы: чужие товары в характеристиках' => ['shop:helpers/CatalogProducts.php', "->andWhere(['collections.id' => \$collectionId])", '', 'opages', 'opages.features'],
+    'поля страницы: цена без скидки покупателя' => ['shop:helpers/ListSummary.php', '$money = clone $card->getPriceMoney();', '$money = clone ($card->getOldPriceMoney() ?: $card->getPriceMoney());', 'opages', 'opages.min_price'],
+    'поля страницы: цена в общем кеше' => [$CP, "'min_price' => fn () => self::minPrice(\$record)", "'min_price' => fn () => \\Yii::\$app->cache->getOrSet(['op-min', \$record->id], fn () => self::minPrice(\$record))", 'opages', 'opages.min_price'],
+    'поля страницы: совет о ссылках разделов' => [$RP, 'foreach ($this->moreAdvice() as $name => $text) {', 'foreach ([] as $name => $text) {', 'opages', 'opages.parts'],
+    'current: бренд коллекции не назван' => [$CP, "return \$source === 'brand' ?", "return \$source === 'нет' ?", 'opages', 'opages.current'],
+    'current: выключенный бренд коллекции' => [$CP, '$record->brand && $record->brand->is_active ?', '$record->brand ?', 'opages', 'opages.current'],
+    'current: без бренда — весь магазин' => ['shop:blocks/ProductSource.php', "if (isset(\$params['brand'])) {", "if (!empty(\$params['brand'])) {", 'opages', 'opages.current'],
+    'current: у коллекций без бренда — все' => ['shop:blocks/CollectionSource.php', "        if (isset(\$params['brand'])) {\n            \$query", "        if (!empty(\$params['brand'])) {\n            \$query", 'opages', 'opages.current'],
+    'current: номер принят за код' => [$SP, 'if (is_int($ref)) {', 'if (false) {', 'opages', 'opages.current'],
+    'current: открытая коллекция не исключена' => ['shop:blocks/ReferenceSource.php', "\$id === 'current' ? (int)ShownProducts::opened(\$this->words()[0], \$context) : \$id", "\$id === 'current' ? 0 : \$id", 'opages', 'opages.current'],
+    'current: страницы брендов на один ключ' => [$CUR, "(\$this->element ?? \$this->record)?->id", '$this->element?->id', 'opages', 'opages.current'],
+    'current: страница неизвестна' => [$CUR, "if (\$kind === 'other' && \$controller) {", 'if (false) {', 'opages', 'opages.current'],
+    'current: имени у страницы нет' => [$CUR, "\$record = \$this->record ?? (", '$record = (', 'opages', 'opages.current'],
+    'current: на чужой странице без отказа' => [$SB, "\$page->idOf(\$name) ?? throw new BlockError('current.missing', self::notOpened(\$name, \$param))", '$page->idOf($name) ?? 0', 'opages', 'opages.current'],
+    'current: бренд и его коллекция — разные куски' => [$SB, "(string) (\$page->section?->id ?? throw new BlockError('current.missing', \"Параметр \$name=\\\"current\\\": на этой странице нет открытого раздела\"));\n            } elseif (", "(string) (\$page->section?->id ?? throw new BlockError('current.missing', \"Параметр \$name=\\\"current\\\": на этой странице нет открытого раздела\"));\n            } elseif ((\$matters = true) && ", 'opages', 'opages.current'],
+    'current: просмотр не знает страницы' => ['mcp/ViewService.php', ': CurrentPage::owned($source, $blocks->pageSource($source), $record);', ': null;', 'opages', 'opages.current.places'],
+    'current: до публикации не сказано' => [$SB, '!in_array($of, $param->pages, true)) {', 'false) {', 'opages', 'opages.current.places'],
+    'current: шапке отказано' => [$SB, "(\$of === null ? null : \$this->currentProblem(\$tag, \$of))", "\$this->currentProblem(\$tag, (string) \$of)", 'opages', 'opages.current.places'],
 ];

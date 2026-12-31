@@ -475,14 +475,15 @@ class SiteBlocks extends Component
     {
         $views = $this->views($site);
         $page = $this->opened ?? CurrentPage::detect((int) $site->id);
-        $page = $model instanceof CmsContentElement && (int) $page->element?->id !== (int) $model->id ? CurrentPage::of($model) : $page;
+        $page = $model instanceof CmsContentElement ? ((int) $page->element?->id !== (int) $model->id ? CurrentPage::of($model) : $page)
+            : ($page->kind !== $view['source'] || $page->idOf($view['source']) !== (int) $model->id ? CurrentPage::owned($view['source'], $owner, $model) : $page);
         $parts = $this->text($view, $site);
         $blocks = TemplateBlocks::extract($parts['item'], $this->mark);
         $facts = $this->pageFacts($view, $parts, $blocks->source, $owner, $kind, $site, $cache, $page);
         $context = new SourceContext($site, $cache, $facts['uses'], $page, new LinkLimits($this->maxLinksInField, $this->maxLinks, $this->pageLinks));
         $variables = $this->variables($facts, $page, $context);
         $variables = self::withLogos($variables, $facts, $context);
-        $item = $owner->pageItem($model, $context);
+        $item = $owner->pageItem($model, $context, $isShown);
         $opened = $owner->openPage($model);
         $opened->head($isShown);
 
@@ -2164,7 +2165,7 @@ class SiteBlocks extends Component
         $checks = [];
         $issues = $this->checkWhole($parts, function (string $source) use ($parts, $contentIds, $drafts, $of, &$checks) {
             return $checks = $this->pageChecks($parts, $source, $contentIds, $drafts, $of);
-        }, $contentIds ?: [null]);
+        }, $contentIds ?: [null], $of);
 
         return $checks && $checks[0]->parsed ? [...$issues, ...$owner->pageProblems($checks[0], $this->views()->places()->theme())] : $issues;
     }
@@ -2220,8 +2221,8 @@ class SiteBlocks extends Component
         return $check->parsed ? (new AreaAdvice($area, (string) $parts['item'], $check, $blocks->blocks, $this->views(), $this->plainContext()))->issues() : [];
     }
 
-    /** @param callable(string): list<CheckResult> $checks получает текст, в котором вместо блоков стоят метки @param list<int|null> $contentIds @return list<Issue> */
-    private function checkWhole(array $parts, callable $checks, array $contentIds = []): array
+    /** @param callable(string): list<CheckResult> $checks получает текст, в котором вместо блоков стоят метки @param list<int|null> $contentIds @param string|null $of чьи это страницы; null — шапка и подвал: они стоят на любых @return list<Issue> */
+    private function checkWhole(array $parts, callable $checks, array $contentIds = [], ?string $of = null): array
     {
         $issues = $this->checkFiles($parts);
         $text = (string) ($parts['item'] ?? '');
@@ -2241,7 +2242,7 @@ class SiteBlocks extends Component
                 }
             }
             foreach ($blocks->blocks as $tag) {
-                $error = $this->checkTag($tag, $contentIds);
+                $error = $this->checkTag($tag, $contentIds) ?? ($of === null ? null : $this->currentProblem($tag, $of));
                 $error and $issues[] = new Issue($error[0], $error[1].': '.mb_substr($tag->source, 0, 120), 'item', self::lineOf($text, $tag->source));
             }
         } catch (TemplateError|BlockError $error) {
@@ -2755,7 +2756,7 @@ class SiteBlocks extends Component
     }
 
     /**
-     * Раздел current заменяется номером сразу: страницам одного раздела достаётся общий кусок кеша. Остальные current
+     * Раздел, бренд и коллекция current заменяются номером сразу: страницам с одним и тем же достаётся общий кусок кеша. Остальные current
      * источник читает сам, а ключ тогда зависит от страницы.
      *
      * @return array{0: array<string, mixed>, 1: bool}
@@ -2766,6 +2767,8 @@ class SiteBlocks extends Component
         foreach ($source->params() as $name => $param) {
             if ($param->kind === 'section' && ($params[$name] ?? null) === 'current') {
                 $params[$name] = (string) ($page->section?->id ?? throw new BlockError('current.missing', "Параметр $name=\"current\": на этой странице нет открытого раздела"));
+            } elseif ($param->pages && ($params[$name] ?? null) === 'current') {
+                $params[$name] = $page->idOf($name) ?? throw new BlockError('current.missing', self::notOpened($name, $param));
             }
         }
         foreach ($params as $value) {
@@ -2773,6 +2776,23 @@ class SiteBlocks extends Component
         }
 
         return [$params, $matters];
+    }
+
+    private static function notOpened(string $name, Param $param): string
+    {
+        return "Параметр $name=\"current\" называет открытую запись и работает только здесь: ".implode(', ', array_map(fn ($page) => PlaceStore::PAGES[$page][0] ?? $page, $param->pages));
+    }
+
+    /** На странице этого источника current не сработал бы никогда: лучше сказать до публикации. @return array{0: string, 1: string}|null */
+    private function currentProblem(BlockTag $tag, string $of): ?array
+    {
+        foreach ($this->anySource($tag->attributes['type'])->params() as $name => $param) {
+            if ($param->pages && ($tag->attributes[$name] ?? null) === 'current' && !in_array($of, $param->pages, true)) {
+                return ['current.missing', self::notOpened($name, $param)];
+            }
+        }
+
+        return null;
     }
 
     private function engine(CmsSite $site, array $parts): TemplateEngine

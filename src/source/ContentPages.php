@@ -36,7 +36,7 @@ final class ContentPages implements PageSource
         return Type::object('content', fn () => ContentRecords::fields($context, $kind) + ContentRecords::ownFields());
     }
 
-    public function pageItem(ActiveRecord $record, SourceContext $context): array
+    public function pageItem(ActiveRecord $record, SourceContext $context, bool $isShown): array
     {
         return ContentRecords::rows([$record], (int) $record->content_id, $context, '')[(int) $record->id] + ['faq' => $context->uses('faq') ? ContentRecords::faq($record, $context) : []];
     }
@@ -104,5 +104,21 @@ final class ContentPages implements PageSource
     public function recordById(int $id): ?ActiveRecord
     {
         return null;
+    }
+
+    /** Открытую запись содержимого CurrentPage узнаёт сам: ради неё пакет страниц не нужен. */
+    public function openedRecord(): ?ActiveRecord
+    {
+        return null;
+    }
+
+    public function currentId(string $source, ActiveRecord $record): ?int
+    {
+        return null;
+    }
+
+    public function pageExample(): string
+    {
+        return '{% part "breadcrumbs", class: "crumbs" %}<h1>{{ item.name }}</h1><div>{% part "text" %}</div>{% part "schema", type: "article" %}';
     }
 }
