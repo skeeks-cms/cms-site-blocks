@@ -111,6 +111,21 @@ test('cards.same', function () use ($cards, $plain, $ids, $set, $guest, $buyer, 
     // Дальше посетителю мешала бы эта скидка.
     Yii::$app->db->createCommand()->update('{{%shop_discount}}', ['is_active' => 0], ['id' => $discount])->execute();
 });
+// Дальше у каждого испытания одно начало: пустой кеш, гость, открытой страницы нет, карточка назначена всему сайту.
+fragment('cd-rare', '<em class="rare">редкий</em>', [], '.rare { color: blue }');
+view('cd-late', 'product', ['item' => "<div>{% if item.id == {$ids['Е']} %}{% render \"cd-rare\" %}{% endif %}{{ item.name }}</div>", 'wrapper' => '<div class="late">{{ items }}</div>', 'css' => '.late { color: green }', 'js' => 'window.wrapperScript = 1']);
+view('cd-other', 'product', ['item' => '<b>другая {{ item.id }}</b>']);
+fragment('cd-js', '<i>x</i>', []);
+$store = Fixture::page()->views();
+$store->publish($store->find('cd-js'), $store->addVersion($store->find('cd-js'), ['item' => '<i>x</i>', 'js' => 'window.hit = 1']));
+view('cd-with-js', 'product', ['item' => '<div>{% render "cd-js" %}</div>']);
+$GLOBALS['before'] = function () use ($set) {
+    Yii::$app->user->setIdentity(null);
+    Yii::$app->cache->flush();
+    visit(null);
+    $set(null, 'chairs');
+    $set('cd-grid');
+};
 test('cards.kept', function () use ($cards, $plain, $ids, $db, $stored) {
     Yii::$app->cache->flush();
     $cards($plain, false);
@@ -132,7 +147,7 @@ test('cards.kept', function () use ($cards, $plain, $ids, $db, $stored) {
     ok($cards(array_reverse($plain), true) !== null && array_keys($cards(array_reverse($plain), true)) === array_reverse($plain), 'другой порядок — другой список');
     ok(!preg_match('~is-active|sx-favorite-button~', serialize((function () { return $this->_cache; })->call(Yii::$app->cache))), 'кнопок в кеше нет');
 });
-test('cards.variant', function () use ($cards, $plain, $add, $site, $db, $buyer) {
+test('cards.variant', function () use ($stored, $cards, $plain, $add, $site, $db, $buyer) {
     // Своя скидка у сотрудника: хранятся обе карточки, каждый видит свою, в любом порядке.
     Yii::$app->cache->flush();
     $discount = $add('shop_discount', ['cms_site_id' => $site, 'name' => 'Своим', 'value_type' => 'P', 'value' => 50, 'currency_code' => 'RUB', 'is_active' => 1]);
@@ -146,6 +161,7 @@ test('cards.variant', function () use ($cards, $plain, $add, $site, $db, $buyer)
     same('1000', $price());
     same(['500', '500'], [$price($own), $price($own)], 'сотрудник');
     same('1000', $price(), 'гость после сотрудника');
+    same(2, $stored(), 'лежат обе: посетители друг друга не вытесняют');
     $db->createCommand()->delete('{{%shop_discount}}', ['id' => $discount])->execute();
 });
 test('cards.snapshot', function () use ($cards, $plain, $ids, $models, $db, $guest) {
@@ -183,7 +199,6 @@ test('cards.content', function () use ($cards, $plain, $ids, $set, $db, $content
     Yii::$app->cache->flush();
 });
 test('cards.place', function () use ($cards, $plain, $set, $places, $soft, $chairs) {
-    view('cd-other', 'product', ['item' => '<b>другая {{ item.id }}</b>']);
     $has = function (?string $dir) use ($cards, $plain): string { visit($dir); return str_contains((string) current($cards($plain) ?? ['тема']), 'другая') ? 'другая' : ($cards($plain) === null ? 'тема' : 'общая'); };
     $set('cd-other', 'chairs');
     same(['общая', 'другая', 'другая', 'общая'], array_map($has, ['catalog', 'catalog/chairs', 'catalog/chairs/soft', null]), 'раздел вместе с подразделами');
@@ -199,6 +214,11 @@ test('cards.place', function () use ($cards, $plain, $set, $places, $soft, $chai
     $places()->set($places()->blockKey('product'), Yii::$app->get('siteBlocks')->views()->find('cd-other'));
     ok(str_contains(current($cards($plain)), '<article'), 'место блоков списка не меняет');
     ok(str_contains(Fixture::page()->prepare('<sx-block type="product" limit="2"></sx-block>'), 'другая'), 'место списка блока не меняет');
+    $set('cd-grid', 'chairs');
+    $set(null);
+    same(null, $cards($plain), 'и одного его списку мало');
+    $set('cd-grid');
+    $set(null, 'chairs');
     $places()->set($places()->blockKey('product'), null);
     same('НЕТ', Fixture::page()->prepare('<sx-block type="product" limit="2">НЕТ</sx-block>'), 'блоку без view место списка не поможет');
     $was = Fixture::$site;
@@ -231,8 +251,6 @@ test('cards.whole', function () use ($cards, $plain, $ids, $set) {
 });
 test('cards.files', function () use ($cards, $plain, $ids, $set) {
     // Фрагмент, который понадобится товару со второй страницы: подгрузка берёт оттуда одни карточки, стили нужны с первой.
-    fragment('cd-rare', '<em class="rare">редкий</em>', [], '.rare { color: blue }');
-    $view = view('cd-late', 'product', ['item' => "<div>{% if item.id == {$ids['Е']} %}{% render \"cd-rare\" %}{% endif %}{{ item.name }}</div>", 'wrapper' => '<div class="late">{{ items }}</div>', 'css' => '.late { color: green }', 'js' => 'window.wrapperScript = 1']);
     $set('cd-late');
     foreach ([false, true, true] as $kept) {
         $html = implode($cards([$ids['А'], $ids['В']], $kept));
@@ -252,13 +270,13 @@ test('cards.files', function () use ($cards, $plain, $ids, $set) {
 });
 test('cards.check', function () use ($set, $places) {
     view('cd-bare', 'product', ['item' => '', 'wrapper' => '<b>{{ total }}</b>']);
-    view('cd-block', 'product', ['item' => '<div>{{ item.name }}<sx-block type="contacts" view="none"></sx-block></div>'], false);
     view('cd-open', 'product', ['item' => '<div>{{ item.name }}']);
     view('cd-news', 'content', ['item' => '{{ item.name }}']);
     ok(str_contains(refusal(fn () => $set('cd-bare')), 'вид одного элемента'), 'нет item');
     ok(str_contains(refusal(fn () => $set('cd-open')), 'закр'), refusal(fn () => $set('cd-open')));
     ok(str_contains(refusal(fn () => $set('cd-news')), 'для источника content'), 'чужой источник');
-    ok(str_contains(refusal(fn () => $places()->listKey('section')), 'пока не поддерживается'), refusal(fn () => $places()->listKey('section')));
+    same(['list.block'], array_map(fn ($issue) => $issue->code, Fixture::page()->checkCard('product', ['item' => '<div>{{ item.name }}<sx-block type="contacts" view="none"></sx-block></div>'])), 'блок в карточке');
+    ok(str_contains(refusal(fn () => $places()->listKey('menu')), 'пока не поддерживается'), refusal(fn () => $places()->listKey('menu')));
     ok(str_contains(refusal(fn () => $places()->listKey('content')), 'пока не поддерживается'), 'content');
     // Назначенный шаблон новой редакцией не испортить, а тот же текст блоку не мешает.
     $store = Fixture::page()->views();
@@ -272,10 +290,6 @@ test('cards.check', function () use ($set, $places) {
 test('cards.scripts', function () use ($set, $places) {
     $asked = [];
     $guard = function (string $js) use (&$asked) { $asked[] = $js; throw new skeeks\siteblocks\BlockError('no', 'нет права на скрипт'); };
-    fragment('cd-js', '<i>x</i>', []);
-    $store = Fixture::page()->views();
-    $store->publish($store->find('cd-js'), $store->addVersion($store->find('cd-js'), ['item' => '<i>x</i>', 'js' => 'window.hit = 1']));
-    view('cd-with-js', 'product', ['item' => '<div>{% render "cd-js" %}</div>']);
     ok(str_contains(refusal(fn () => $set('cd-with-js', null, $guard)), 'нет права'), 'скрипт фрагмента');
     same(['window.hit = 1'], $asked);
     ok(str_contains(refusal(fn () => $set('cd-with-js', 'chairs', $guard)), 'нет права'), 'и у раздела');
@@ -304,7 +318,7 @@ test('cards.api', function () use ($cards, $plain, $db) {
     ok(str_contains(current($cards($plain)), 'class="cd"'), 'проверка ничего не меняет');
     denied('Нужен source', fn () => call('cms_view_place_set', ['place' => 'list', 'view' => 'cd-grid']));
     denied('нет content', fn () => call('cms_view_place_set', $key + ['content' => 'news', 'view' => 'cd-grid']));
-    denied('пока не поддерживается', fn () => call('cms_view_place_set', ['place' => 'list', 'source' => 'brand', 'view' => 'cd-grid']));
+    denied('пока не поддерживается', fn () => call('cms_view_place_set', ['place' => 'list', 'source' => 'content', 'view' => 'cd-grid']));
     denied('cms.view.script', fn () => call('cms_view_place_set', $key + ['view' => 'cd-with-js', 'revision' => $places()[0]['revision']]));
     // Набором: шаблон ещё не опубликован, назначение и он выходят и возвращаются вместе.
     $setId = newSet();
@@ -325,14 +339,16 @@ test('cards.api', function () use ($cards, $plain, $db) {
     ok(!call('cms_change_set_validate', ['change_set_id' => $setId])['valid'], 'незакрытый тег в назначенном шаблоне');
     Yii::$app->user->setIdentity(null);
 });
-test('cards.preview', function () use ($cards, $plain, $places) {
+test('cards.preview', function () use ($cards, $plain, $places, $stored) {
     // Черновик места видно только в просмотре: ни кеш, ни посетитель о нём не знают.
     $store = $places();
     $view = Yii::$app->get('siteBlocks')->views()->find('cd-late');
     [$place, $version] = $store->draft($store->listKey('product'), (int) $view->id, true);
     same(false, str_contains(implode($cards($plain, true)), '<div data-sx-item'));
+    same(1, $stored());
     $config = ['placeDrafts' => [(int) $place->id => (int) $version->id], 'isolated' => true];
     ok(!str_contains(implode($cards($plain, true, null, $config)), 'class="cd"'), 'в просмотре — новый');
+    same(1, $stored(), 'и в общий кеш он не ложится');
     ok(str_contains(implode($cards($plain, true)), 'class="cd"'), 'на сайте — прежний');
 });
 test('cards.project', function () use ($places, $models, $plain, $guest) {
@@ -351,7 +367,7 @@ test('cards.project', function () use ($places, $models, $plain, $guest) {
         $view->theme = Yii::createObject($config);
     };
     $card = Yii::getAlias('@skeeks/cms/themes/unifyshop/views/products/product-list-item.php');
-    $shown = function () use ($models, $plain, $guest, $card): bool { $guest(); Fixture::page(); return skeeks\cms\shop\helpers\ProductListCards::of($models($plain), $card) !== null; };
+    $shown = function () use ($models, $plain, $guest, $card): bool { $guest(); Fixture::page(); return skeeks\cms\shop\helpers\ListCards::of('product', $models($plain), $card) !== null; };
     $said = fn () => implode(' ', $places()->listWarnings('product'));
     try {
         $use([]);
@@ -359,7 +375,7 @@ test('cards.project', function () use ($places, $models, $plain, $guest) {
         $use(['products/product-list-item' => '<b>своя</b>']);
         ok(!$shown() && str_contains($said(), 'не подействует') && str_contains($said(), 'products/product-list-item.php'), $said());
         ok(str_contains(implode($places()->idle()), 'он главнее'), 'и в списке мест');
-        $use(['products/product-list' => '<?php // ProductListCards ?>свой', 'widgets/ContentElementsCmsWidget/products-stick' => 'свой']);
+        $use(['products/product-list' => '<?php // ListCards ?>свой', 'widgets/ContentElementsCmsWidget/products-stick' => 'свой']);
         ok($shown() && str_contains($said(), 'Каталог, бренды') && str_contains($said(), 'Слайдеры товаров'), 'комментарий — не вызов: '.$said());
         $use(['modules/shop/brand/view' => 'без списка', 'modules/shop/favorite/index' => '<?= $this->render("@app/views/products/product-list"); ?>', 'widgets/ContentElementsCmsWidget/my-rail' => '<?php $v = "@app/views/products/product-list-item";', 'widgets/ContentElementsCmsWidget/news-rail' => 'новости']);
         $got = $said();
@@ -410,3 +426,4 @@ test('cards.off', function () use ($cards, $plain, $set) {
     ok($cards($plain) !== null, 'снова включено');
 });
 Yii::$app->cms->cmsSite = $wasSite;
+$GLOBALS['before'] = null;

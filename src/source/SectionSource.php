@@ -4,15 +4,18 @@ namespace skeeks\siteblocks\source;
 use skeeks\cms\models\CmsTree;
 use skeeks\siteblocks\cache\DataTags;
 use skeeks\siteblocks\template\Type;
+use yii\base\Theme;
 
 /** Разделы сайта карточками: услуги, направления, категории. Только действующие. */
-final class SectionSource implements SourceInterface, CountedSource, CheckedParams
+final class SectionSource implements SourceInterface, CountedSource, CheckedParams, RecordSource
 {
     use ListTrait;
 
     private const LEVELS = 3;
     /** Разделов в одном блоке вместе с вложенными. */
     private const TOTAL = 500;
+    /** Одно поле на всех уровнях: item.intro и item.items[].intro читаются вместе. */
+    private const PATHS = ['', 'items[]', 'items[].items[]'];
 
     public function title(): string
     {
@@ -63,12 +66,40 @@ final class SectionSource implements SourceInterface, CountedSource, CheckedPara
 
     public function load(array $params, SourceContext $context): ItemList
     {
-        $table = CmsTree::tableName();
-        // Одно поле на всех уровнях: item.intro и item.items[].intro читаются вместе.
-        $paths = ['', 'items[]', 'items[].items[]'];
-        $columns = SectionRecords::columns($context, $paths);
-        $top = $this->cut($this->select($params, $context), $params)->select($columns)->all();
+        return $this->listOf($this->cut($this->select($params, $context), $params)->select(SectionRecords::columns($context, self::PATHS))->all(), $context);
+    }
 
+    public function loadRecords(array $records, SourceContext $context): ItemList
+    {
+        // Записи темы — только номера и порядок: готовое хранится под метками, а прочитано ею всё раньше них.
+        $ids = array_map(fn ($record) => (int) $record->id, $records);
+        $trees = CmsTree::find()->andWhere([CmsTree::tableName().'.id' => $ids])->select(SectionRecords::columns($context, self::PATHS))->indexBy('id')->all();
+
+        return $this->listOf(array_values(array_filter(array_map(fn ($id) => $trees[$id] ?? null, $ids))), $context);
+    }
+
+    public function listWarnings(?Theme $theme): array
+    {
+        return self::places()?->listWarnings($theme) ?? ['off' => 'тема этого сайта разделы карточками не выводит', 'partly' => []];
+    }
+
+    public function listPages(SourceContext $context, ?CmsTree $section): array
+    {
+        return self::places()?->listPages($context, $section) ?? [];
+    }
+
+    private static function places(): ?ListPlaces
+    {
+        $config = \Yii::$app->params['siteBlocks']['sectionLists'] ?? null;
+
+        return $config ? \Yii::createObject($config) : null;
+    }
+
+    /** @param list<CmsTree> $top */
+    private function listOf(array $top, SourceContext $context): ItemList
+    {
+        $table = CmsTree::tableName();
+        $columns = SectionRecords::columns($context, self::PATHS);
         // Уровни вложенности — по одному запросу на каждый названный в шаблоне.
         $all = $children = [];
         $level = $top;
@@ -91,7 +122,7 @@ final class SectionSource implements SourceInterface, CountedSource, CheckedPara
             }
             $level = $next;
         }
-        $rows = SectionRecords::rows(array_values($all), $context, $paths);
+        $rows = SectionRecords::rows(array_values($all), $context, self::PATHS);
         $build = function (int $id) use (&$build, $rows, $children): array {
             return $rows[$id] + ['items' => array_map($build, $children[$id] ?? [])];
         };
@@ -103,7 +134,7 @@ final class SectionSource implements SourceInterface, CountedSource, CheckedPara
     {
         $this->markFilters($params, Properties::tree($context), $context);
         $tags = [DataTags::files()];
-        foreach (['', 'items[]', 'items[].items[]'] as $path) {
+        foreach (self::PATHS as $path) {
             $more = SectionRecords::tags($context, $path);
             if ($more === null) {
                 return null;

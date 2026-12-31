@@ -41,7 +41,10 @@ final class PlaceStore
     /** Карточка записи в списках, которые собирает тема: каталог, поиск, избранное, «похожие». Дальше — источник, условие — раздел вместе с подразделами. */
     private const LIST = 'list.';
     /** Источники, у которых такие списки есть. У остальных место «список» пока не назначают. */
-    public const LISTS = ['product' => 'карточка товара в списках магазина'];
+    public const LISTS = ['product' => 'карточка товара в списках магазина', 'brand' => 'карточка бренда на странице всех брендов', 'collection' => 'карточка коллекции в списках магазина',
+        'section' => 'карточка раздела на страницах подразделов и главной'];
+    /** Список один на весь сайт: своего раздела каталога у него нет, и карточку одному разделу не назначают. */
+    private const WHOLE = ['brand' => 'Бренды выводит одна страница, раздела каталога у неё нет. Не указывайте section: карточка назначается всему сайту'];
     /** Шапка и подвал: место называется так же, как назначение шаблона, условие — раздел вместе с подразделами. */
     public const AREAS = ['header' => 'шапка', 'footer' => 'подвал'];
 
@@ -87,6 +90,7 @@ final class PlaceStore
     {
         $this->blocks->source($source);
         isset(self::LISTS[$source]) || throw new BlockError('place.list', "Место list у источника $source пока не поддерживается, есть: ".implode(', ', array_keys(self::LISTS)));
+        $section !== null && isset(self::WHOLE[$source]) and throw new BlockError('place.list_section', self::WHOLE[$source]);
         $treeId = $section === null ? 0 : (int) Sections::find((string) $section, $this->siteId)->id;
 
         return ['place' => self::LIST.$source, 'scope_type' => $treeId ? 'tree' : '', 'scope_id' => $treeId];

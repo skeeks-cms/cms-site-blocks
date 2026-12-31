@@ -178,6 +178,8 @@ class SiteBlocks extends Component
     private LinkLimits $pageLinks;
     /** Расход списков, которые собрала тема. */
     private ?Budget $lists = null;
+    /** Сайт, у которого уже нашлась своя карточка в списках: hasLists() */
+    private ?int $listedSite = null;
     private Stylesheets $stylesheets;
     private PageScript $script;
     /** @var array<string, array{question: string, answer: string}> */
@@ -1457,21 +1459,61 @@ class SiteBlocks extends Component
      * Карточки списка, который собрала тема: раздел каталога, поиск, избранное, «похожие». Сам список, его порядок, сетку и подгрузку решает она,
      * отсюда берётся только вид карточки.
      *
-     * @param string $source источник, для которого написан шаблон: product
+     * @param string $source источник, для которого написан шаблон: product, brand, collection или section
      * @param list<ActiveRecord> $records записи списка по порядку, уже отобранные и прочитанные темой
      * @param bool $isKept готовые карточки можно хранить: такой же список увидят и другие. Поиск, фильтр и избранное — нельзя, сочетаний слишком много
      * @return array<int, string>|null номер записи => HTML; null — места нет или показать не вышло, и весь список выводит тема
      */
     public static function listCards(string $source, array $records, bool $isKept = false): ?array
     {
-        $site = \Yii::$app->skeeks->site;
-        if (!$records || !$site || !self::areListsEnabled()) {
-            return null;
+        return $records && self::hasLists() ? \Yii::$app->get('siteBlocks')->cards($source, $records, $isKept) : null;
+    }
+
+    /**
+     * Назначена ли этим спискам открытой страницы своя карточка. Спрашивают до готового HTML темы и до загрузки того, что нужно только её карточке.
+     * Да — ещё не обещание: показать может не выйти, тогда listCards() ответит null.
+     */
+    public static function hasListCard(string $source): bool
+    {
+        if (!self::hasLists()) {
+            return false;
         }
-        // Список есть почти на каждой странице магазина. Сайту без своей карточки это не стоит ни запроса, ни компонента.
+        try {
+            return (bool) \Yii::$app->get('siteBlocks')->listView($source);
+        } catch (\Throwable) {
+            return false; // причину запишет показ, если до него дойдёт
+        }
+    }
+
+    /** Список есть почти на каждой странице магазина. Сайту без своей карточки это не стоит ни запроса, ни компонента. */
+    private static function hasLists(): bool
+    {
+        $site = \Yii::$app->skeeks->site;
+        if (!$site || !self::areListsEnabled()) {
+            return false;
+        }
         $blocks = \Yii::$app->has('siteBlocks', true) ? \Yii::$app->get('siteBlocks') : null;
 
-        return $blocks?->placeDrafts || PlaceStore::hasLists((int) $site->id, \Yii::$app->cache) ? \Yii::$app->get('siteBlocks')->cards($source, $records, $isKept) : null;
+        // За показ страницы спрашивают не раз. «Есть» помнить можно: место, выключенное с тех пор, listView() не найдёт.
+        if ($blocks?->placeDrafts || $blocks?->listedSite === (int) $site->id) {
+            return true;
+        }
+        if (!PlaceStore::hasLists((int) $site->id, \Yii::$app->cache)) {
+            return false;
+        }
+        \Yii::$app->get('siteBlocks')->listedSite = (int) $site->id;
+
+        return true;
+    }
+
+    /** Шаблон карточки, который действует на открытой странице; null — карточка темы. */
+    private function listView(string $type): ?array
+    {
+        $site = \Yii::$app->skeeks->site;
+        $page = $this->opened ?? CurrentPage::detect((int) $site->id);
+        $tree = $page->element ? $page->element->cmsTree : $page->section;
+
+        return $this->views($site)->places()->listFor($type, $tree && (int) $tree->cms_site_id === (int) $site->id ? PlaceStore::above($tree) : []);
     }
 
     /** Своя карточка в списках темы включена на всех сайтах, кроме быстрых: там скрипты выводятся иначе, и это отдельное решение. */
@@ -1487,12 +1529,11 @@ class SiteBlocks extends Component
         $view = $before = null;
         $state = [$this->page, $this->pageLinks, $this->isAssembling];
         try {
-            $page = $this->opened ?? CurrentPage::detect((int) $site->id);
-            $tree = $page->element ? $page->element->cmsTree : $page->section;
-            $view = $this->views($site)->places()->listFor($type, $tree && (int) $tree->cms_site_id === (int) $site->id ? PlaceStore::above($tree) : []);
+            $view = $this->listView($type);
             if (!$view) {
                 return null;
             }
+            $page = $this->opened ?? CurrentPage::detect((int) $site->id);
             // Скрипт закрытия 18+ ядро подключает один раз на страницу. Не выйдет своя карточка — всё, что она подключила, отменят, а штатной он нужен.
             foreach ($records as $record) {
                 $record instanceof CmsContentElement && \Yii::$app->has('adult') and \Yii::$app->adult->isBlocked($record);
@@ -1534,14 +1575,15 @@ class SiteBlocks extends Component
             $facts = $this->facts($view, $source, $site, $cache, $page, true);
             $variables = $this->variables($facts, $page, new SourceContext($site, $cache, null, $page));
             $context = new SourceContext($site, $cache, $facts['uses'], $page, new LinkLimits($this->maxLinksInField, $this->maxLinks, $this->pageLinks));
-            $signed = $isKept && $source instanceof SignedSource ? $source : null;
-            $rule = $signed ? $context->ruleOf($signed, []) : null;
+            $signed = $source instanceof SignedSource ? $source : null;
+            $rule = $isKept ? $context->ruleOf($source, []) : null;
+            $load = fn () => $source instanceof RecordSource ? $source->loadRecords($records, $context) : throw new BlockError('source.list', "Списков темы у источника $type нет");
             $entry = false;
             if ($rule) {
                 $key = ['cards', (int) $site->id, $view['version'], $facts['fragments'], $type, $ids, $rule->variant, array_diff_key($variables, ['site' => 1]),
                     $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()];
                 $entry = $cache->get($key);
-                if ($entry && $entry['signature'] !== $signed->signature($ids, [], $context)) {
+                if ($entry && $signed && $entry['signature'] !== $signed->signature($ids, [], $context)) {
                     $entry = false;
                 }
             }
@@ -1549,17 +1591,24 @@ class SiteBlocks extends Component
                 $this->page->bytes($entry['bytes']);
             } elseif ($rule) {
                 $dependency = $cache->depend([...$rule->tags, ...$tags, ...($facts['logo'] ? [DataTags::files(), DataTags::theme((int) $site->id)] : [])]);
-                $signed->prepare([], $context);
-                Snapshot::run(\Yii::$app->db, $cache, function () use ($signed, $rule, $ids, $view, $variables, $facts, $context, &$entry) {
-                    if ($context->ruleOf($signed, [])?->variant !== $rule->variant || ($signature = $signed->signature($ids, [], $context)) === null) {
-                        return;
-                    }
-                    // Записи темы прочитаны до снимка: под подписью лежит только то, что прочитано вместе с ней.
-                    $entry = $this->makeCards($view, $signed, $signed->loadIds($ids, [], $context), $ids, $variables, $facts, $context) + ['signature' => $signature];
-                });
-                $entry && !$context->incomplete and $cache->set($key, $entry, $dependency);
+                if ($signed) {
+                    $signed->prepare([], $context);
+                    Snapshot::run(\Yii::$app->db, $cache, function () use ($signed, $rule, $ids, $view, $variables, $facts, $context, &$entry) {
+                        if ($context->ruleOf($signed, [])?->variant !== $rule->variant || ($signature = $signed->signature($ids, [], $context)) === null) {
+                            return;
+                        }
+                        // Записи темы прочитаны до снимка: под подписью лежит только то, что прочитано вместе с ней.
+                        $entry = $this->makeCards($view, $signed, $signed->loadIds($ids, [], $context), $ids, $variables, $facts, $context) + ['signature' => $signature];
+                    });
+                    $isSame = true;
+                } else {
+                    // Правку заметят метки, но сами записи источник читает заново: темой они прочитаны раньше меток.
+                    $entry = $this->makeCards($view, $source, $load(), $ids, $variables, $facts, $context);
+                    $isSame = !$context->isVaried() || $context->ruleOf($source, [])?->variant === $rule->variant;
+                }
+                $entry && $isSame && !$context->incomplete and $cache->set($key, $entry, $dependency, $entry['until']);
             }
-            $entry = $entry ?: $this->makeCards($view, $source, $source instanceof RecordSource ? $source->loadRecords($records, $context) : throw new BlockError('source.list', "Списков темы у источника $type нет"), $ids, $variables, $facts, $context);
+            $entry = $entry ?: $this->makeCards($view, $source, $load(), $ids, $variables, $facts, $context);
         } catch (TemplateError|BlockError $error) {
             $cache->set($errorKey, [$error->issueCode, $error->getMessage()], $cache->depend([DataTags::schema(), ...$tags]), null, $this->errorDuration);
             throw $error;
@@ -1581,7 +1630,7 @@ class SiteBlocks extends Component
 
     /**
      * @param list<int> $ids
-     * @return array{cards: list<list<string|ElementPlace>>, bytes: int, css: list<array>, js: list<array>, notices: list<array{0: string, 1: string}>}
+     * @return array{cards: list<list<string|ElementPlace>>, until: int|null, bytes: int, css: list<array>, js: list<array>, notices: list<array{0: string, 1: string}>}
      */
     private function makeCards(array $view, SourceInterface $source, ItemList $list, array $ids, array $variables, array $facts, SourceContext $context): array
     {
@@ -1611,7 +1660,10 @@ class SiteBlocks extends Component
         // Обёртки в списке нет, поэтому нет и скрипта шаблона: слайдер принялся бы перестраивать каталог.
         [$css, $js] = $this->files($view, ['js' => ''] + $parts, array_map('strval', array_keys($facts['fragments'])), $context->site);
 
-        return ['cards' => $cards, 'bytes' => $budget->bytes, 'css' => $css, 'js' => $js, 'notices' => array_values($notices)];
+        // Числа товаров считаются на срок, и карточка с числом живёт не дольше него.
+        $until = min($list->until ?? PHP_INT_MAX, $context->until() ?? PHP_INT_MAX);
+
+        return ['cards' => $cards, 'until' => $until === PHP_INT_MAX ? null : $until, 'bytes' => $budget->bytes, 'css' => $css, 'js' => $js, 'notices' => array_values($notices)];
     }
 
     private function logList(string $type, ?array $view, string $message, bool $isError = true): void

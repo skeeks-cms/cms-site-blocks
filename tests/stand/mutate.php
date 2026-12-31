@@ -127,7 +127,7 @@ $mutations = [
 // php mutate.php — показ и хранение, php mutate.php sets — шаблоны через API и наборы: идут рядом, у каждой поломки свой сайт.
 // php mutate.php race — гонки, по одной и когда стенд свободен: без свободных процессоров одновременности нет и поломка не видна.
 // php mutate.php product — товары и skip, php mutate.php buttons — кнопки корзины, избранного и сравнения, закрытие 18+.
-// php mutate.php cards — своя карточка в списках темы.
+// php mutate.php cards — своя карточка в списках темы, php mutate.php rcards — карточки брендов, коллекций и разделов.
 // php mutate.php hparts — корзина, избранное и сравнение в своей шапке.
 // php mutate.php bfields — поля «Бренд» и «Коллекция», обязательные поля в API.
 // php mutate.php refs — бренды, коллекции, показатели, число товаров.
@@ -135,7 +135,7 @@ $mutations = [
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed', 'time', 'refs', 'hparts', 'bfields', 'cards' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed', 'time', 'refs', 'hparts', 'bfields', 'cards', 'rcards' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };
@@ -145,9 +145,9 @@ $tmp = '/tmp/sx-stand-mutate'.($part !== '' ? "-$part" : '');
 exec('rm -rf '.$tmp);
 foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_contains($name, getenv('SX_MUTATION')), ARRAY_FILTER_USE_KEY) as $name => $mutation) {
     [$file, $from, $to, $suite, $test] = $mutation;
-    // cms:, mcp:, search:, form2: и shop: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.
+    // cms:, mcp:, search:, form2:, shop: и theme: — файлы соседних пакетов: загрузчик стенда берёт их раньше настоящих.
     [$package, $file] = str_contains($file, ':') ? explode(':', $file, 2) : ['', $file];
-    $code = file_get_contents($package ? dirname($root).'/'.['cms' => 'cms', 'mcp' => 'cms-mcp', 'search' => 'cms-search', 'form2' => 'cms-module-form2', 'shop' => 'cms-shop'][$package]."/src/$file" : "$root/src/$file");
+    $code = file_get_contents($package ? dirname($root).'/'.['cms' => 'cms', 'mcp' => 'cms-mcp', 'search' => 'cms-search', 'form2' => 'cms-module-form2', 'shop' => 'cms-shop', 'theme' => 'theme-unify-shop'][$package]."/src/$file" : "$root/src/$file");
     $code = str_replace("\r\n", "\n", $code);
     if (substr_count($code, $from) !== 1) {
         echo "НЕТ МЕСТА  $name: в $file искомое встречается ".substr_count($code, $from)." раз\n";
@@ -157,8 +157,8 @@ foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_co
     $dir = $tmp.'/'.count($queue);
     exec("mkdir -p $dir && cp -r $root/src $dir");
     // Вид виджета ищут рядом с его классом, а магазин сверяет, что расчёт цены весь из одного пакета: эти копируются целиком.
-    in_array($package, ['form2', 'shop'], true) and exec('cp -r '.dirname($root).'/'.['form2' => 'cms-module-form2', 'shop' => 'cms-shop'][$package]."/src $dir/$package");
-    $target = $dir.'/'.($package ?: 'src').'/'.$file;
+    in_array($package, ['form2', 'shop', 'theme'], true) and exec('cp -r '.dirname($root).'/'.['form2' => 'cms-module-form2', 'shop' => 'cms-shop', 'theme' => 'theme-unify-shop'][$package]."/src $dir/".($package === 'theme' ? 'theme-unify-shop' : $package));
+    $target = $dir.'/'.(['' => 'src', 'theme' => 'theme-unify-shop'][$package] ?? $package).'/'.$file;
     is_dir(dirname($target)) || mkdir(dirname($target), 0777, true);
     $code = str_replace($from, $to, $code);
     // Одной правки бывает мало: защиты две, и обе в одном файле.
@@ -169,6 +169,14 @@ foreach (array_filter($mutations, fn ($name) => !getenv('SX_MUTATION') || str_co
     file_put_contents($target, $code);
     $queue[] = [$name, "$dir/src", $suite, $test];
 }
+// Сначала каждое названное испытание — одно и на целом коде: то, что падает и без поломки, «заметило» бы любую.
+foreach ($queue as [, , $suite, $test]) {
+    $whole["$suite $test"] ??= [null, $tmp.'/whole-'.count($whole ?? []).'/src', $suite, $test];
+}
+foreach ($whole ?? [] as [, $src]) {
+    exec('mkdir -p '.dirname($src)." && ln -s $root/src $src");
+}
+$queue = [...array_values($whole ?? []), ...$queue];
 $running = [];
 while ($queue || $running) {
     while ($queue && count($running) < (int) (getenv('SX_JOBS') ?: 8)) {
@@ -183,6 +191,13 @@ while ($queue || $running) {
         }
         unset($running[$i]);
         $log = file_get_contents("$src.log");
+        if ($name === null) {
+            if ($status['exitcode'] !== 0 || $status['signaled'] || !str_contains($log, "> $test\n")) {
+                echo "НЕ ИДЁТ БЕЗ ПОЛОМКИ  $test\n".mb_substr($log, 0, 600)."\n";
+                $bad++;
+            }
+            continue;
+        }
         // Упасть обязано само испытание (или PHP на нём): синтаксическая ошибка и сбой до него защитой не считаются.
         $caught = str_contains($log, "> $test\n") && ($status['exitcode'] !== 0 || $status['signaled']) && !preg_match('~Parse error|ParseError|syntax error, unexpected|Undefined (constant|function)|undefined (method|function)~', $log);
         printf("%s  %s -> %s%s\n", $caught ? 'ЗАМЕЧЕНО' : 'ПРОПУЩЕНО', $name, $test, $caught ? '' : "\n".mb_substr($log, 0, 900));

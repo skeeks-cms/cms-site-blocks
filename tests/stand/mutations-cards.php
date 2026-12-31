@@ -4,15 +4,14 @@ $SB = 'SiteBlocks.php';
 $PS = 'services/PlaceStore.php';
 $VS = 'services/ViewStore.php';
 $PRD = 'shop:blocks/ProductSource.php';
-$PLC = 'shop:helpers/ProductListCards.php';
+$PLC = 'shop:helpers/ListCards.php';
 
 return [
-    'списки: лишний запрос на каждой странице' => [$SB, "return \$blocks?->placeDrafts || PlaceStore::hasLists((int) \$site->id, \\Yii::\$app->cache) ? ", 'return true ? ', 'cards', 'cards.none'],
-    'списки: на быстром сайте' => [$SB, "if (!\$records || !\$site || !self::areListsEnabled()) {", 'if (!$records || !$site) {', 'cards', 'cards.off'],
+    'списки: лишний запрос на каждой странице' => [$SB, "if (!PlaceStore::hasLists((int) \$site->id, \\Yii::\$app->cache)) {", 'if (false) {', 'cards', 'cards.none'],
+    'списки: на быстром сайте' => [$SB, "if (!\$site || !self::areListsEnabled()) {", 'if (!$site) {', 'cards', 'cards.off'],
     'списки: назначение на быстром сайте' => [$PS, "SiteBlocks::areListsEnabled() || throw new BlockError('lists_off'", "true || throw new BlockError('lists_off'", 'cards', 'cards.off'],
-    'списки: поиск в кеше' => [$SB, "\$signed = \$isKept && \$source instanceof SignedSource ? \$source : null;", "\$signed = \$source instanceof SignedSource ? \$source : null;", 'cards', 'cards.kept'],
-    'списки: подпись не сверяется' => [$SB, "if (\$entry && \$entry['signature'] !== \$signed->signature(\$ids, [], \$context)) {", 'if (false) {', 'cards', 'cards.kept'],
-    'списки: состав не в ключе' => [$SB, "\$facts['fragments'], \$type, \$ids, \$rule->variant, array_diff_key(", "\$facts['fragments'], \$type, \$rule->variant, array_diff_key(", 'cards', 'cards.kept'],
+    'списки: поиск в кеше' => [$SB, '$rule = $isKept ? $context->ruleOf($source, []) : null;', '$rule = $context->ruleOf($source, []);', 'cards', 'cards.kept'],
+    'списки: подпись не сверяется' => [$SB, "if (\$entry && \$signed && \$entry['signature'] !== \$signed->signature(\$ids, [], \$context)) {", 'if (false) {', 'cards', 'cards.kept'],
     'списки: набор цен не в ключе' => [$SB, "\$type, \$ids, \$rule->variant, array_diff_key(", "\$type, \$ids, array_diff_key(", 'cards', 'cards.variant'],
     'списки: чужая карточка под подписью' => [$SB, '$signed->loadIds($ids, [], $context), $ids, $variables', '$signed->loadRecords($this->seen, $context), $ids, $variables', 'cards', 'cards.snapshot', ['private function buildCards(string $type, array $view, array $records, CmsSite $site, CurrentPage $page, bool $isKept): array'."\n    {" => 'private array $seen = [];'."\n".'    private function buildCards(string $type, array $view, array $records, CmsSite $site, CurrentPage $page, bool $isKept): array'."\n    {\n        \$this->seen = \$records;"]],
     'списки: места раздела нет' => [$PS, "return self::nearest(array_filter(\$rows, fn (\$row) => \$row['place'] === self::LIST.\$source), \$treeIds, 'card');", "return self::nearest(array_filter(\$rows, fn (\$row) => \$row['place'] === self::LIST.\$source), [], 'card');", 'cards', 'cards.place'],
@@ -38,9 +37,9 @@ return [
     'списки: выключенный товар выпал' => [$PRD, "return new ItemList(\$this->rows(\$models, \$uses, (bool)\$isImage, \$context), array_map(", "\$models = array_values(array_filter(\$models, fn (\$model) => \$model->active === 'Y')); return new ItemList(\$this->rows(\$models, \$uses, (bool)\$isImage, \$context), array_map(", 'cards', 'cards.records'],
     'списки: блок без view берёт их место' => [$PS, "str_starts_with(\$key['place'], self::BLOCK) ? substr", "true ? substr", 'cards', 'cards.api'],
     'списки: файл проекта не главнее' => [$PLC, '|| !self::isStandard($cardFile)', '', 'cards', 'cards.project'],
-    'списки: о карточке проекта молчат' => [$PLC, "if (\$path = \$own('products/product-list-item')) {", 'if (false) {', 'cards', 'cards.project'],
-    'списки: комментарий принят за вызов' => [$PLC, 'strpos(php_strip_whitespace($path), $text)', 'strpos(file_get_contents($path), $text)', 'cards', 'cards.project'],
-    'списки: о слайдере проекта молчат' => [$PLC, "if (basename(\$rail) !== 'products-stick.php' && ", 'if (false && ', 'cards', 'cards.project'],
+    'списки: о карточке проекта молчат' => [$PLC, 'if ($card && ($path = $file($card[0])) !== null && $isOwn($path)) {', 'if (false) {', 'cards', 'cards.project'],
+    'списки: комментарий принят за вызов' => [$PLC, '$code = php_strip_whitespace($path);', '$code = file_get_contents($path);', 'cards', 'cards.project'],
+    'списки: о слайдере проекта молчат' => [$PLC, "if (strpos(\$code, 'products/product-list-item') !== false && ", 'if (false && ', 'cards', 'cards.project'],
     'списки: скрипт 18+ пропал' => [$SB, "\$record instanceof CmsContentElement && \\Yii::\$app->has('adult') and", 'false and', 'cards', 'cards.whole'],
     'списки: чужие свойства молча пусты' => [$PRD, "if (in_array('props', \$uses, true) && array_diff(", 'if (false && array_diff(', 'cards', 'cards.content'],
 ];

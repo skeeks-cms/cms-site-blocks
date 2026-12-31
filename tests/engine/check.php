@@ -10,6 +10,8 @@ function test(string $id, callable $body): void
     }
     echo "> $id\n"; // имя печатается до выполнения: если PHP упал, видно на чём
     try {
+        // Одно исходное состояние у каждого испытания набора: поломки гоняют их поодиночке.
+        isset($GLOBALS['before']) && $GLOBALS['before']();
         $time = microtime(true);
         $body();
         $time = microtime(true) - $time;

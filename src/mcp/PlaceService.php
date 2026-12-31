@@ -140,7 +140,7 @@ final class PlaceService extends Service
             'page' => $source !== null ? throw new UserException('source нужен месту блоков (place=block) и карточке в списках (place=list)') : $places->pageKey($content ?? throw new UserException('Нужен content — вид содержимого, чьи страницы выводит шаблон'), $section),
             'header', 'footer' => $content !== null || $source !== null ? throw new UserException("У place=$kind нет ни content, ни source: место — весь сайт или раздел (section)") : $places->areaKey($kind, $section),
             'block' => $places->blockKey($source ?? throw new UserException('Нужен source — источник блоков, например content'), $content, $section),
-            'list' => $content !== null ? throw new UserException('У place=list нет content: место — все списки сайта или раздел (section)') : $places->listKey($source ?? throw new UserException('Нужен source — чья карточка: product'), $section),
+            'list' => $content !== null ? throw new UserException('У place=list нет content: место — все списки сайта или раздел (section)') : $places->listKey($source ?? throw new UserException('Нужен source — чья карточка: '.implode(', ', array_keys(PlaceStore::LISTS))), $section),
             default => throw new UserException('place: page — страницы записей, header — шапка, footer — подвал, list — карточка в списках магазина, block — блоки без view'),
         };
     }
