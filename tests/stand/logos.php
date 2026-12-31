@@ -205,7 +205,8 @@ test('year', function () {
             Yii::$app->formatter->timeZone = $zone;
         }
     };
-    same(date('Y').'</i>'.(date('Y') + 1), substr($see(null, $zone), 3), 'сейчас, число');
+    $year = (int) (new DateTime('now', new DateTimeZone($zone)))->format('Y'); // год сайта: в новогоднюю ночь у сервера ещё прежний
+    same($year.'</i>'.($year + 1), substr($see(null, $zone), 3), 'сейчас, число');
     // Новый год у сайта наступает по его часам. Кеш общий: прежний кусок после полуночи не годится.
     same('<i>2026</i>2027', $see('2026-12-31 20:59:59 UTC', 'Europe/Moscow'));
     same('<i>2027</i>2028', $see('2026-12-31 21:00:00 UTC', 'Europe/Moscow'), 'полночь в Москве');

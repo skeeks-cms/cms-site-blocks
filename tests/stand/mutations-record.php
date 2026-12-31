@@ -15,7 +15,7 @@ return [
     // чья страница
     'запись: чужой сайт' => [$SB, '(int) $model->cms_site_id !== (int) $site->id || ', '', 'record', 'record.not.mine'],
     'запись: товар' => [$SB, ' || $model->cmsContent->base_role === CmsContent::ROLE_PRODUCTS', '', 'record', 'record.not.mine'],
-    'запись: выключатель не действует' => [$SB, '!$site || !self::arePagesEnabled() ||', '!$site ||', 'record', 'record.not.mine'],
+    'запись: выключатель не действует' => [$SB, '!$site || !self::arePagesEnabled() || (int) $model->cms_site_id', '!$site || (int) $model->cms_site_id', 'record', 'record.not.mine'],
     'запись: быстрый сайт включён сам' => [$SB, "\\Yii::\$app->params['siteBlocks']['pages'] ?? !defined('QUICK_SITE')", "\\Yii::\$app->params['siteBlocks']['pages'] ?? true", 'record', 'record.not.mine'],
     // место
     // Чужой шаблон не пускают две независимые проверки, поэтому поломка одной из них ничего не меняет и здесь её нет.
@@ -37,15 +37,15 @@ return [
     'место: сверка только с названным видом' => [$VS, ', ...$this->places()->contentsOf((int) $view->id)]))', ', ...(isset($params[\'content\']) ? [] : $this->places()->contentsOf((int) $view->id))]))', 'record', 'place.refusals'],
     'место: новая редакция без сверки с видом' => [$VS, '$contents ?: [null]', '[null]', 'record', 'place.refusals'],
     'место: снятый шаблон раздела уступает общему' => [$PS, "\$row['view']['purpose'] === \$purpose && \$rank !== null", "\$row['view']['purpose'] === \$purpose && \$row['view']['active'] && \$row['view']['version'] && \$rank !== null", 'record', 'record.nearest.decides'],
-    'место: свой код проекта молча' => [$PS, '$owner !== ContentElementController::class', 'false', 'record', 'place.refusals'],
+    'место: свой код проекта молча' => ['source/ContentPages.php', '$owner !== ContentElementController::class', 'false', 'record', 'place.refusals'],
 
     // данные
-    'данные: чистый текст вместо части' => [$SB, "\$inner = \\Yii::\$app->skeeks->trustedHtml(\$model->description_full);", "\$inner = (string) \\skeeks\\siteblocks\\html\\HtmlCleaner::clean((string) \$model->description_full);", 'record', 'part.text'],
-    'данные: блоки ищутся в готовом выводе' => [$SB, '$blocks->split($own), $model, $view)', "AuthorHtml::split(str_replace(['&lt;', '&gt;', '&quot;'], ['<', '>', '\"'], \$own)), \$model, \$view)", 'record', 'record.attack'],
+    'данные: чистый текст вместо части' => [$SB, "\$inner = \\Yii::\$app->skeeks->trustedHtml(\$text);", "\$inner = (string) \\skeeks\\siteblocks\\html\\HtmlCleaner::clean(\$text);", 'record', 'part.text'],
+    'данные: блоки ищутся в готовом выводе' => [$SB, '$blocks->split($own), $owner->pageText($model)', "AuthorHtml::split(str_replace(['&lt;', '&gt;', '&quot;'], ['<', '>', '\"'], \$own)), \$owner->pageText(\$model)", 'record', 'record.attack'],
     'данные: грузится всё' => [$SB, "new SourceContext(\$site, \$cache, \$facts['uses'], \$page, new LinkLimits(\$this->maxLinksInField, \$this->maxLinks, \$this->pageLinks));\n        \$variables = \$this->variables(\$facts, \$page, \$context);\n        \$variables = self::withLogos(\$variables, \$facts, \$context);\n        \$item", "new SourceContext(\$site, \$cache, null, \$page, new LinkLimits(\$this->maxLinksInField, \$this->maxLinks, \$this->pageLinks));\n        \$variables = \$this->variables(\$facts, \$page, \$context);\n        \$variables = self::withLogos(\$variables, \$facts, \$context);\n        \$item", 'record', 'record.only.named'],
     'данные: скрытые вопросы' => ['source/ContentRecords.php', "'l.cms_content_element_id' => \$model->id, 'f.is_active' => 1", "'l.cms_content_element_id' => \$model->id", 'record', 'record.faq'],
     'данные: вопросы не по порядку' => ['source/ContentRecords.php', "'f.priority' => SORT_ASC, ", '', 'record', 'record.faq'],
-    'данные: вопрос засчитан по тексту записи' => [$SB, "\$visible = \$item['faq'] ? VisibleText::of(\$own)", "\$visible = \$item['faq'] ? VisibleText::of(\$own.\$model->description_full)", 'record', 'record.faq'],
+    'данные: вопрос засчитан по тексту записи' => [$SB, "\$visible = (\$item['faq'] ?? []) ? VisibleText::of(\$own)", "\$visible = (\$item['faq'] ?? []) ? VisibleText::of(\$own.\$model->description_full)", 'record', 'record.faq'],
     // части
     'крошки: название без экранирования' => [$PP, "'<span itemprop=\"name\">'.self::encode((string) (\$item['name'] ?? ''))", "'<span itemprop=\"name\">'.((string) (\$item['name'] ?? ''))", 'record', 'part.breadcrumbs'],
     'крошки: любой адрес' => [$PP, ' || !OutputNode::isSafeUrl($url)', '', 'record', 'part.breadcrumbs'],
@@ -59,7 +59,7 @@ return [
     'страница: незакрытый тег шаблона опубликован' => [$SB, "\$error and \$issues[] = new Issue(\$error[0], \$error[1], 'item', \$error[2]);", '', 'record', 'page.not.closed'],
     'страница: карточка ломает всё' => [$SB, 'foreach ([$texts, $spare, $texts + $spare] as', 'foreach ([$texts] as', 'record', 'page.not.closed'],
     'страница: «<» срастается' => [$SB, "implode('', array_map(AuthorHtml::seal(...), \$pieces))", "implode('', \$pieces)", 'record', 'part.text'],
-    'страница: пустая показана' => [$SB, "if (SectionHtml::isBlank(\$html)) {\n            throw new BlockError('page.blank', \"", "if (false) {\n            throw new BlockError('page.blank', \"", 'record', 'record.errors'],
+    'страница: пустая показана' => [$SB, "if (!array_filter(\$themed) && SectionHtml::isBlank(\$html)) {\n            throw new BlockError('page.blank', \"", "if (false) {\n            throw new BlockError('page.blank', \"", 'record', 'record.errors'],
     'переход: следы остаются' => [$SB, "\$this->isAssembling = false;\n            \$before === null or \$this->restore(\$before);", '$this->isAssembling = false;', 'record', 'record.fallback.clean'],
     'переход: следы у страницы сайта' => [$SB, '\Yii::$app->view->$field = $value;', '', 'cards', 'cards.whole'],
     'переход: стили подключены заранее' => [$SB, "if (\$this->isAssembling) {\n            return;", "if (false) {\n            return;", 'record', 'record.fallback.clean'],
@@ -104,7 +104,7 @@ return [
     'скрипт: выключенное место не отдаёт записи общему' => [$PS, "default => \$this->pageFor(\$content, \$above),", "default => (CmsSiteViewPlace::find()->andWhere(['cms_site_id' => \$this->siteId, 'is_active' => 1] + array_intersect_key(\$key, ['place' => 1, 'scope_type' => 1, 'scope_id' => 1]))->exists() ? \$this->pageFor(\$content, \$above) : null),", 'places', 'places.script'],
     // применение
     'применение: скрытые записи посчитаны' => [$PE, 'return ContentRecords::visible(CmsContentElement::find(), $this->context, $contentId);', "return CmsContentElement::find()->andWhere(['content_id' => \$contentId]);", 'places', 'places.effect'],
-    'применение: без права видны записи' => ['mcp/Service.php', "unset(\$pages['examples'], \$pages['standard']['ids']);", '', 'places', 'places.effect'],
+    'применение: без права видны записи' => ['mcp/Service.php', "unset(\$pages['examples'], \$pages['standard']['ids'], \$pages['look']);", '', 'places', 'places.effect'],
     'применение: карточка внутри не считается' => ['services/ViewStore.php', '$this->reach([$view[\'code\']])', 'array_slice($this->reach([$view[\'code\']]), 0, 1)', 'places', 'places.usage'],
     'предпросмотр: закрытая запись' => ['mcp/ViewService.php', "'cms_content_element' => ContentRecords::visible(CmsContentElement::find(), \$context, null),", "'cms_content_element' => CmsContentElement::find(),", 'places', 'places.preview'],
     // ядро

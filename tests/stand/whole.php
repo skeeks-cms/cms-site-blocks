@@ -144,7 +144,7 @@ foreach ($pages as $host => $list) {
         if ($host === 'romashka.localhost') {
             ok(str_contains($after[$post][1], 'class="ws-post"'), 'страница записи');
             ok(str_contains($after['/akciya'][1], 'rm-head--short') && !str_contains($after['/'][1], 'rm-head--short'), 'короткая шапка у раздела');
-            ok(str_contains($after['/'][1], '© '.date('Y').' Ромашка') && !str_contains($after['/'][1], 'skeeks.com/img/logo'), 'год и логотип');
+            ok(str_contains($after['/'][1], '© '.(new DateTime('now', new DateTimeZone('Europe/Moscow')))->format('Y').' Ромашка') && !str_contains($after['/'][1], 'skeeks.com/img/logo'), 'год и логотип');
             [$logo, $light] = array_values(array_intersect_key(unserialize($db->createCommand('SELECT config FROM cms_theme WHERE id='.$sites[$host]['theme'])->queryScalar()), ['logo' => 1, 'footer_logo' => 1]));
             foreach ([$logo, $light] as $src) {
                 ok(str_contains($after['/'][1], pathinfo($src, PATHINFO_FILENAME)), "логотип $src");

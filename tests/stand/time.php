@@ -194,7 +194,7 @@ test('time.dates', function () use ($zones, $zone, $utc) {
 });
 test('time.schema', function () use ($utc) {
     $id = Fixture::element('tm-schema', ['name' => 'Статья', 'published_at' => $utc('2026-10-01 00:30+03:00'), 'tree_id' => Fixture::$trees[Fixture::$site->id.'/blog']->id]);
-    $html = (new ReflectionMethod(skeeks\siteblocks\page\PagePart::class, 'schema'))->invoke(null, CmsContentElement::findOne($id), 'article');
+    $html = (new ReflectionMethod(skeeks\siteblocks\page\PagePart::class, 'article'))->invoke(null, CmsContentElement::findOne($id), 'article');
     ok(str_contains($html, '"datePublished":"2026-10-01T00:30:00+03:00"'), $html);
 });
 test('time.fields', function () use ($zones, $zone, $utc, $db) {
