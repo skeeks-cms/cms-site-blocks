@@ -18,7 +18,7 @@ TEST_ADMIN_ID=$(php -r '
     echo $admin;')
 export TEST_ADMIN_ID
 code=0
-run() { name=$1; shift; timeout 60 env "$@" > /tmp/n_$name 2>&1; result=$?; echo "--- $name: $(tail -1 /tmp/n_$name | cut -c1-200)"; [ $result = 0 ] || { head -3 /tmp/n_$name | cut -c1-400; code=1; }; }
+run() { name=$1; shift; timeout 60 env "$@" > /tmp/n_$name 2>&1; result=$?; echo "--- $name: $(tail -1 /tmp/n_$name | cut -c1-200)"; [ $result = 0 ] || { echo "FAIL  neighbors.$name: код $result"; head -3 /tmp/n_$name | cut -c1-400; code=1; }; }
 run text-patch php cms/tests/text-patch.php
 run image-preview-filter-class php cms/tests/image-preview-filter-class.php /app/new/vendor /app/new/vendor/skeeks/cms/src/controllers/ImagePreviewController.php
 run meta-text php cms/tests/meta-text.php

@@ -22,6 +22,9 @@ foreach (['page', 'other'] as $name) {
 }
 $content = skeeks\cms\models\CmsContent::findOne((int) $db->createCommand("SELECT content_id FROM {{%cms_content_element}} WHERE cms_site_id=6 AND active='Y' GROUP BY content_id ORDER BY COUNT(*) DESC LIMIT 1")->queryScalar());
 $theme = (int) $db->createCommand('SELECT id FROM {{%cms_theme}} WHERE cms_site_id=6 AND is_active=1')->queryScalar();
+// Тема здесь — настоящая тема сайта №6, и её история не бесконечна: 50 версий текста. Оставленное прогонами дошло бы до предела, и на нём упало бы испытание истории в ядре.
+$forget = fn () => $db->createCommand()->delete('{{%cms_site_revision}}', ['object_type' => 'cms_theme', 'object_id' => $theme, 'source' => 'api'])->execute();
+$forget();
 $db->createCommand('UPDATE {{%cms_site_view}} SET current_version_id=NULL WHERE cms_site_id=6 AND code IN ("sxr-btn","sxr-card")')->execute();
 $db->createCommand()->delete('{{%cms_site_view}}', ['cms_site_id' => 6, 'code' => ['sxr-btn', 'sxr-card']])->execute();
 exec('rm -rf /app/new/frontend/runtime/cache /app/new/frontend/web/uploads/site-blocks');
@@ -510,5 +513,6 @@ test('rest.queries', function () {
     ok($counts['new'] > 0 && $counts['new'] <= $counts['off'] && $counts['off'] <= $counts['base'], json_encode($counts));
 });
 $db->createCommand()->delete('{{%cms_tree}}', ['id' => array_values($pages)])->execute();
+$forget();
 exec('rm -rf /app/new/frontend/runtime/cache');
 finish();
