@@ -327,6 +327,12 @@ test('rcards.queries', function () use ($models, $brands, $sets, $lists, $fresh,
             $fresh();
             $count[] = queries(function () use ($source, $records) { SiteBlocks::listCards($source, $records); });
         }
+        // Второй показ готовых: состав решила тема, поэтому весь справочник не сверяется.
+        $all = $models($source, $many);
+        SiteBlocks::listCards($source, $all, true);
+        $fresh();
+        $second = queries(function () use ($source, $all) { SiteBlocks::listCards($source, $all, true); });
+        ok(count($second) <= 6 && !preg_grep('~SUM\(id|cms_site_view_version~', $second), "$source: ".implode("\n", $second));
         same(count($count[0]), count($count[1]), "$source: запросов поровну: ".implode("\n", $count[1]));
     }
 });
