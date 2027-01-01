@@ -120,6 +120,8 @@ $mutations = [
     'кавычки в тегах шаблона' => ['html/TemplateBlocks.php', "\$masked = self::masked(\$source);", '$masked = $source;', 'html', 'template.blocks'],
     // видимый текст
     'текст внутри template видим' => ['html/VisibleText.php', '} elseif ($hidden) {', '} elseif (false) {', 'html', 'visible.text'],
+    'соседние слова склеены' => ['html/VisibleText.php', "[' ', '']", "['', '']", 'html', 'visible.text'],
+    'слово разорвано на стыке тегов' => ['html/VisibleText.php', '+(?=\\p{Lu})~u', '+~u', 'html', 'visible.text'],
     'кусок слова — ответ' => ['html/VisibleText.php', 'self::isEdge($visible, $gaps, $at) && self::isEdge($visible, $gaps, $at + $size)', 'true', 'html', 'visible.answer'],
     'пробелы у знаков различаются' => ['html/VisibleText.php', '            $result .= $word;', '            $result .= $word." ";', 'html', 'visible.answer'],
     'ответ внутри вопроса' => ['html/VisibleText.php', '$clean = false;', '', 'html', 'visible.answer'],

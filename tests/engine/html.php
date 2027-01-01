@@ -207,7 +207,8 @@ test('css.line', fn () => same(3, CssCheck::error(".a{}\n/* 1 */\n@import \"x\";
 use skeeks\siteblocks\html\VisibleText;
 test('visible.text', function () {
     foreach (["<p>Два&nbsp;&amp; <b>три</b>,\n</p><p>четыре</p>" => 'Два & три, четыре', '<b>сло</b>во' => 'слово', 'а<br>б<td>в' => 'а б в', '<a title="скрыто" data-x="скрыто">1</a>' => '1', '1<!-- скрыто -->2' => '12', '1<script>скрыто</script><style>скрыто</style>' => '1',
-        '<template>скрыто<template>скрыто</template>скрыто</template>1' => '1', '<textarea>скрыто</textarea>1<noscript>скрыто</noscript>' => '1', '&lt;b&gt;' => '<b>', "1\u{200B} \u{2003}2" => '1 2'] as $html => $text) {
+        '<template>скрыто<template>скрыто</template>скрыто</template>1' => '1', '<textarea>скрыто</textarea>1<noscript>скрыто</noscript>' => '1', '&lt;b&gt;' => '<b>',
+        '<span>Плитка</span><span>Мозаика</span>' => 'Плитка Мозаика', '<span>Плитка</span><i></i><b>Клей</b>' => 'Плитка Клей', '<b>сло</b><i>во</i>' => 'слово', '<span>Мак</span>Дональдс' => 'МакДональдс', '<span>А</span><span>Б</span><span>В</span>' => 'АБВ', '<b>5</b><i>Звёзд</i>' => '5 Звёзд', "1\u{200B} \u{2003}2" => '1 2'] as $html => $text) {
         same($text, VisibleText::of($html), $html);
     }
 });

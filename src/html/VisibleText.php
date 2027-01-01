@@ -16,6 +16,9 @@ final class VisibleText
     /** Место вложенного блока: что там встанет, неизвестно, и найденный текст через него не проходит. */
     private const BREAK = "\x1E";
 
+    /** Стык двух соседних элементов. */
+    private const NEXT = "\x1F";
+
     private const SPACE = '[\s\x{200B}\p{Z}]';
     /** Одно и то же короткое слово в длинном тексте дальше искать незачем. */
     private const MAX_PLACES = 500;
@@ -24,14 +27,20 @@ final class VisibleText
     {
         $text = '';
         $hidden = 0;
+        $isClosed = false;
         foreach (HtmlLexer::tokens($html) as $token) {
             $name = $token['name'] ?? '';
+            // «<span>Плитка</span><span>Мозаика</span>» — два слова, а «<b>сло</b><i>во</i>» — одно: решает заглавная буква.
+            if ($isClosed && $token['type'] === 'open' && !$hidden) {
+                $text .= self::NEXT;
+            }
+            $isClosed = $token['type'] === 'close' || $isClosed && $token['type'] !== 'text';
             if ($name === 'template') {
                 $hidden = max(0, $hidden + ($token['type'] === 'open' ? 1 : -1));
             } elseif ($hidden) {
                 continue;
             } elseif ($token['type'] === 'text') {
-                $text .= str_replace(self::BREAK, ' ', html_entity_decode(substr($html, $token['start'], $token['end'] - $token['start']), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                $text .= str_replace([self::BREAK, self::NEXT], ' ', html_entity_decode(substr($html, $token['start'], $token['end'] - $token['start']), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             } elseif (str_starts_with($name, 'sx-')) {
                 $text .= self::BREAK;
             } elseif ($name !== '' && !isset(self::INLINE[$name])) {
@@ -39,7 +48,7 @@ final class VisibleText
             }
         }
 
-        return self::plain($text);
+        return self::plain(Pcre::replace(['~(?<=[\p{Ll}\p{N}])'.self::NEXT.'+(?=\p{Lu})~u', '~'.self::NEXT.'~u'], [' ', ''], mb_scrub($text, 'UTF-8')));
     }
 
     public static function plain(string $text): string
