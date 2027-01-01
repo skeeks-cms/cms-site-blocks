@@ -66,6 +66,9 @@ final class ViewService extends Service
         }
         if (($example = $this->text($arguments, 'example')) !== null) {
             $this->blocks()->anySource($code);
+            if (isset($this->pageExamples($code)[$example])) {
+                return ['source' => $code, 'example' => Examples::page($example), 'message' => "Сохраняйте по порядку через cms_view_draft_save: fragments, потом views с их source, потом саму страницу — purpose=page и source=$code. Ставит её cms_view_place_set с place=page и source=$code — всем или одной записи (record); всё вместе удобно собрать в один набор (change_set_id) и посмотреть до публикации. Лишний блок уберите. Новости и статьи бренда — ещё один блок: type=\"content\" с filter-<поле «Бренд магазина»>=\"current\", образец карточек — source=content, example=cards-grid."];
+            }
 
             $isScript = $this->access()->has(ChangeSets::SCRIPT);
 
@@ -117,9 +120,15 @@ final class ViewService extends Service
         $context = new SourceContext($this->site(), new BlockCache(new \yii\caching\ArrayCache, 60));
         $more = array_diff_key($owner->pageType(null, $context)->fields(), $this->blocks()->source($code)->type(null, $context)->fields());
 
-        return ['page' => ['message' => "Шаблон с purpose=page и source=$code выводит всю страницу между шапкой и подвалом: одна часть item, поля те же. Часть catalog — готовые фильтр, порядок, число, список и подгрузка, ставится одна. Блоки на ней понимают, что открыто: product brand=\"current\", content с filter-<поле-ссылка>=\"current\", exclude=\"current\"; записей нет — блок не выводится вместе с заголовком из обёртки. Назначают всем или одной записи (record): cms_view_place_set с place=page и source=$code.",
+        return ['page' => ['message' => "Шаблон с purpose=page и source=$code выводит всю страницу между шапкой и подвалом: одна часть item, поля те же. Часть catalog — готовые фильтр, порядок, число, список и подгрузка, ставится одна. Блоки на ней понимают, что открыто: product brand=\"current\", content с filter-<поле-ссылка>=\"current\", exclude=\"current\"; записей нет — блок не выводится вместе с заголовком из обёртки.".($code === 'collection' ? ' brand="current" и filter-<поле «Бренд магазина»>="current" на странице коллекции — её бренд.' : '')." Назначают всем или одной записи (record): cms_view_place_set с place=page и source=$code.",
             'fields' => array_map(fn ($type) => $type->label().' — '.$type->title, $more), 'parts' => $owner->partTag()::parts(),
-            'example' => ['item' => $owner->pageExample()]]];
+            'example' => ['item' => $owner->pageExample()]] + (($examples = $this->pageExamples($code)) ? ['examples' => $examples, 'examples_message' => "Готовая страница с её блоками и карточками — одним ответом: cms_view_source_get с source=$code и example=код"] : [])];
+    }
+
+    /** @return array<string, string> образцы страниц; источник без своих страниц (прежний магазин) их не предлагает */
+    private function pageExamples(string $code): array
+    {
+        return $code !== 'content' && SiteBlocks::arePagesEnabled() && $this->blocks()->pageSource($code) ? Examples::pages($code) : [];
     }
 
     public function list(array $arguments): array

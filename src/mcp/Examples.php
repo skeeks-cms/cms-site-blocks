@@ -13,11 +13,19 @@ final class Examples
         'dealer-brands' => ['title' => 'Дилеры карточками вместе с брендами: логотип или название, ссылка на бренд. Нужны поля записи: city, phone — текст, brands — «Бренд магазина», несколько значений (component_settings {"fieldElement": "selectMulti"})', 'source' => 'content', 'fragments' => []],
         'products-slider' => ['title' => 'Слайдер товаров: листается пальцем, колесом и клавишами, скрипта нет', 'source' => 'product', 'fragments' => ['product-card']],
         'products-grid' => ['title' => 'Сетка товаров с тем же фрагментом «карточка товара»', 'source' => 'product', 'fragments' => ['product-card']],
+        'products-more' => ['title' => 'Сетка товаров с кнопкой «Показать ещё»: порция равна limit блока. Такая же обёртка подходит и коллекциям, и записям', 'source' => 'product', 'fragments' => ['product-card']],
         'products-sale' => ['title' => 'Только товары со скидкой, вместе с заголовком: нет скидок — нет и его. Ставить с limit="60": выйдут те из отобранных, у которых скидка есть', 'source' => 'product', 'fragments' => ['product-card']],
         'collections-slider' => ['title' => 'Слайдер коллекций: листается пальцем, колесом и клавишами, скрипта нет', 'source' => 'collection', 'fragments' => ['collection-card']],
         'collections-grid' => ['title' => 'Сетка коллекций с тем же фрагментом «карточка коллекции»', 'source' => 'collection', 'fragments' => ['collection-card']],
         'brand-logos' => ['title' => 'Логотипы брендов ровной сеткой; у бренда без логотипа — название. Ставить с has="logo", если нужны только логотипы', 'source' => 'brand', 'fragments' => []],
         'shop-numbers' => ['title' => 'Показатели магазина: товары, бренды, коллекции, разделы со словами в нужной форме', 'source' => 'stats', 'fragments' => []],
+    ];
+    /** Страница бренда и коллекции: шаблоны блоков внутри неё и фрагменты этих блоков. */
+    private const PAGES = [
+        'brand-page' => ['title' => 'Страница бренда: крошки, логотип, разделы, коллекции и популярные товары этого бренда, каталог с фильтром, описание', 'source' => 'brand',
+            'views' => ['page-collections' => 'collection', 'page-products' => 'product'], 'fragments' => ['collection-card', 'product-card']],
+        'collection-page' => ['title' => 'Страница коллекции: крошки, фото, цена «от», характеристики, каталог с фильтром, описание, другие коллекции бренда', 'source' => 'collection',
+            'views' => ['page-collections' => 'collection'], 'fragments' => ['collection-card']],
     ];
     /** Шапка и подвал: шаблон, шаблоны блоков внутри него и части других пакетов, без которых он не опубликуется. */
     private const AREAS = [
@@ -44,7 +52,27 @@ final class Examples
         return ['code' => $code, 'title' => $example['title'], 'source' => $source, 'parts' => self::parts($code, $isScript),
             'also' => array_map(fn ($other) => ['title' => self::LIST[$other]['title'], 'parts' => self::parts($other, $isScript)], array_filter(array_combine($codes = array_keys(self::of($source)), $codes),
                 fn ($other) => $other !== $code && self::LIST[$other]['fragments'] === $example['fragments'])),
-            'fragments' => array_combine($example['fragments'], array_map(fn ($fragment) => ['purpose' => 'fragment', 'params' => json_decode((string) file_get_contents(self::folder($fragment).'/params.json'), true, 4, JSON_THROW_ON_ERROR), 'parts' => self::parts($fragment, $isScript)], $example['fragments']))];
+            'fragments' => self::fragments($example['fragments'], $isScript)];
+    }
+
+    /** @return array<string, string> код => что это: образцы страниц записей этого источника */
+    public static function pages(string $source): array
+    {
+        return array_map(fn ($page) => $page['title'], array_filter(self::PAGES, fn ($page) => $page['source'] === $source));
+    }
+
+    /** Образец страницы вместе со всем, без чего она не опубликуется. */
+    public static function page(string $code): array
+    {
+        $page = self::PAGES[$code];
+
+        return ['code' => $code, 'title' => $page['title'], 'purpose' => 'page', 'source' => $page['source'], 'parts' => self::parts($code, false), 'fragments' => self::fragments($page['fragments'], false),
+            'views' => array_combine(array_keys($page['views']), array_map(fn ($name) => ['source' => $page['views'][$name], 'parts' => self::parts($name, false)], array_keys($page['views'])))];
+    }
+
+    private static function fragments(array $codes, bool $isScript): array
+    {
+        return array_combine($codes, array_map(fn ($code) => ['purpose' => 'fragment', 'params' => json_decode((string) file_get_contents(self::folder($code).'/params.json'), true, 4, JSON_THROW_ON_ERROR), 'parts' => self::parts($code, $isScript)], $codes));
     }
 
     /** @return array<string, string> код => что это; образец, части которого на сайте нет, не предлагается */

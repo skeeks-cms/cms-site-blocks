@@ -1,0 +1,20 @@
+{% comment %} Вся страница между шапкой и подвалом. Товары коллекции с фильтром и подгрузкой выводит часть catalog; свой список вместо неё —
+<sx-block type="product" view="products-more" collection="current" limit="12">: образец products-more, кнопка «Показать ещё» в нём уже есть. {% endcomment %}
+<div class="collection-page container sx-container">
+  {% part "breadcrumbs", class: "collection-page__crumbs" %}
+  <div class="collection-page__head">
+    <div>
+      <h1>{{ item.name }}</h1>
+      <p>{% if item.brand %}Коллекция бренда <a href="{{ item.brand.url }}">{{ item.brand.name }}</a>. {% endif %}Товаров в магазине: {{ item.products_count | number }}</p>
+      {% if item.min_price %}<p class="collection-page__price">от {{ item.min_price }}</p>{% endif %}
+    </div>
+    {% if item.image %}<img src="{{ item.image | thumb: 640, 480 }}" alt="{{ item.name }}">{% endif %}
+  </div>
+  {% if item.features.size > 0 %}<dl class="collection-page__props">{% for feature in item.features %}<div><dt>{{ feature.name }}</dt><dd>{{ feature.value }}</dd></div>{% endfor %}</dl>{% endif %}
+</div>
+{% part "catalog" %}
+<div class="collection-page container sx-container">
+  {% if item.text %}<div class="collection-page__text"><h2>О коллекции</h2>{% part "text" %}</div>{% endif %}
+  <sx-block type="collection" view="page-collections" brand="current" exclude="current" limit="4"></sx-block>
+</div>
+{% part "schema" %}

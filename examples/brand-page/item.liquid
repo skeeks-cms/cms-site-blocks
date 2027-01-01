@@ -1,0 +1,17 @@
+{% comment %} Вся страница между шапкой и подвалом. Блоки знают открытый бренд: brand="current". Нечего показать — блок пропадает вместе с заголовком. {% endcomment %}
+<div class="brand-page container sx-container">
+  {% part "breadcrumbs", class: "brand-page__crumbs" %}
+  <div class="brand-page__head">
+    <div>
+      <h1>{{ item.name }}</h1>
+      <p>{% if item.country %}{{ item.country }}. {% endif %}Товаров в магазине: {{ item.products_count | number }}</p>
+    </div>
+    {% if item.logo %}<img src="{{ item.logo | thumb: 440, 320 }}" alt="{{ item.name }}">{% endif %}
+  </div>
+  {% if item.sections.size > 0 %}<ul class="brand-page__links">{% for link in item.sections %}<li><a href="{{ link.url }}" title="{{ link.title }}">{% if link.image %}<img src="{{ link.image | thumb: 72, 72 }}" alt="">{% endif %}{{ link.name }}</a></li>{% endfor %}</ul>{% endif %}
+  <sx-block type="collection" view="page-collections" brand="current" limit="4"></sx-block>
+  <sx-block type="product" view="page-products" brand="current" sort="popular" limit="8"></sx-block>
+</div>
+{% part "catalog" %}
+{% if item.text %}<div class="brand-page brand-page__text container sx-container"><h2>О бренде</h2>{% part "text" %}</div>{% endif %}
+{% part "schema" %}

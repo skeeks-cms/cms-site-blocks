@@ -341,6 +341,9 @@ test('opages.warnings', function () use ($places, $enterTheme, $brands, $sets, $
     ok(str_contains($said('brand', $brands['Гамма']), 'нет показанных товаров'), $said('brand', $brands['Гамма']));
     $enterTheme(['modules/shop/brand/view' => 'страница проекта']);
     ok(str_contains($said('brand'), 'modules/shop/brand/view.php') && $said('collection') === '', $said('brand'));
+    $enterTheme(['modules/shop/collection/_catalog' => 'каталог проекта']);
+    ok(str_contains($said('collection'), 'Часть «catalog» выводит файл проекта') && str_contains($said('collection'), 'modules/shop/collection/_catalog.php') && $said('brand') === '', $said('collection'));
+    $enterTheme(['modules/shop/brand/view' => 'страница проекта']);
     $module = Yii::$app->getModule('shop');
     $map = $module->controllerMap;
     $own = new class('brand', $module) extends skeeks\cms\shop\controllers\BrandController { public function actionView() {} };
@@ -392,6 +395,35 @@ test('opages.api', function () use ($offAll, $open, $brands, $sets, $site, $ente
     call('cms_view_place_set', ['source' => 'brand', 'view' => 'api-brand']);
     ok(is_string($open('brand', $brands['Бета'])), 'общий действует');
     Yii::$app->user->setIdentity(null);
+});
+test('opages.examples', function () use ($offAll, $open, $brands, $sets, $site, $enterTheme) {
+    // Как помощник: образец из ответа API сохраняется по порядку, ничего в нём не меняя, и публикуется набором.
+    $offAll();
+    $enterTheme();
+    person();
+    $set = newSet();
+    foreach (['brand' => 'brand-page', 'collection' => 'collection-page'] as $source => $code) {
+        $about = call('cms_view_source_get', ['source' => $source])['page'];
+        same([$code], array_keys($about['examples']), 'образец назван там же, где поля страницы');
+        $example = call('cms_view_source_get', ['source' => $source, 'example' => $code])['example'];
+        ok(!str_contains(json_encode($example), '"js"'), 'права на скрипты не нужно');
+        foreach ([...array_map(fn ($one) => $one, $example['fragments']), ...$example['views'], ...[$code => ['purpose' => 'page', 'source' => $source, 'parts' => $example['parts']]]] as $name => $one) {
+            $saved = call('cms_view_draft_save', ['code' => $name, 'change_set_id' => $set] + $one);
+            ok($saved['valid'] && !isset($saved['advice']), "$code, $name: ".json_encode($saved, 256));
+        }
+        call('cms_view_place_set', ['place' => 'page', 'source' => $source, 'view' => $code, 'change_set_id' => $set]);
+    }
+    $checked = call('cms_change_set_validate', ['change_set_id' => $set]);
+    ok($checked['valid'] && !$checked['warnings'], json_encode($checked, 256));
+    call('cms_change_set_publish', ['change_set_id' => $set, 'change_set_state' => setState($set)]);
+    Yii::$app->user->setIdentity(null);
+    $html = (string) $open('brand', $brands['Альфа']);
+    ok(str_contains($html, 'class="brand-page__crumbs"') && str_contains($html, 'Коллекции бренда') && str_contains($html, 'Популярные товары') && str_contains($html, 'Товар один') && str_contains($html, 'id="sx-own-catalog"') && str_contains($html, 'О бренде'), $html);
+    ok(!str_contains($html, '<sx-block'), 'блоки собраны');
+    $html = (string) $open('collection', $sets['Альфа']);
+    ok(str_contains($html, 'class="collection-page__crumbs"') && str_contains($html, '1 000') || str_contains(str_replace("\u{a0}", ' ', $html), 'от 1 000'), $html);
+    ok(!str_contains($html, 'Коллекции бренда'), 'других коллекций у бренда нет — нет и заголовка');
+    $offAll();
 });
 test('opages.sets', function () use ($offAll, $open, $brands, $sets, $enterTheme) {
     $offAll();

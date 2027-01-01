@@ -1,0 +1,3 @@
+.page-collections { margin: 36px 0; }
+.page-collections h2 { margin: 0 0 16px; font-size: 1.5rem; }
+.page-collections__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 24px; }
