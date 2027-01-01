@@ -66,6 +66,39 @@ final class CurrentPage
         return $record instanceof CmsContentElement ? new self('record', $record->cmsTree, $record) : new self('section', $record, null);
     }
 
+    /** Что открыто, коротко: для ключа порции. @return array{0: string, 1: int, 2: int} */
+    public function reference(): array
+    {
+        return [$this->kind, (int) $this->section?->id, (int) ($this->element ?? $this->record)?->id];
+    }
+
+    /**
+     * Та же страница по reference(). Раздел и запись проверяются заново: закрытая с тех пор страница уже не открыта.
+     *
+     * @return self|null null — страницы этому посетителю больше нет
+     */
+    public static function restore(array $reference, SourceContext $context): ?self
+    {
+        [$kind, $sectionId, $recordId] = $reference;
+        $section = $sectionId ? SectionRecords::visible($context)->andWhere([CmsTree::tableName().'.id' => $sectionId])->one() : null;
+        if ($sectionId && !$section) {
+            return null;
+        }
+        if (!$recordId) {
+            return new self($kind, $section, null);
+        }
+        if ($kind === 'record') {
+            $element = ContentRecords::visible(CmsContentElement::find(), $context, null)->andWhere([CmsContentElement::tableName().'.id' => $recordId])->one();
+
+            return $element ? new self($kind, $section, $element) : null;
+        }
+        $config = \Yii::$app->params['siteBlocks']['pageSources'][$kind] ?? null;
+        $owner = $config ? \Yii::createObject($config) : null;
+        $record = $owner?->recordById($recordId);
+
+        return $record && $record->is_active ? new self($kind, $section, null, $record, $owner) : null;
+    }
+
     /** Отличает одну страницу от другой в ключе кеша. */
     public function key(): string
     {

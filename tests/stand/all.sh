@@ -19,8 +19,9 @@ timeout 110 php tests/stand/run.php bfields > /tmp/r_bfields 2>&1 & p_bfields=$!
 timeout 110 php tests/stand/run.php cards > /tmp/r_cards 2>&1 & p_cards=$!
 timeout 110 php tests/stand/run.php rcards > /tmp/r_rcards 2>&1 & p_rcards=$!
 timeout 110 php tests/stand/run.php opages > /tmp/r_opages 2>&1 & p_opages=$!
+timeout 110 php tests/stand/run.php more > /tmp/r_more 2>&1 & p_more=$!
 timeout 110 php tests/stand/run.php sarea > /tmp/r_sarea 2>&1 || code=1
-wait $p_logos || code=1; wait $p_form || code=1; wait $p_lists || code=1; wait $p_kept || code=1; wait $p_product || code=1; wait $p_signed || code=1; wait $p_time || code=1; wait $p_hparts || code=1; wait $p_bfields || code=1; wait $p_cards || code=1; wait $p_rcards || code=1; wait $p_opages || code=1
+wait $p_logos || code=1; wait $p_form || code=1; wait $p_lists || code=1; wait $p_kept || code=1; wait $p_product || code=1; wait $p_signed || code=1; wait $p_time || code=1; wait $p_hparts || code=1; wait $p_bfields || code=1; wait $p_cards || code=1; wait $p_rcards || code=1; wait $p_opages || code=1; wait $p_more || code=1
 # Гонки — отдельно: им нужны свободные процессоры, иначе одновременности не выйдет.
 timeout 60 php tests/stand/run.php race > /tmp/r_race 2>&1 || code=1
 timeout 60 php tests/stand/run.php srace > /tmp/r_srace 2>&1 || code=1
@@ -70,8 +71,9 @@ timeout 200 env SX_JOBS=10 php tests/stand/mutate.php bfields > /tmp/r_mutate_bf
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php cards > /tmp/r_mutate_cards 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php rcards > /tmp/r_mutate_rcards 2>&1 || code=1
 timeout 200 env SX_JOBS=10 php tests/stand/mutate.php opages > /tmp/r_mutate_opages 2>&1 || code=1
+timeout 200 env SX_JOBS=10 php tests/stand/mutate.php more > /tmp/r_mutate_more 2>&1 || code=1
 timeout 200 env SX_JOBS=1 php tests/stand/mutate.php race > /tmp/r_mutate_race 2>&1 || code=1
 timeout 400 php tests/stand/mutate-preview.php > /tmp/r_mutate_preview 2>&1 || code=1
 timeout 300 php tests/stand/clean.php >> /tmp/r_clean 2>&1 || code=1
-for s in show attack links current fragments cache load processes api sets race assets crop core edges sections ssets admin search record same places area meta form lists logos sarea kept signed time product refs hparts bfields cards rcards srace prace opages migration neighbors composer pages records rest srest arest prest areas visitor whole forms dealers product_rest bench bench_list bench_record bench_area mutate mutate_sets mutate_record mutate_sections mutate_admin mutate_area mutate_sarea mutate_form mutate_list mutate_kept mutate_data mutate_meta mutate_product mutate_buttons mutate_signed mutate_time mutate_refs mutate_hparts mutate_bfields mutate_cards mutate_rcards mutate_opages mutate_race mutate_preview clean; do echo "=== $s"; cat /tmp/r_$s; done
+for s in show attack links current fragments cache load processes api sets race assets crop core edges sections ssets admin search record same places area meta form lists logos sarea kept signed time product refs hparts bfields cards rcards srace prace opages more migration neighbors composer pages records rest srest arest prest areas visitor whole forms dealers product_rest bench bench_list bench_record bench_area mutate mutate_sets mutate_record mutate_sections mutate_admin mutate_area mutate_sarea mutate_form mutate_list mutate_kept mutate_data mutate_meta mutate_product mutate_buttons mutate_signed mutate_time mutate_refs mutate_hparts mutate_bfields mutate_cards mutate_rcards mutate_opages mutate_more mutate_race mutate_preview clean; do echo "=== $s"; cat /tmp/r_$s; done
 exit $code

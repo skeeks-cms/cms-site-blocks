@@ -13,7 +13,7 @@ use skeeks\siteblocks\template\Type;
  * Показываются записи этого сайта, включённые, со сроком публикации «сейчас». Запись с собственным доступом
  * (is_access_check_element) — только тому, кому он выдан, и такой блок в общий кеш не попадает.
  */
-final class ContentSource implements SourceInterface, PageParams, CountedSource, CheckedParams
+final class ContentSource implements SourceInterface, PageParams, CountedSource, CheckedParams, PagedSource
 {
     use ListTrait;
 
@@ -104,8 +104,24 @@ final class ContentSource implements SourceInterface, PageParams, CountedSource,
 
     public function load(array $params, SourceContext $context): ItemList
     {
-        $contentId = ContentTypes::get($params['content'], $context)['id'];
-        $rows = ContentRecords::rows($this->cut($this->select($params, $context), $params)->select(ContentRecords::columns($context, ''))->all(), $contentId, $context, '');
+        return $this->listOf($this->cut($this->select($params, $context), $params)->select(ContentRecords::columns($context, ''))->all(), $params, $context);
+    }
+
+    public function ids(array $params, SourceContext $context): array
+    {
+        return array_map('intval', $this->cut($this->select($params, $context), $params)->select(CmsContentElement::tableName().'.id')->column());
+    }
+
+    public function loadIds(array $ids, array $params, SourceContext $context): ItemList
+    {
+        $models = $ids ? $this->select($params, $context)->andWhere([CmsContentElement::tableName().'.id' => $ids])->orderBy([])->select(ContentRecords::columns($context, ''))->indexBy('id')->all() : [];
+
+        return $this->listOf(array_values(array_filter(array_map(fn ($id) => $models[$id] ?? null, $ids))), $params, $context);
+    }
+
+    private function listOf(array $models, array $params, SourceContext $context): ItemList
+    {
+        $rows = ContentRecords::rows($models, ContentTypes::get($params['content'], $context)['id'], $context, '');
 
         return new ItemList(array_values($rows), array_map(fn ($id) => "content_element:$id", array_keys($rows)), ContentRecords::nextChange($context),
             isset($params['schema']) ? $this->questions($rows, $context) : []);

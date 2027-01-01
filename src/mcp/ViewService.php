@@ -19,8 +19,10 @@ use skeeks\siteblocks\source\ContentRecords;
 use skeeks\siteblocks\source\CurrentPage;
 use skeeks\siteblocks\page\MoreParts;
 use skeeks\siteblocks\source\HtmlSourceInterface;
+use skeeks\siteblocks\source\PagedSource;
 use skeeks\siteblocks\source\SectionRecords;
 use skeeks\siteblocks\source\SourceContext;
+use skeeks\siteblocks\source\SourceInterface;
 use skeeks\siteblocks\template\liquid\element\AreaPartTag;
 use skeeks\siteblocks\template\liquid\element\BlockPartTag;
 use skeeks\siteblocks\template\liquid\element\PartTag;
@@ -85,10 +87,24 @@ final class ViewService extends Service
             'functions' => $functions,
             'example' => ['item' => '<article class="card"><a href="{{ item.url }}">{{ item.name }}</a></article>', 'wrapper' => '<div class="cards">{{ items }}</div>',
                 'block' => "<sx-block type=\"$code\" view=\"КОД\"></sx-block>"],
-        ] + (Examples::of($code) ? ['examples' => Examples::of($code)] : []) + (in_array($code, ['content', 'section', 'contacts'], true) ? ['wrapper_parts' => ['message' => 'Готовые части ставятся в обёртку (wrapper), каждая — один раз. Скрипт у них свой, права cms.view.script не нужно. С ними limit — до 200.',
-            'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => $code === 'contacts' ? ['map' => ['class' => null]] : BlockPartTag::PARTS, 'example' => $code === 'contacts' ? '<div>{% part "map" %}{{ items }}</div>' : '<div>{% part "choices", field: "city" %}{% part "map", point: "coords" %}<div class="cards">{{ items }}</div></div>']] : []) + ($code !== 'content' ? [] : ['page' => ['message' => 'Шаблон с purpose=page выводит всю страницу записи между шапкой и подвалом: одна часть item, поля те же и ещё item.faq. Назначается местом: cms_view_place_set.',
+        ] + (Examples::of($code) ? ['examples' => Examples::of($code)] : []) + (($wrapperParts = self::wrapperParts($code, $this->blocks()->source($code))) ? ['wrapper_parts' => ['message' => 'Готовые части ставятся в обёртку (wrapper), каждая — один раз. Скрипт у них свой, права cms.view.script не нужно. С map и choices limit — до 200.'.(isset($wrapperParts['more']) ? ' more — кнопка «Показать ещё»: порция равна limit, всего до '.SiteBlocks::MORE_ITEMS.' записей; в слайдере и с блоком в карточке не ставится.' : ''),
+            'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => $wrapperParts, 'example' => match (true) {
+                $code === 'contacts' => '<div>{% part "map" %}{{ items }}</div>',
+                isset($wrapperParts['map']) => '<div>{% part "choices", field: "city" %}{% part "map", point: "coords" %}<div class="cards">{{ items }}</div>{% part "more", label: "Показать ещё" %}</div>',
+                default => '<div><div class="cards">{{ items }}</div>{% part "more", label: "Показать ещё" %}</div>',
+            }]] : []) + ($code !== 'content' ? [] : ['page' => ['message' => 'Шаблон с purpose=page выводит всю страницу записи между шапкой и подвалом: одна часть item, поля те же и ещё item.faq. Назначается местом: cms_view_place_set.',
             'fields' => array_map(fn ($type) => $type->label().' — '.$type->title, ContentRecords::ownFields()), 'faq' => ['question', 'answer'], 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => PartTag::PARTS,
             'example' => ['item' => $this->blocks()->pageSource('content')->pageExample()]]]) + $this->ownPages($code);
+    }
+
+    /** @return array<string, array<string, string|null>> какие готовые части ставятся в обёртку шаблона этого источника */
+    private static function wrapperParts(string $code, SourceInterface $source): array
+    {
+        return match (true) {
+            $code === 'contacts' => ['map' => ['class' => null]],
+            in_array($code, ['content', 'section'], true) => BlockPartTag::PARTS,
+            default => $source instanceof PagedSource ? ['more' => BlockPartTag::PARTS['more']] : [],
+        };
     }
 
     /** Страница бренда или коллекции своим шаблоном: чего в ней больше, чем в карточке. */

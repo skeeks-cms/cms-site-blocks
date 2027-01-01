@@ -7,7 +7,7 @@ use skeeks\siteblocks\template\Type;
 use yii\base\Theme;
 
 /** Разделы сайта карточками: услуги, направления, категории. Только действующие. */
-final class SectionSource implements SourceInterface, CountedSource, CheckedParams, RecordSource
+final class SectionSource implements SourceInterface, CountedSource, CheckedParams, RecordSource, PagedSource
 {
     use ListTrait;
 
@@ -67,6 +67,18 @@ final class SectionSource implements SourceInterface, CountedSource, CheckedPara
     public function load(array $params, SourceContext $context): ItemList
     {
         return $this->listOf($this->cut($this->select($params, $context), $params)->select(SectionRecords::columns($context, self::PATHS))->all(), $context);
+    }
+
+    public function ids(array $params, SourceContext $context): array
+    {
+        return array_map('intval', $this->cut($this->select($params, $context), $params)->select(CmsTree::tableName().'.id')->column());
+    }
+
+    public function loadIds(array $ids, array $params, SourceContext $context): ItemList
+    {
+        $trees = $ids ? $this->select($params, $context)->andWhere([CmsTree::tableName().'.id' => $ids])->orderBy([])->select(SectionRecords::columns($context, self::PATHS))->indexBy('id')->all() : [];
+
+        return $this->listOf(array_values(array_filter(array_map(fn ($id) => $trees[$id] ?? null, $ids))), $context);
     }
 
     public function loadRecords(array $records, SourceContext $context): ItemList

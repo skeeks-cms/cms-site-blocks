@@ -10,7 +10,7 @@ namespace skeeks\siteblocks\source;
  * Показ из кеша спрашивает только signature(). Сборка идёт на снимке базы (cache\Snapshot): cache(), visible() или ids(), signature() и loadIds() видят одно
  * состояние, поэтому изменение посреди сборки в готовый блок не попадает, даже если оно ушло и вернулось.
  */
-interface SignedSource
+interface SignedSource extends PagedSource
 {
     /**
      * Перед сборкой, до снимка базы: завести то, что расчёт завёл бы сам (запись покупателя), и забыть запомненный вид посетителя — cache() спросят ещё раз.

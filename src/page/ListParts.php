@@ -3,11 +3,13 @@ namespace skeeks\siteblocks\page;
 
 use skeeks\siteblocks\assets\PartChoicesAsset;
 use skeeks\siteblocks\assets\PartMapAsset;
+use skeeks\siteblocks\assets\PartMoreAsset;
 use skeeks\siteblocks\html\SectionHtml;
 use skeeks\siteblocks\source\ContactsSource;
 use skeeks\siteblocks\source\ContentSource;
 use skeeks\siteblocks\source\ContentTypes;
 use skeeks\siteblocks\source\ItemList;
+use skeeks\siteblocks\source\PagedSource;
 use skeeks\siteblocks\source\Properties;
 use skeeks\siteblocks\source\SectionSource;
 use skeeks\siteblocks\source\SourceContext;
@@ -16,7 +18,7 @@ use skeeks\siteblocks\template\liquid\OutputNode;
 use yii\web\View;
 
 /**
- * Готовые части обёртки блока: карта и кнопки выбора. Собираются из тех же записей, что и список, поэтому лишнего не покажут: чего посетителю
+ * Готовые части обёртки блока: карта, кнопки выбора и «Показать ещё». Собираются из тех же записей, что и список, поэтому лишнего не покажут: чего посетителю
  * нельзя, того нет и в записях. Всё из данных экранируется здесь.
  *
  * Классы sx-part-…, признаки data-sx-…, событие sx:block:update и переменная --sx-map-height — договор с авторами.
@@ -25,7 +27,14 @@ final class ListParts
 {
     private const CHOICES = ['string', 'enum', 'content', 'section', 'link'];
     /** Подписи на языке сайта; для остальных языков — английские. */
-    private const LABELS = ['ru' => ['all' => 'Все', 'map' => 'Карта'], 'en' => ['all' => 'All', 'map' => 'Map']];
+    private const LABELS = [
+        'ru' => ['all' => 'Все', 'map' => 'Карта', 'more' => 'Показать ещё', 'loading' => 'Загрузка…', 'added' => 'Загружено ещё: {n}', 'fit' => 'Загружено ещё: {n}, подходит: {m}', 'end' => 'Больше ничего нет',
+            'failed' => 'Не получилось загрузить. Попробуйте ещё раз', 'reload' => 'Список обновился. Обновить страницу', 'draft' => 'В просмотре черновика кнопка не работает: следующие записи загрузятся на сайте'],
+        'en' => ['all' => 'All', 'map' => 'Map', 'more' => 'Show more', 'loading' => 'Loading…', 'added' => 'Loaded more: {n}', 'fit' => 'Loaded more: {n}, matching: {m}', 'end' => 'Nothing more to show',
+            'failed' => 'Could not load. Please try again', 'reload' => 'The list has changed. Reload the page', 'draft' => 'The button does not work in a draft preview: more items will load on the site'],
+    ];
+    /** По чему видно слайдер: порция встала бы за краем, где её никто не ищет. */
+    private const SLIDER = ['css' => '~scroll-snap-type~i', 'wrapper' => '~\bdata-slider\b|class="[^"]*\b(slider|carousel|swiper|slick|splide|glide|owl-)~i'];
     private const SERVICE = 'https://api-maps.yandex.ru/2.1/';
 
     /**
@@ -51,6 +60,10 @@ final class ListParts
         $properties = self::properties($source, $params, $context);
         $known = $uses = $notices = [];
         foreach ($parts as $name => $args) {
+            if ($name === 'more') {
+                $source instanceof PagedSource ? $known[$name] = $args : $notices[] = ['part.source', self::NOT_PAGED];
+                continue;
+            }
             [$field, $problem] = self::field($name, $args, $source, $properties, true);
             if ($problem) {
                 $notices[] = [$problem[0], $problem[1].". Список показан без части «{$name}»"];
@@ -84,12 +97,36 @@ final class ListParts
         $problems = [];
         foreach ($partArgs as $name => $places) {
             foreach ($places as $args) {
+                if ($name === 'more') {
+                    $problem = match (true) {
+                        !$source instanceof PagedSource => ['part.source', self::NOT_PAGED],
+                        isset($params['ids'], $params['limit']) && count($params['ids']) <= $params['limit'] + ($params['skip'] ?? 0) => ['part.more.ids', 'Часть «more» не нужна: все записи из ids уже выводятся первой порцией. Уменьшите limit или уберите часть'],
+                        default => null,
+                    };
+                    $problem and $problems[implode($problem)] = $problem;
+                    continue;
+                }
                 $problem = self::field($name, $args, $source, $properties, $isExact)[1];
                 $problem and $problems[implode($problem)] = $problem;
             }
         }
 
         return array_values($problems);
+    }
+
+    private const NOT_PAGED = 'Часть «more» работает с источниками content, product, brand, collection и section';
+
+    /** Чем шаблон не годится для «Показать ещё». @return list<array{0: string, 1: string}> */
+    public static function moreProblems(array $parts, bool $hasBlocks): array
+    {
+        $wrapper = (string) ($parts['wrapper'] ?? '');
+
+        return array_values(array_filter([
+            $hasBlocks ? ['part.more.block', 'Часть «more»: в карточке стоит блок <sx-block>, а в порции карточек блоков не бывает. Поставьте его в обёртку'] : null,
+            substr_count(\skeeks\siteblocks\Pcre::replace('~\s+~', '', $wrapper), '{{items}}') > 1 ? ['part.more.items', 'Часть «more»: элементы {{ items }} выводятся один раз, иначе непонятно, куда встанет порция'] : null,
+            \skeeks\siteblocks\Pcre::match(self::SLIDER['css'], (string) ($parts['css'] ?? '')) || \skeeks\siteblocks\Pcre::match(self::SLIDER['wrapper'], $wrapper)
+                ? ['part.more.slider', 'Часть «more» в слайдере не ставится: порция встала бы за его краем. Сделайте сетку или дайте ссылку на раздел'] : null,
+        ]));
     }
 
     private static function properties(SourceInterface $source, array $params, SourceContext $context): ?Properties
@@ -128,15 +165,55 @@ final class ListParts
         };
     }
 
-    /** Часть для этих записей; null — показывать нечего: ни одной точки или выбирать не из чего. */
-    public function html(string $name, ItemList $list): ?PartHtml
+    public function has(string $name): bool
+    {
+        return isset($this->parts[$name]);
+    }
+
+    /**
+     * Часть для этих записей; null — показывать нечего: ни одной точки или выбирать не из чего.
+     *
+     * @param bool $isMore записи ещё придут: место для точек и кнопок остаётся, даже если пока оно пустое
+     */
+    public function html(string $name, ItemList $list, bool $isMore = false): ?PartHtml
     {
         if (!isset($this->parts[$name])) {
             return null;
         }
-        $html = $name === 'map' ? $this->map($this->parts[$name], $list) : $this->choices($this->parts[$name], $list);
+        if ($name === 'more') { // сама кнопка — при показе: в её ключе открытая страница
+            return $isMore ? new PartHtml($name, json_encode($this->parts[$name], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) : null;
+        }
+        $html = $name === 'map' ? $this->map($this->parts[$name], $list, $isMore) : $this->choices($this->parts[$name], $list, $isMore);
 
         return $html === '' ? null : new PartHtml($name, $html);
+    }
+
+    /** Чем дополнить выбор и карту, когда пришла порция. @return array{choices?: list<array{0: string, 1: string, 2: int|null, 3: list<int>}>, map?: list<array>} */
+    public function added(ItemList $list): array
+    {
+        return array_filter([
+            'choices' => isset($this->parts['choices']) ? array_map(fn ($key, $group) => [$key, $group['label'], $group['order'], array_keys($group['ids'])], array_keys($groups = $this->groups($this->parts['choices'], $list)), $groups) : [],
+            'map' => isset($this->parts['map']) ? $this->points($this->parts['map'], $list) : [],
+        ]);
+    }
+
+    /**
+     * @param string|null $key ключ порции; null — кнопка видна, но не работает: просмотр
+     */
+    public static function button(array $args, ?string $key, string $url): string
+    {
+        $words = [];
+        foreach (['loading', 'added', 'fit', 'end', 'failed', 'reload'] as $word) {
+            $words[$word] = self::word($word);
+        }
+        $live = $key === null ? ' aria-disabled="true"' : '';
+        // Причина — видимым текстом: скрипта в таком просмотре может и не быть.
+        $why = $key === null ? ' data-sx-problem>'.self::encode(self::word('draft')) : '>';
+        $data = $key === null ? '' : ' data-sx-more="'.self::encode($key).'" data-sx-more-url="'.self::encode($url).'" data-sx-words="'.self::encode(json_encode($words, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)).'"';
+
+        // Без скрипта кнопка ничего не загрузит, поэтому её и не видно.
+        return '<div'.self::attributes('sx-part-more', $args).' data-sx-part="more"'.$data.'><button type="button" class="sx-part-more__button"'.$live.'>'.self::encode($args['label'] ?? self::word('more')).'</button>'
+            .'<span class="sx-part-more__status" role="status" aria-live="polite"'.$why.'</span><noscript><style>.sx-part-more{display:none}</style></noscript></div>';
     }
 
     /** Номер записи из признака её карточки: content_element:90. */
@@ -145,7 +222,8 @@ final class ListParts
         return (int) substr($origin, strrpos($origin, ':') + 1);
     }
 
-    private function choices(array $args, ItemList $list): string
+    /** Значения поля по порядку кнопок. @return array<string, array{label: string, order: int|null, ids: array<int, true>}> */
+    private function groups(array $args, ItemList $list): array
     {
         $about = $this->properties->about($args['field']);
         $groups = [];
@@ -160,24 +238,38 @@ final class ListParts
                 }
             }
         }
-        if (count($groups) < 2) {
-            return '';
+        if (!$groups) {
+            return [];
         }
         $order = $about['kind'] === 'enum' ? array_flip($this->properties->options($args['field'])) : [];
         $collator = class_exists(\Collator::class) ? \Collator::create(\Yii::$app->language) : null;
         uasort($groups, fn ($a, $b) => ($order[$a['label']] ?? PHP_INT_MAX) <=> ($order[$b['label']] ?? PHP_INT_MAX)
             ?: ($collator ? (int) $collator->compare($a['label'], $b['label']) : strcmp(mb_strtolower($a['label']), mb_strtolower($b['label']))));
-        $button = fn (string $label, string $ids, bool $isOn) => '<button type="button" class="sx-part-choices__button" data-sx-choice="'.$ids.'" aria-pressed="'.($isOn ? 'true' : 'false').'">'.self::encode($label).'</button>';
+
+        return array_map(fn ($group) => $group + ['order' => $order[$group['label']] ?? null], $groups);
+    }
+
+    private function choices(array $args, ItemList $list, bool $isMore): string
+    {
+        $about = $this->properties->about($args['field']);
+        $groups = $this->groups($args, $list);
+        if (count($groups) < 2 && !$isMore) {
+            return '';
+        }
+        // По этим признакам порция находит свою кнопку и место для новой.
+        $more = fn (string|int $key, ?int $order) => $isMore ? ' data-sx-choice-key="'.self::encode((string) $key).'"'.($order === null ? '' : " data-sx-choice-order=\"$order\"") : '';
+        $button = fn (string $label, string $ids, bool $isOn, string $more = '') => '<button type="button" class="sx-part-choices__button" data-sx-choice="'.$ids.'" aria-pressed="'.($isOn ? 'true' : 'false').'"'.$more.'>'.self::encode($label).'</button>';
         $html = $button($args['label'] ?? self::word('all'), '*', true);
-        foreach ($groups as $group) {
-            $html .= $button($group['label'], implode(',', array_keys($group['ids'])), false);
+        foreach ($groups as $key => $group) {
+            $html .= $button($group['label'], implode(',', array_keys($group['ids'])), false, $more($key, $group['order']));
         }
 
         // Без скрипта кнопки ничего не меняют, поэтому их и не видно.
-        return '<div'.self::attributes('sx-part-choices', $args).' data-sx-part="choices" role="group" aria-label="'.self::encode($about['name']).'">'.$html.'<noscript><style>.sx-part-choices{display:none}</style></noscript></div>';
+        return '<div'.self::attributes('sx-part-choices', $args).' data-sx-part="choices" role="group" aria-label="'.self::encode($about['name']).'"'.(count($groups) < 2 ? ' hidden' : '').'>'.$html.'<noscript><style>.sx-part-choices{display:none}</style></noscript></div>';
     }
 
-    private function map(array $args, ItemList $list): string
+    /** @return list<array{0: int|null, 1: float, 2: float, 3: string, 4: string|null}> */
+    private function points(array $args, ItemList $list): array
     {
         $points = [];
         $add = function (?int $id, mixed $lat, mixed $lng, string $name, ?string $url) use (&$points): void {
@@ -197,7 +289,14 @@ final class ListParts
                 $add(self::id($list->origins[$i]), $point['lat'], $point['lng'], (string) $item['name'], $item['url']);
             }
         }
-        if (!$points) {
+
+        return $points;
+    }
+
+    private function map(array $args, ItemList $list, bool $isMore): string
+    {
+        $points = $this->points($args, $list);
+        if (!$points && !$isMore) {
             return '';
         }
         $json = json_encode($points, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
@@ -249,8 +348,8 @@ final class ListParts
         if (!$view instanceof View) {
             return;
         }
-        if ($name === 'choices') {
-            PartChoicesAsset::register($view);
+        if ($name !== 'map') {
+            $name === 'more' ? PartMoreAsset::register($view) : PartChoicesAsset::register($view);
 
             return;
         }

@@ -14,7 +14,7 @@ final class AreaPartTag extends PartTag
     ];
     protected const ELSEWHERE = [
         'text' => self::RECORD, 'breadcrumbs' => self::RECORD.': путь — часть страницы, а шапка одна на все', 'schema' => self::RECORD, 'catalog' => self::RECORDS,
-        'map' => self::WRAPPER, 'choices' => self::WRAPPER,
+        'map' => self::WRAPPER, 'choices' => self::WRAPPER, 'more' => self::WRAPPER,
         'cart' => self::SHOP, 'favorites' => self::SHOP, 'favorite' => self::SHOP, 'compare' => self::SHOP, 'basket' => self::SHOP, 'wishlist' => self::SHOP, 'comparison' => self::SHOP,
     ];
     private const RECORD = 'ставится только в шаблоне страницы записи';

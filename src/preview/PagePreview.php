@@ -14,6 +14,7 @@ use yii\db\Connection;
 use yii\mail\BaseMailer;
 use yii\mail\MailEvent;
 use yii\web\Application;
+use yii\web\Request;
 use yii\web\Response;
 
 /**
@@ -41,7 +42,9 @@ final class PagePreview
         $token = $_GET[PreviewLink::PARAM];
         $request = $app->request;
         $link = null;
-        if (is_string($token) && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $request->getMethod() === 'GET') {
+        // Порцию блока просят методом POST: записать она ничего не может, база здесь только для чтения.
+        $method = self::isMore($request) ? 'POST' : 'GET';
+        if (is_string($token) && ($_SERVER['REQUEST_METHOD'] ?? '') === $method && $request->getMethod() === $method) {
             try {
                 $site = $app->skeeks->site;
                 $link = $site ? PreviewLink::verify($token, (string) $request->getUrl(), (int) $site->id) : null;
@@ -63,6 +66,13 @@ final class PagePreview
             $app->response->data = $error instanceof \DomainException ? $error->getMessage() : 'Предпросмотр не открывается: база сайта не перешла в режим «только чтение», а без него черновики показывать нельзя.';
             $app->end();
         }
+    }
+
+    private static function isMore(Request $request): bool
+    {
+        $path = static fn (string $url) => trim((string) parse_url($url, PHP_URL_PATH), '/');
+
+        return $path((string) $request->getUrl()) === $path(SiteBlocks::moreAddress());
     }
 
     /** Всё, чем запрос связан с посетителем и с другими запросами. */
@@ -154,7 +164,8 @@ final class PagePreview
 
         $definition = $app->getComponents()['siteBlocks'] ?? SiteBlocks::class;
         $definition = is_array($definition) ? $definition : ['class' => is_string($definition) ? $definition : SiteBlocks::class];
-        $app->set('siteBlocks', ['isolated' => true, 'sandbox' => $sandbox, 'at' => $link->at, 'drafts' => $drafts->views, 'placeDrafts' => $drafts->places, 'sectionDrafts' => $drafts->sections, 'orderDrafts' => $drafts->orders] + $definition);
+        $app->set('siteBlocks', ['isolated' => true, 'sandbox' => $sandbox, 'at' => $link->at, 'drafts' => $drafts->views, 'placeDrafts' => $drafts->places, 'sectionDrafts' => $drafts->sections, 'orderDrafts' => $drafts->orders,
+            'moreUrl' => PreviewLink::sign($set, SiteBlocks::moreAddress(), $link->at)] + $definition);
         // Создан сразу: страница без единого блока иначе взяла бы общие CSS и JS с сайта, а не из набора.
         $app->get('siteBlocks');
         $drafts->themes() and self::theme($app, $drafts->themes());

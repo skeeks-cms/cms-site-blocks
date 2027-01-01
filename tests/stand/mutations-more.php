@@ -1,0 +1,56 @@
+<?php
+/** Намеренные поломки «Показать ещё». */
+$SB = 'SiteBlocks.php';
+$MK = 'more/MoreKey.php';
+$MC = 'controllers/MoreController.php';
+$LP = 'page/ListParts.php';
+$CUR = 'source/CurrentPage.php';
+
+return [
+    'ещё: подпись не сверяется' => [$MK, '|| !hash_equals(self::signature($m[1], $siteId, $secret), $m[2])', '', 'more', 'more.key'],
+    'ещё: сайта нет в подписи' => [$MK, "hash_hmac('sha256', \"\$siteId.\$data\", \$secret, true)", "hash_hmac('sha256', \$data, \$secret, true)", 'more', 'more.key'],
+    'ещё: срок не проверяется' => [$MK, '$until > ($now ?? time())', 'true', 'more', 'more.key'],
+    'ещё: ключ новый с каждым показом' => [$MK, '(intdiv($now ?? time(), self::SECONDS) + 2) * self::SECONDS', '($now ?? time()) + 2 * self::SECONDS', 'more', 'more.key'],
+    'ещё: база не входит в секрет' => [$MK, '(string) $db->password]', "'']", 'more', 'more.key'],
+    'ещё: подпись пустым секретом' => [$MK, "return \$key === '' ? null :", 'return false ? null :', 'more', 'more.key'],
+    'ещё: метод запроса любой' => [$MC, "(\$_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !\$request->isPost", 'false', 'more', 'more.request'],
+    'ещё: ответ хранится' => [$MC, "'private, no-store, max-age=0'", "'public, max-age=600'", 'more', 'more.request'],
+    'ещё: ответ в поиске' => [$MC, "'noindex, nofollow'", "'all'", 'more', 'more.request'],
+    'ещё: длинный перечень принят' => [$MC, 'count($ids) <= SiteBlocks::MORE_SHOWN && ', '', 'more', 'more.request'],
+    'ещё: повтор в перечне принят' => [$MC, ' && count($ids) === count(array_unique($ids))', '', 'more', 'more.request'],
+    'ещё: номер порции любой' => [$MC, "'~^[1-9]\\d{0,2}$~D'", "'~~'", 'more', 'more.request'],
+    'ещё: предела записей нет' => [$SB, 'min($params[\'limit\'] * $portions, self::MORE_ITEMS - $offset)', '$params[\'limit\'] * $portions', 'more', 'more.limit'],
+    'ещё: причина сбоя в ответе' => [$MC, 'return $this->answer(503);', "return \$this->answer(503, ['error' => \$error->getMessage()]);", 'more', 'more.error'],
+    'ещё: сбой как отказ' => [$MC, 'return $this->answer(503);', 'return $this->answer(410);', 'more', 'more.error'],
+    'ещё: кнопка всегда' => [$SB, '$isMore = $hasMore && count($list->items) > $params[\'limit\'];', '$isMore = $hasMore;', 'more', 'more.button'],
+    'ещё: лишняя запись показана' => [$SB, '$list = $isMore ? self::first($list, $params[\'limit\']) : $list;', '', 'more', 'more.button'],
+    'ещё: лишний товар показан' => [$SB, '$ids = $isMore ? array_slice($ids, 0, $params[\'limit\']) : $ids;', '', 'more', 'more.walk'],
+    'ещё: смещение вместо перечня' => [$SB, '$rest = array_values(array_diff($all, $shown));', '$rest = array_slice($all, count($shown));', 'more', 'more.change'],
+    'ещё: проданное не отсеяно' => [$SB, 'array_values(array_intersect($next, $signed->visible($next, [\'limit\' => self::MORE_ITEMS + 1] + $params, $context)))', '$next', 'more', 'more.change'],
+    'ещё: порядок порции потерян' => ['source/ContentSource.php', 'array_map(fn ($id) => $models[$id] ?? null, $ids)', '$models', 'more', 'more.walk'],
+    'ещё: номер по порядку сначала' => [$SB, "'index' => \$offset + \$i + 1", "'index' => \$i + 1", 'more', 'more.same'],
+    'ещё: последней нет' => [$SB, "'last' => !\$isMore && \$i === \$count - 1", "'last' => \$isMore", 'more', 'more.same'],
+    'ещё: страница забыта' => [$SB, "\$isAboutPage || \$facts['page'] || \$facts['section'] ? \$page : null", 'null', 'more', 'more.page'],
+    'ещё: закрытая запись открыта' => [$CUR, "return \$element ? new self(\$kind, \$section, \$element) : null;", "return new self(\$kind, \$section, \$element ?? CmsContentElement::findOne(\$recordId));", 'more', 'more.page'],
+    'ещё: закрытый раздел открыт' => [$CUR, 'if ($sectionId && !$section) {', 'if (false) {', 'more', 'more.page'],
+    'ещё: выключенный бренд открыт' => [$CUR, 'return $record && $record->is_active ?', 'return $record ?', 'more', 'more.page'],
+    'ещё: редакция не сверяется' => [$SB, '!hash_equals(self::moreMark($view, $facts), $key->mark)', 'false', 'more', 'more.template'],
+    'ещё: редакция фрагмента забыта' => [$SB, "json_encode([\$view['version'], \$facts['fragments']], JSON_THROW_ON_ERROR)", "json_encode([\$view['version']], JSON_THROW_ON_ERROR)", 'more', 'more.template'],
+    'ещё: стили только показанных' => [$SB, "\$isMore ? array_map('strval', array_keys(\$facts['fragments'])) : array_keys(\$fragments)", 'array_keys($fragments)', 'more', 'more.template'],
+    'ещё: вышедший срок блока' => [$SB, "if (!\$page || !Period::isOpen(", "if (!\$page || false && !Period::isOpen(", 'more', 'more.template'],
+    'ещё: подпись порции не сверяется' => [$SB, "if (\$entry && (!\$signed || \$entry['signature'] === \$signed->signature(\$ids, \$params, \$context))) {", 'if ($entry) {', 'more', 'more.cache'],
+    'ещё: выдуманный номер сдвигает счёт' => [$SB, '$shown = array_values(array_intersect($all, $shown));', '', 'more', 'more.request'],
+    'ещё: ключ лежит в готовом блоке' => [$SB, "        \$key = (new MoreKey(\$tag->attributes, \$page?->reference(), \$mark))->sign((int) \$context->site->id);", "        \$key = \Yii::\$app->cache->getOrSet(['old-key', \$tag->attributes, \$mark], fn () => (new MoreKey(\$tag->attributes, \$page?->reference(), \$mark))->sign((int) \$context->site->id));", 'more', 'more.key'],
+    'ещё: о пределе автору не сказано' => [$SB, '$total > self::MORE_ITEMS and $advice[] =', 'false and $advice[] =', 'more', 'more.limit'],
+    'ещё: кнопка просмотра молчит' => [$LP, "' data-sx-problem>'.self::encode(self::word('draft'))", "'>'", 'more', 'more.preview'],
+    'ещё: хранится что угодно' => [$SB, "\$isKept = \$rule && \$offset && \$offset % \$params['limit'] === 0 && (\$portions === 1 || \$offset === \$params['limit']) && \$shown === array_slice(\$all, 0, \$offset);", '$isKept = (bool) $rule;', 'more', 'more.cache'],
+    'ещё: не хранится ничего' => [$SB, '$key and $cache->set($key, $ids, $dependency, $until);', '', 'more', 'more.cache'],
+    'ещё: слайдер разрешён' => [$LP, "\\skeeks\\siteblocks\\Pcre::match(self::SLIDER['css'], (string) (\$parts['css'] ?? '')) ||", '', 'more', 'more.check'],
+    'ещё: ids целиком разрешены' => [$LP, "isset(\$params['ids'], \$params['limit']) &&", 'false &&', 'more', 'more.check'],
+    'ещё: источник любой' => [$LP, "!\$source instanceof PagedSource => ['part.source', self::NOT_PAGED],", '', 'more', 'more.check'],
+    'ещё: блок в карточке разрешён' => [$LP, '$hasBlocks ? [', 'false ? [', 'more', 'more.check'],
+    'ещё: места для выбора нет' => [$LP, 'if (count($groups) < 2 && !$isMore) {', 'if (count($groups) < 2) {', 'more', 'more.parts'],
+    'ещё: значения порции забыты' => [$SB, "'added' => \$listParts->added(\$list)", "'added' => []", 'more', 'more.parts'],
+    'ещё: ключ в просмотре через API' => [$SB, 'if ($this->isolated && ($this->moreUrl === null || $this->sandbox)) {', 'if (false) {', 'more', 'more.api'],
+    'ещё: кнопка в песочнице' => [$SB, '($this->moreUrl === null || $this->sandbox)', '$this->moreUrl === null', 'more', 'more.preview'],
+];

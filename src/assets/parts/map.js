@@ -2,7 +2,7 @@
 (function () {
     'use strict';
     if (window.SkeeksPartMap) { return; }
-    window.SkeeksPartMap = true;
+    window.SkeeksPartMap = { add: function (box, points) { if (box.sxMap) { box.sxMap.add(points); } } };
     var WAIT = 15000;
     var service = null;
 
@@ -40,23 +40,25 @@
 
     function draw(ymaps, box, points) {
         var block = box.closest('[data-sx-block]');
-        var marks = points.map(function (point) {
+        var mark = function (point) {
             var mark = new ymaps.Placemark([point[1], point[2]], { balloonContent: caption(point) });
             if (point[0] !== null) { mark.events.add('click', function () {
                 cards(block).forEach(function (card) { card.toggleAttribute('data-sx-marked', idOf(card) === point[0]); });
             }); }
+            map.geoObjects.add(mark);
             return mark;
-        });
+        };
         var map = new ymaps.Map(box, { center: [points[0][1], points[0][2]], zoom: 14, controls: ['zoomControl'] }, { suppressMapOpenBlock: true });
         // Колесо и один палец листают страницу, а не карту.
         map.behaviors.disable('scrollZoom');
         if (window.matchMedia('(pointer: coarse)').matches) { map.behaviors.disable('drag'); }
         var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        marks.forEach(function (mark) { map.geoObjects.add(mark); });
+        var marks = points.map(mark);
 
         /* Показать эти точки. isBack — карта только что была спрятана: размер места служба сама не перечитает, а двигаться карте неоткуда. */
         return function (shown, isBack) {
             map.balloon.close();
+            while (marks.length < points.length) { marks.push(mark(points[marks.length])); } // точки порции
             marks.forEach(function (mark, i) { mark.options.set('visible', shown.indexOf(points[i]) !== -1); });
             if (!shown.length) { return; }
             if (isBack) { map.container.fitToViewport(); }
@@ -70,7 +72,6 @@
     function start(src) {
         document.querySelectorAll('[data-sx-part="map"]').forEach(function (box) {
             if (box.sxMap) { return; }
-            box.sxMap = true;
             var points = JSON.parse(box.getAttribute('data-sx-points'));
             var block = box.closest('[data-sx-block]');
             var show = null, isEmpty = false;
@@ -83,6 +84,7 @@
                 if (isEmpty) { box.style.setProperty('display', 'none', 'important'); } else if (wasEmpty) { box.style.removeProperty('display'); }
                 if (show) { show(shown, wasEmpty); }
             };
+            box.sxMap = { add: function (more) { Array.prototype.push.apply(points, more); } };
             update();
             block.addEventListener('sx:block:update', function (event) { if (event.target === block) { update(); } });
             var go = function () {

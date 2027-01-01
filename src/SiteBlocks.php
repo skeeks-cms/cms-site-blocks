@@ -26,6 +26,8 @@ use skeeks\siteblocks\js\PageScript;
 use skeeks\siteblocks\js\RegisterFile;
 use skeeks\siteblocks\js\ScriptOutput;
 use skeeks\siteblocks\models\CmsSiteSectionVersion;
+use skeeks\siteblocks\more\MoreKey;
+use skeeks\siteblocks\more\Portion;
 use skeeks\siteblocks\page\AreaAdvice;
 use skeeks\siteblocks\page\AreaCache;
 use skeeks\siteblocks\page\AreaPart;
@@ -42,6 +44,7 @@ use skeeks\siteblocks\section\SectionStore;
 use skeeks\siteblocks\services\PlaceStore;
 use skeeks\siteblocks\services\SiteFragments;
 use skeeks\siteblocks\services\ViewStore;
+use skeeks\siteblocks\source\CacheRule;
 use skeeks\siteblocks\source\CheckedParams;
 use skeeks\siteblocks\source\ContactsSource;
 use skeeks\siteblocks\source\ContentRecords;
@@ -54,6 +57,7 @@ use skeeks\siteblocks\source\ItemList;
 use skeeks\siteblocks\source\LinkLimits;
 use skeeks\siteblocks\source\MenuSource;
 use skeeks\siteblocks\source\MoreLinks;
+use skeeks\siteblocks\source\PagedSource;
 use skeeks\siteblocks\source\PageParams;
 use skeeks\siteblocks\source\PageSource;
 use skeeks\siteblocks\source\Param;
@@ -84,6 +88,7 @@ use yii\base\Component;
 use yii\caching\ArrayCache;
 use yii\caching\CacheInterface;
 use yii\db\ActiveRecord;
+use yii\helpers\Url;
 use yii\web\View;
 
 /**
@@ -132,6 +137,10 @@ class SiteBlocks extends Component
     /** Сколько блоков можно в одном таком поле и длиннее какого результата поисковик всё равно не покажет. */
     public const META_BLOCKS = 3;
     public const META_LENGTH = 500;
+    /** Сколько записей откроет «Показать ещё» в одном блоке вместе с первыми: дальше — дело страницы раздела. */
+    public const MORE_ITEMS = 600;
+    /** Сколько номеров показанных записей принимается: среди них бывают и те, что из списка уже ушли. */
+    public const MORE_SHOWN = 1200;
     /** С этого размера проверку готовой страницы записи дешевле помнить, чем повторять. */
     private const LONG_PAGE = 65536;
     /** Источники, чей вывод можно хранить вместе с шапкой: от чего он зависит, известно целиком. Блок любого другого остаётся в ней местом. */
@@ -160,6 +169,9 @@ class SiteBlocks extends Component
     public bool $sandbox = false;
     /** @var int|null на какой момент смотреть сроки from — until; null — сейчас */
     public ?int $at = null;
+
+    /** Куда кнопка «Показать ещё» идёт из просмотра черновика: тот же адрес, подписанный набором. null — обычный адрес. */
+    public ?string $moreUrl = null;
 
     /** Какая страница открыта, если это не та, что в запросе: предпросмотр блока. */
     public ?CurrentPage $opened = null;
@@ -205,6 +217,8 @@ class SiteBlocks extends Component
     private ?TemplateEngine $areaEngine = null;
     /** Движок обёрток, в которых стоит готовая часть. Остальным хватает общего. */
     private ?TemplateEngine $wrapperEngine = null;
+    /** Движок порций: возврат на страницу собирает их разом, и предел у них — как у страницы. */
+    private ?TemplateEngine $moreEngine = null;
     /** Своя страница записи, шапка или подвал ещё собираются: им может не хватить чего-то в самом конце, и тогда стилей и скриптов от них не остаётся. */
     private bool $isAssembling = false;
     private ?BlockResult $recordPage = null;
@@ -1280,6 +1294,7 @@ class SiteBlocks extends Component
         }
         $cache = $this->textCache ?? new BlockCache($this->cache(), $this->cacheDuration);
         $page = $this->opened ?? CurrentPage::detect((int) $site->id);
+        $isAboutPage = self::isAboutPage($params);
         [$params, $pageMatters] = self::resolveCurrent($source, $params, $page);
         $context = new SourceContext($site, $cache, null, $page);
         // Страницы бренда и коллекции для ядра одинаковы: различает их пакет, которому они принадлежат.
@@ -1303,7 +1318,7 @@ class SiteBlocks extends Component
         $tags = [DataTags::site(), $site->getCacheTag()];
         try {
             $facts = $this->facts($view, $source, $site, $cache, $page);
-            self::assertWide($source, $params, (bool) ($facts['parts'] ?? []));
+            self::assertWide($source, $params, $facts['parts'] ?? []);
             $variables = $this->variables($facts, $page, $context);
             $listParts = ($facts['parts'] ?? []) ? ListParts::plan($facts['parts'], $source, $params, $context) : null;
             $context = new SourceContext($site, $cache, $listParts ? [...$facts['uses'], ...$listParts->uses] : $facts['uses'], $page, new LinkLimits($this->maxLinksInField, $this->maxLinks, $this->pageLinks));
@@ -1400,7 +1415,8 @@ class SiteBlocks extends Component
 
         $this->trace and $this->trace->until = min($this->trace->until, $entry['until']);
         $notices = $entry['notices'];
-        $html = $this->join($this->fill($listParts ? self::showParts($entry['parts'], $notices) : $entry['parts'], $source, $context), $depth + 1);
+        $more = fn (array $args) => $this->moreButton($args, $tag, $source, $context, self::moreMark($view, $facts), $isAboutPage || $facts['page'] || $facts['section'] ? $page : null);
+        $html = $this->join($this->fill($listParts ? self::showParts($entry['parts'], $notices, $more) : $entry['parts'], $source, $context), $depth + 1);
         if ($entry['parts']) {
             $this->addFiles($views, $entry['css'], $entry['js']);
             $this->questions += $entry['questions'];
@@ -1424,13 +1440,20 @@ class SiteBlocks extends Component
      *
      * @param list<string|BlockTag|PartHtml> $parts
      * @param list<array{0: string, 1: string}> $notices
+     * @param callable(array): ?string $more кнопка «Показать ещё»: её ключ — этой страницы, а не той, что положила блок в кеш
      * @return list<string|BlockTag>
      */
-    private static function showParts(array $parts, array &$notices): array
+    private static function showParts(array $parts, array &$notices, callable $more): array
     {
         foreach ($parts as $i => $part) {
             if ($part instanceof PartHtml) {
                 $problem = $part->name === 'map' ? ListParts::mapProblem() : null;
+                if ($part->name === 'more') {
+                    $html = $more(json_decode($part->html, true, 4, JSON_THROW_ON_ERROR));
+                    $html === null ? $notices[] = ['part.more.key', 'Кнопки «Показать ещё» нет: в настройках сайта не задан ключ cookieValidationKey, или у блока слишком длинные параметры'] : ListParts::register('more');
+                    $parts[$i] = (string) $html;
+                    continue;
+                }
                 $problem ? $notices[] = $problem : ListParts::register($part->name);
                 $parts[$i] = $problem ? '' : $part->html;
             }
@@ -1503,9 +1526,9 @@ class SiteBlocks extends Component
     }
 
     /** Больше обычного — только шаблону с картой или выбором. */
-    private static function assertWide(SourceInterface $source, array $params, bool $hasParts): void
+    private static function assertWide(SourceInterface $source, array $params, array $parts): void
     {
-        foreach ($hasParts ? [] : $source->params() as $name => $param) {
+        foreach (array_diff_key($parts, ['more' => 1]) ? [] : $source->params() as $name => $param) {
             if ($param->wide && ($params[$name] ?? 0) > $param->max) {
                 throw new BlockError('limit.items', "Параметр $name: не больше {$param->max}, а до {$param->wide} — если в обёртке шаблона стоит часть map или choices");
             }
@@ -1833,7 +1856,7 @@ class SiteBlocks extends Component
         $itemTemplate = self::template($view['code'], $itemBlocks->source, 'item', $source->type($params, $context));
         $variables = self::withLogos($variables, $facts, $context);
 
-        [$list, $total] = $this->records($source, $params, $facts, $context, $signed);
+        [$list, $total, $isMore] = $this->records($source, $params, $facts, $context, $signed, (bool) $listParts?->has('more'));
         $count = $facts['bare'] ? min(max(0, $total - ($params['skip'] ?? 0)), $params['limit'] ?? $total) : count($list->items);
         // Набралось меньше min-items — всё равно что ничего.
         $empty = $count < $minItems;
@@ -1862,12 +1885,13 @@ class SiteBlocks extends Component
         }
         // Нет элементов и нечего сказать о пустом списке — нет и обёртки с её заголовком и отступами.
         // Обёртка с одним числом места для текста о пустом списке не имеет: он выходит вместо неё.
-        $result = $inner ? $this->wrap($view, $facts['bare'] && $empty ? '' : $parts['wrapper'], $inner, $empty ? 0 : $count, $total, $run, $budget, $listParts ? new PageHost($host, $this->mark) : null, fn (string $name) => $listParts->html($name, $empty ? new ItemList([]) : $list)) : [];
+        $result = $inner ? $this->wrap($view, $facts['bare'] && $empty ? '' : $parts['wrapper'], $inner, $empty ? 0 : $count, $total, $run, $budget, $listParts ? new PageHost($host, $this->mark) : null, fn (string $name) => $listParts->html($name, $empty ? new ItemList([]) : $list, $isMore && !$empty)) : [];
         foreach ($context->notices as $notice) {
             $notices[$notice[0]] = $notice;
         }
 
-        [$css, $js] = $this->files($view, $parts, array_keys($fragments), $site);
+        // Порция приносит одни карточки: стили и скрипты фрагмента, который понадобится только ей, нужны уже сейчас.
+        [$css, $js] = $this->files($view, $parts, $isMore ? array_map('strval', array_keys($facts['fragments'])) : array_keys($fragments), $site);
 
         return [['parts' => $result, 'empty' => $empty, 'notices' => array_values($notices), 'css' => $css, 'js' => $js, 'questions' => $questions], $list->until];
     }
@@ -1909,35 +1933,221 @@ class SiteBlocks extends Component
     private function signedList(SignedSource $source, ?SignedList $kept, array $params, array $facts, SourceContext $context, bool $isKnown): SignedList
     {
         if ($kept?->ids && $source->visible($kept->ids, $params, $context) === $kept->ids) {
-            return new SignedList($kept->ids, $kept->total, $kept->until, $isKnown ? $source->signature($kept->ids, $params, $context) : null);
+            return new SignedList($kept->ids, $kept->total, $kept->until, $isKnown ? $source->signature($kept->ids, $params, $context) : null, $kept->isMore);
         }
-        $ids = $facts['bare'] ? [] : $source->ids($params, $context);
+        // «Есть ли ещё» — одна лишняя запись в том же запросе, а не счёт всего списка.
+        $hasMore = isset($facts['parts']['more']) && !$facts['bare'];
+        $ids = $facts['bare'] ? [] : $source->ids(($hasMore ? ['limit' => $params['limit'] + 1] : []) + $params, $context);
+        $isMore = $hasMore && count($ids) > $params['limit'];
+        $ids = $isMore ? array_slice($ids, 0, $params['limit']) : $ids;
         $total = !$facts['bare'] && self::isWhole($source, $params, $facts, count($ids)) || !$source instanceof CountedSource ? ($params['skip'] ?? 0) + count($ids) : $source->total($params, $context);
         $signature = $isKnown ? $source->signature($ids, $params, $context) : null;
         $until = $signature === null ? $context->now : min($context->now + $this->listDuration, ContentRecords::nextChange($context) ?? PHP_INT_MAX);
 
-        return new SignedList($ids, $total, $until, $signature);
+        return new SignedList($ids, $total, $until, $signature, $isMore);
     }
 
     /**
      * Записи блока и сколько их всего. Обёртке, которая элементов не выводит, записи не нужны: их только считают.
      *
-     * @return array{0: ItemList, 1: int}
+     * @param bool $hasMore в обёртке стоит «Показать ещё»
+     * @return array{0: ItemList, 1: int, 2: bool} и есть ли записи дальше; это спрашивают только ради кнопки
      */
-    private function records(SourceInterface $source, array $params, array $facts, SourceContext $context, ?SignedList $signed = null): array
+    private function records(SourceInterface $source, array $params, array $facts, SourceContext $context, ?SignedList $signed, bool $hasMore): array
     {
         if ($signed) {
-            return [$facts['bare'] ? new ItemList([]) : $source->loadIds($signed->ids, $params, $context), $signed->total];
+            return [$facts['bare'] ? new ItemList([]) : $source->loadIds($signed->ids, $params, $context), $signed->total, $signed->isMore];
         }
         if ($facts['bare'] && $source instanceof CountedSource) {
             $total = $source->total($params, $context);
 
-            return [new ItemList([], [], ContentRecords::nextChange($context)), $total];
+            return [new ItemList([], [], ContentRecords::nextChange($context)), $total, false];
         }
-        $list = $source->load($params, $context);
+        $list = $source->load(($hasMore ? ['limit' => $params['limit'] + 1] : []) + $params, $context);
+        $isMore = $hasMore && count($list->items) > $params['limit'];
+        $list = $isMore ? self::first($list, $params['limit']) : $list;
         $count = count($list->items);
 
-        return [$list, self::isWhole($source, $params, $facts, $count) ? ($params['skip'] ?? 0) + $count : $source->total($params, $context)];
+        return [$list, self::isWhole($source, $params, $facts, $count) ? ($params['skip'] ?? 0) + $count : $source->total($params, $context), $isMore];
+    }
+
+    private static function first(ItemList $list, int $count): ItemList
+    {
+        $cut = fn (array $values) => array_filter($values, fn ($i) => $i < $count, ARRAY_FILTER_USE_KEY);
+
+        return new ItemList($cut($list->items), $cut($list->origins), $list->until, $cut($list->questions), $cut($list->covers));
+    }
+
+    // ---------- «Показать ещё» ----------
+
+    /** От чего зависит вид карточки: сменилась редакция — половины старого и половины нового на странице не будет, кнопка предложит обновить её. */
+    private static function moreMark(array $view, array $facts): string
+    {
+        return substr(hash('sha256', json_encode([$view['version'], $facts['fragments']], JSON_THROW_ON_ERROR)), 0, 16);
+    }
+
+    /** @param CurrentPage|null $page null — блок от открытой страницы не зависит @return string|null null — подписать нечем */
+    private function moreButton(array $args, BlockTag $tag, SourceInterface $source, SourceContext $context, string $mark, ?CurrentPage $page): ?string
+    {
+        // Кнопки товара и закрытие 18+ могут впервые встретиться в порции, а скрипты страницы подключаются один раз.
+        $source instanceof ElementSource and $source->fill([], $context, $this->isolated ? self::PREVIEW : null);
+        // Просмотр через API — не страница, а из песочницы черновика к сайту не обратиться.
+        if ($this->isolated && ($this->moreUrl === null || $this->sandbox)) {
+            return ListParts::button($args, null, '');
+        }
+        $key = (new MoreKey($tag->attributes, $page?->reference(), $mark))->sign((int) $context->site->id);
+
+        return $key === null ? null : ListParts::button($args, $key, $this->moreUrl ?? self::moreAddress());
+    }
+
+    public static function moreAddress(): string
+    {
+        return Url::to(['/cmsSiteBlocks/more/index']);
+    }
+
+    /**
+     * Следующие карточки блока для того, кто их просит. Порция — первые по порядку из ещё не показанных: сколько бы состав ни менялся между нажатиями, запись не
+     * повторится и не пропадёт.
+     *
+     * @param list<int> $shown номера уже показанных записей из запроса
+     * @param int $portions сколько порций сразу: больше одной — возврат на страницу
+     * @return Portion|null null — страница устарела: шаблон другой, или открытого на ней больше нет
+     */
+    public function portion(MoreKey $key, array $shown, int $portions = 1): ?Portion
+    {
+        $site = \Yii::$app->skeeks->site;
+        $cache = new BlockCache($this->cache(), $this->cacheDuration);
+        $page = $key->page === null ? CurrentPage::none() : CurrentPage::restore($key->page, new SourceContext($site, $cache, [], CurrentPage::none()));
+        if (!$page || !Period::isOpen($key->attributes['from'] ?? null, $key->attributes['until'] ?? null, $this->at ?? time())) {
+            return null;
+        }
+        $this->opened = $page;
+        $type = $key->attributes['type'];
+        $source = $this->source($type);
+        [$params, $pageMatters] = self::resolveCurrent($source, $this->params($source, $key->attributes), $page);
+        $context = new SourceContext($site, $cache, null, $page);
+        $pageKey = $pageMatters ? $page->key().':'.MoreLinks::page($context) : '';
+        $params = $source instanceof PageParams ? $source->resolve($params, $context) : $params;
+        $views = $this->views($site);
+        $code = $key->attributes['view'] ?? $views->placed($type, $source->placeScopes($params, $context));
+        try {
+            $view = $code === null ? null : $views->published($code, $type);
+        } catch (BlockError) { // шаблон сняли
+            return null;
+        }
+        $facts = $view ? $this->facts($view, $source, $site, $cache, $page) : null;
+        if (!$facts || !isset($facts['parts']['more']) || !$source instanceof PagedSource || !hash_equals(self::moreMark($view, $facts), $key->mark)) {
+            return null;
+        }
+        unset($params[self::MIN_ITEMS]);
+        ksort($params);
+        $listParts = ListParts::plan($facts['parts'], $source, $params, $context);
+        $context = new SourceContext($site, $cache, [...$facts['uses'], ...$listParts->uses], $page, new LinkLimits($this->maxLinksInField, $this->maxPageLinks, $this->pageLinks));
+        $rule = $context->ruleOf($source, $params);
+        $signed = $source instanceof SignedSource ? $source : null;
+        $tags = $rule ? [...$rule->tags, DataTags::site(), $site->getCacheTag(), ...($facts['logo'] ? [DataTags::files(), DataTags::theme((int) $site->id)] : [])] : [];
+
+        $all = $this->moreIds($source, $type, $params, $rule, $tags, $pageKey, $context);
+        // Номера из запроса только отсекают показанное. Чужой, скрытый и выдуманный не значат ничего: в списке этого посетителя их нет.
+        $shown = array_values(array_intersect($all, $shown));
+        $offset = count($shown);
+        $want = min($params['limit'] * $portions, self::MORE_ITEMS - $offset);
+        $rest = array_values(array_diff($all, $shown));
+        $ids = [];
+        // Перечень живёт до $listDuration, поэтому проданное с тех пор отсеивается, а на его место встаёт следующее.
+        while ($rest && count($ids) < $want) {
+            $next = array_splice($rest, 0, $want - count($ids));
+            array_push($ids, ...($signed ? array_values(array_intersect($next, $signed->visible($next, ['limit' => self::MORE_ITEMS + 1] + $params, $context))) : $next));
+        }
+        if (!$ids) {
+            return new Portion;
+        }
+        $isMore = $rest && $offset + count($ids) < self::MORE_ITEMS;
+        // Хранится только порция, которую попросит всякий, кто просто нажимает кнопку. Иначе перечни из запроса раздули бы кеш.
+        $isKept = $rule && $offset && $offset % $params['limit'] === 0 && ($portions === 1 || $offset === $params['limit']) && $shown === array_slice($all, 0, $offset);
+        $variables = $this->variables($facts, $page, $context);
+        $entry = $this->moreEntry($view, $source, $ids, $params, $isKept ? ['more', (int) $site->id, $view['version'], $facts['fragments'], $type, $params, $rule->variant, $pageKey, $ids, $offset, (bool) $isMore,
+            array_diff_key($variables, ['site' => 1]), $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()] : null, $tags, $variables, $facts, $context, $listParts, $offset, (bool) $isMore);
+
+        return new Portion($this->join($this->fill($entry['parts'], $source, $context), $this->maxDepth + 1), $entry['count'], (bool) $isMore, $entry['added']);
+    }
+
+    /** Номера записей блока по порядку, до предела «Показать ещё»: один перечень на все порции. @return list<int> */
+    private function moreIds(PagedSource $source, string $type, array $params, ?CacheRule $rule, array $tags, string $pageKey, SourceContext $context): array
+    {
+        $cache = $context->cache;
+        $key = $rule ? ['more-ids', (int) $context->site->id, $type, array_diff_key($params, ['limit' => 1]), $rule->variant, $pageKey] : null;
+        $ids = $key ? $cache->get($key) : false;
+        if ($ids === false) {
+            $dependency = $key ? $cache->depend([...$tags, DataTags::schema()]) : null;
+            $ids = $source->ids(['limit' => self::MORE_ITEMS + 1] + $params, $context);
+            $until = min(time() + ($source instanceof SignedSource ? $this->listDuration : $this->cacheDuration), ContentRecords::nextChange($context) ?? PHP_INT_MAX);
+            $key and $cache->set($key, $ids, $dependency, $until);
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Карточки порции — по тем же правилам, что и блок: метки, подпись, вид посетителя. Ключа нет — собираются заново и не хранятся.
+     *
+     * @return array{parts: list<string|ElementPlace>, count: int, added: array}
+     */
+    private function moreEntry(array $view, SourceInterface&PagedSource $source, array $ids, array $params, ?array $key, array $tags, array $variables, array $facts, SourceContext $context, ListParts $listParts, int $offset, bool $isMore): array
+    {
+        $cache = $context->cache;
+        $signed = $source instanceof SignedSource ? $source : null;
+        $variant = $key ? $context->ruleOf($source, $params)?->variant : null;
+        $entry = $key ? $cache->get($key) : false;
+        if ($entry && (!$signed || $entry['signature'] === $signed->signature($ids, $params, $context))) {
+            return $entry;
+        }
+        $make = fn () => $this->makePortion($view, $source, $ids, $params, $variables, $facts, $context, $listParts, $offset, $isMore);
+        if (!$key) {
+            return $make();
+        }
+        $dependency = $cache->depend($tags);
+        $entry = null;
+        if ($signed) {
+            $signed->prepare($params, $context);
+            $work = function () use ($signed, $variant, $ids, $params, $context, $make, &$entry) {
+                $signature = $context->ruleOf($signed, $params)?->variant === $variant ? $signed->signature($ids, $params, $context) : null;
+                $signature === null or $entry = $make() + ['signature' => $signature];
+            };
+            $this->isolated || $this->drafts ? $work() : Snapshot::run(\Yii::$app->db, $cache, $work);
+            $isSame = true;
+        } else {
+            $entry = $make();
+            $isSame = $context->ruleOf($source, $params)?->variant === $variant;
+        }
+        $entry && $isSame && !$context->incomplete and $cache->set($key, $entry, $dependency, $entry['until']);
+
+        return $entry ?? $make();
+    }
+
+    private function makePortion(array $view, PagedSource $source, array $ids, array $params, array $variables, array $facts, SourceContext $context, ListParts $listParts, int $offset, bool $isMore): array
+    {
+        $parts = $this->text($view, $context->site);
+        $this->engine($context->site, $parts);
+        $this->moreEngine ??= new LiquidEngine($this->fragments, $this->whole($this->pageLimits), array_values($this->elements()));
+        $blocks = TemplateBlocks::extract($parts['item'], $this->mark);
+        if ($blocks->blocks) {
+            throw new BlockError('part.more.block', 'В карточке стоит блок <sx-block>: в порции его не бывает');
+        }
+        $template = self::template($view['code'], $blocks->source, 'item', $source->type($params, $context));
+        $variables = self::withLogos($variables, $facts, $context);
+        $list = $source->loadIds($ids, $params, $context);
+        $count = count($list->items);
+        $budget = new Budget($this->whole($this->pageLimits), $this->page);
+        $host = new BlockHost($context, $source instanceof ElementSource ? $source::elements() : [], $this->mark);
+        $notices = $fragments = $cards = [];
+        foreach ($list->items as $i => $item) {
+            $loop = ['index' => $offset + $i + 1, 'first' => false, 'last' => !$isMore && $i === $count - 1, 'count' => $offset + $count];
+            $cards[] = self::marked(self::rendered($this->moreEngine->render($template, ['item' => $item, 'loop' => $loop] + $variables, $host, $budget), $notices, $fragments), $list, $i);
+        }
+        $until = min($list->until ?? PHP_INT_MAX, $context->until() ?? PHP_INT_MAX);
+
+        return ['parts' => self::elementPlaces([implode("\n", $cards)], $host), 'count' => $count, 'added' => $listParts->added($list), 'until' => $until === PHP_INT_MAX ? null : $until];
     }
 
     /** Считать отдельно незачем: выведено меньше предела — это и есть все, вместе с пропущенными. Не вывелось ничего — пропустили, может быть, больше, чем есть. */
@@ -2103,7 +2313,9 @@ class SiteBlocks extends Component
                     $isBare = !$hasParts && array_intersect(['count', 'total'], $check->uses);
                     $isBare or $issues[] = new Issue('view.items', 'Обёртка не выводит ни элементы {{ items }}, ни их число: {{ count }} или {{ total }}', $part);
                 }
-                foreach ($hasParts ? ListParts::problems($check->partArgs, $source, $params, $context) : [] as $problem) {
+                $problems = $hasParts ? ListParts::problems($check->partArgs, $source, $params, $context) : [];
+                isset($check->partArgs['more']) and array_push($problems, ...ListParts::moreProblems($parts, str_contains($parts['item'] ?? '', '<'.AuthorHtml::TAG)));
+                foreach ($problems as $problem) {
                     $issues[] = new Issue($problem[0], $problem[1], $part);
                 }
                 // Незакрытый тег обёртки увёл бы карту или кнопки в чужое место страницы. Обёртки без частей судят как раньше.
@@ -2320,7 +2532,7 @@ class SiteBlocks extends Component
             if ($source instanceof HtmlSourceInterface) {
                 $source->check($params, $this->plainContext());
             } elseif (($listParts = $this->listParts($tag, $source)) !== null) {
-                self::assertWide($source, $params, (bool) $listParts);
+                self::assertWide($source, $params, $listParts);
                 foreach ($listParts ? ListParts::problems(array_map(fn ($args) => [$args], $listParts), $source, $params, $this->plainContext()) : [] as $problem) {
                     return $problem;
                 }
@@ -2366,6 +2578,12 @@ class SiteBlocks extends Component
         $advice = isset($listParts['map']) ? array_filter([...$advice, ListParts::mapProblem()]) : $advice;
         $params = $this->params($source, $tag->attributes);
         $values = array_merge(...array_map(fn ($value) => (array) $value, array_values($params)));
+        if (isset($listParts['more'])) {
+            $total = $source instanceof CountedSource && !array_intersect(['current', 'same'], $values) ? $source->total($params, $this->plainContext()) - ($params['skip'] ?? 0) : 0;
+            $total > self::MORE_ITEMS and $advice[] = ['part.more.limit', "Подходит записей: $total, а «Показать ещё» откроет ".self::MORE_ITEMS.': дальше кнопка пропадёт. Дайте рядом ссылку на раздел со всем списком или отберите записи параметрами блока'];
+
+            return array_values($advice);
+        }
         // Отбор по открытой странице до показа не сосчитать.
         if (($source instanceof ContentSource || $source instanceof SectionSource) && !in_array('current', $values, true) && !in_array('same', $values, true)) {
             $total = $source->total($params, $this->plainContext()) - ($params['skip'] ?? 0);
@@ -2802,7 +3020,7 @@ class SiteBlocks extends Component
             $this->engineSite = (int) $site->id;
             $this->fragments = new SiteFragments($this, $this->views($site)->fragments(), $this->plainContext());
             $this->engine = new LiquidEngine($this->fragments, $this->limits, array_values($this->elements()));
-            $this->areaEngine = $this->wrapperEngine = null;
+            $this->areaEngine = $this->wrapperEngine = $this->moreEngine = null;
             $this->pageEngines = [];
         }
         $this->fragments->preload($parts['item'], $parts['wrapper'], $parts['empty']);

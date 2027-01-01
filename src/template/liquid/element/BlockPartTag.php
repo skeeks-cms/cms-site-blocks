@@ -10,6 +10,7 @@ final class BlockPartTag extends PartTag
     public const PARTS = [
         'map' => ['point' => self::FIELD, 'class' => null],
         'choices' => ['field' => self::FIELD, 'label' => self::TEXT, 'class' => null],
+        'more' => ['label' => self::TEXT, 'class' => null],
     ];
     protected const ELSEWHERE = [
         'text' => self::RECORD, 'breadcrumbs' => self::RECORD, 'schema' => self::RECORD, 'catalog' => self::RECORDS,
