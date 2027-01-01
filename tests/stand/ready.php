@@ -49,7 +49,7 @@ test('ready.named', function () use ($script, $form) {
     person();
     $list = call('cms_view_source_list')['ready'];
     same([], array_diff_key(READY, $list));
-    same(READY, array_map(fn ($one) => $one['source'], array_replace(READY, $list)), 'у какого источника искать');
+    same(READY, array_map(fn ($one) => $one['source'], array_replace(READY, array_intersect_key($list, READY))), 'у какого источника искать');
     same(['brand-page' => 'brand', 'collection-page' => 'collection'], array_map(fn ($one) => $one['source'], array_diff_key($list, READY)), 'готовые страницы названы там же');
     foreach (array_intersect_key($list, READY) as $one) { ok(str_contains($one['title'], 'права cms.view.script') || str_contains($one['title'], 'право cms.view.script'), 'о праве на скрипт сказано до сохранения: '.$one['title']); }
     // Спрашивают о форме и меню — образец назван и там.
