@@ -51,7 +51,7 @@ final class ViewService extends Service
                 'fields' => self::COMMON, 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => AreaPartTag::parts(), 'about' => array_map(fn ($part) => $part['about'], MoreParts::all()),
                 'example' => ['item' => '<header class="head"><a href="{{ site.url }}">{% if site.logo %}<img src="{{ site.logo | thumb: 400, 100 }}" alt="{{ site.name }}">{% else %}{{ site.name }}{% endif %}</a><sx-block type="menu" view="КОД"></sx-block>{% part "search" %}{% part "login" %}{% part "mobile-menu" %}</header>']]
                 + (($examples = Examples::areas()) ? ['examples' => $examples, 'examples_message' => 'Готовые шаблоны: cms_view_source_get с source=header и example=код — шапка, подвал и шаблоны их блоков приходят одним ответом'] : []) : null,
-            'ready' => Examples::ready(),
+            'ready' => Examples::ready() + $this->readyPages(),
             'message' => 'Параметры и поля источника — cms_view_source_get. Прежде чем писать своё поведение, посмотрите ready: cms_view_source_get с source и example=код'];
     }
 
@@ -130,6 +130,19 @@ final class ViewService extends Service
             in_array($code, ['content', 'section'], true) => BlockPartTag::PARTS,
             default => $source instanceof PagedSource ? ['more' => BlockPartTag::PARTS['more']] : [],
         };
+    }
+
+    /** @return array<string, array{source: string, title: string}> готовые страницы записей магазина */
+    private function readyPages(): array
+    {
+        $ready = [];
+        foreach (array_intersect(['brand', 'collection'], $this->blocks()->sourceCodes()) as $source) {
+            foreach ($this->pageExamples($source) as $code => $title) {
+                $ready[$code] = ['source' => $source, 'title' => $title];
+            }
+        }
+
+        return $ready;
     }
 
     /** Образец, который ищут здесь, а стоит он у другого источника. */

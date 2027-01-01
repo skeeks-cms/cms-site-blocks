@@ -50,7 +50,8 @@ test('ready.named', function () use ($script, $form) {
     $list = call('cms_view_source_list')['ready'];
     same([], array_diff_key(READY, $list));
     same(READY, array_map(fn ($one) => $one['source'], array_replace(READY, $list)), 'у какого источника искать');
-    foreach ($list as $one) { ok(str_contains($one['title'], 'права cms.view.script') || str_contains($one['title'], 'право cms.view.script'), 'о праве на скрипт сказано до сохранения: '.$one['title']); }
+    same(['brand-page' => 'brand', 'collection-page' => 'collection'], array_map(fn ($one) => $one['source'], array_diff_key($list, READY)), 'готовые страницы названы там же');
+    foreach (array_intersect_key($list, READY) as $one) { ok(str_contains($one['title'], 'права cms.view.script') || str_contains($one['title'], 'право cms.view.script'), 'о праве на скрипт сказано до сохранения: '.$one['title']); }
     // Спрашивают о форме и меню — образец назван и там.
     same(['form-window'], array_keys(call('cms_view_source_get', ['source' => 'form'])['examples_near']));
     same(['big-menu'], array_keys(call('cms_view_source_get', ['source' => 'menu'])['examples_near']));

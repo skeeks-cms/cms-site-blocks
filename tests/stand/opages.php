@@ -121,6 +121,27 @@ test('opages.none', function () use ($open, $brands, $sets, $why) {
     same([], queries(fn () => SiteBlocks::sourcePage('brand', $model)), 'и это не стоит ни запроса');
     ok(!Yii::$app->has('siteBlocks', true), 'ни компонента');
 });
+test('opages.filter_address', function () use ($open, $brands, $sets, $enterTheme) {
+    // Отбор коллекции приходит вторым запросом, но параметр адреса известен с первого: иначе адрес с отбором переводит на адрес без него.
+    $enterTheme();
+    $seo = Yii::$app->seo;
+    $was = $seo->canUrl;
+    try {
+        foreach (['brand' => [$brands['Альфа'], true], 'collection' => [$sets['Альфа'], true], 'collection ' => [$sets['Пустая'] ?? null, false]] as $source => [$id, $isKnown]) {
+            if (!$id) { continue; }
+            $seo->canUrl = new skeeks\siteblocks\preview\SilentCanUrl;
+            $open(trim($source), $id);
+            Yii::$app->view->render('@app/views/modules/shop/'.trim($source).'/view', ['model' => Yii::$app->controller->model]);
+            same($isKnown, array_key_exists('f', (array) $seo->canUrl->important_params), $source);
+        }
+        // Канонический адрес на сайте бывает выключен.
+        $seo->canUrl = false;
+        $open('collection', $sets['Альфа']);
+        ok(str_contains((string) Yii::$app->view->render('@app/views/modules/shop/collection/view', ['model' => Yii::$app->controller->model]), 'Товар один'), 'без канонического адреса страница открывается');
+    } finally {
+        $seo->canUrl = $was;
+    }
+});
 test('opages.choose', function () use ($open, $set, $brands, $sets, $why, $offAll) {
     $offAll();
     ok($set('brand', 'op-brand'), 'назначен');

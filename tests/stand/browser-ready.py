@@ -73,6 +73,7 @@ with sync_playwright() as p:
         check(not win.is_visible(), f"{w}: окно закрыто"); call.focus(); g.keyboard.press("Enter"); check(win.is_visible() and "#" not in g.url, f"{w}: окно открыто клавишей, адрес прежний", g.url); shot("window")
         check(g.evaluate(f"document.querySelector('#zayavka').contains({active})"), f"{w}: фокус в окне"); check(g.evaluate("getComputedStyle(document.documentElement).overflow") == "hidden", f"{w}: страница под окном неподвижна")
         check(not g.evaluate("[...document.querySelectorAll('#zayavka [name$=\"[source]\"]')].some(x => x.getClientRects().length)"), f"{w}: служебное поле не видно")
+        check(g.evaluate("() => { const a = document.querySelector('#zayavka .sx-rules').getBoundingClientRect(), b = document.querySelector('#zayavka .field-rules label').getBoundingClientRect(); return b.left > a.right - 1 && Math.abs(b.top - a.top) < 12 }"), f"{w}: согласие рядом с галочкой")
         seen = []
         for _ in range(14): g.keyboard.press("Tab"); seen.append(g.evaluate(f"document.querySelector('#zayavka').contains({active})"))
         check(all(seen), f"{w}: Tab не выходит из окна", seen); g.keyboard.press("Shift+Tab"); check(g.evaluate(f"document.querySelector('#zayavka').contains({active})"), f"{w}: Shift+Tab тоже")

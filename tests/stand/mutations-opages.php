@@ -16,6 +16,8 @@ $SP = 'shop:blocks/ShownProducts.php';
 $CUR = 'source/CurrentPage.php';
 
 return [
+    'страницы: отбор коллекции теряется в адресе' => ['theme:helpers/CollectionPage.php', "\$canUrl->ADDimportant_pname('f');", '', 'opages', 'opages.filter_address'],
+    'страницы: канонический адрес выключен' => ['theme:helpers/CollectionPage.php', 'if ($canUrl = \\Yii::$app->seo->canUrl) {', '$canUrl = \\Yii::$app->seo->canUrl; if (true) {', 'opages', 'opages.filter_address'],
     'страницы: сайт без мест платит' => [$SB, "return \$blocks?->placeDrafts || PlaceStore::hasPages((int) \$site->id, \\Yii::\$app->cache) ? \\Yii::\$app->get('siteBlocks')->ownPage(\$source, \$model) : null;", "return \\Yii::\$app->get('siteBlocks')->ownPage(\$source, \$model);", 'opages', 'opages.none'],
     'страницы: черновик места не виден' => [$SB, "return \$blocks?->placeDrafts || PlaceStore::hasPages((int) \$site->id, \\Yii::\$app->cache) ? \\Yii::\$app->get('siteBlocks')->ownPage(\$source, \$model) : null;", "return \\Yii::\$app->get('siteBlocks')->ownPage(\$source, \$model, \$blocks?->placeDrafts ? [] : null);", 'opages', 'opages.sets'],
     'страницы: выключатель не действует' => [$SB, "if (!\$site || !self::arePagesEnabled() || !isset(PlaceStore::PAGES[\$source])) {", 'if (!$site) {', 'opages', 'opages.switch'],
