@@ -67,7 +67,7 @@ final class ViewService extends Service
         if (($example = $this->text($arguments, 'example')) !== null) {
             $this->blocks()->anySource($code);
             if (isset($this->pageExamples($code)[$example])) {
-                return ['source' => $code, 'example' => Examples::page($example), 'message' => "Сохраняйте по порядку через cms_view_draft_save: fragments, потом views с их source, потом саму страницу — purpose=page и source=$code. Ставит её cms_view_place_set с place=page и source=$code — всем или одной записи (record); всё вместе удобно собрать в один набор (change_set_id) и посмотреть до публикации. Лишний блок уберите. Новости и статьи бренда — ещё один блок: type=\"content\" с filter-<поле «Бренд магазина»>=\"current\", образец карточек — source=content, example=cards-grid."];
+                return ['source' => $code, 'example' => Examples::page($example), 'message' => "Сохраняйте по порядку через cms_view_draft_save: fragments, потом views с их source, потом саму страницу — purpose=page и source=$code. Ставит её cms_view_place_set с place=page и source=$code — всем или одной записи (record); всё вместе удобно собрать в один набор (change_set_id) и посмотреть до публикации. Лишний блок уберите: у бренда с десятком товаров популярные повторят каталог. Новости и статьи бренда — ещё один блок: type=\"content\" с filter-<поле «Бренд магазина»>=\"current\", образец карточек — source=content, example=cards-grid."];
             }
 
             $isScript = $this->access()->has(ChangeSets::SCRIPT);
@@ -80,7 +80,7 @@ final class ViewService extends Service
         }
         $functions = [];
         foreach (SiteFilters::SIGNATURES as $name => [$input, $output, $required, $optional]) {
-            $functions[$name] = ['input' => $input, 'output' => $output === '=' ? $input : $output, 'arguments' => $required, 'optional' => $optional];
+            $functions[$name] = ['input' => $input, 'output' => $output === '=' ? $input : $output, 'arguments' => $required, 'optional' => $optional] + ($name === 'date' ? ['example' => '{{ item.date | date: "%d.%m.%Y" }} — 05.03.2027, "%-d %B %Y" — 5 марта 2027'] : []);
         }
 
         return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + [
@@ -90,7 +90,7 @@ final class ViewService extends Service
             'functions' => $functions,
             'example' => ['item' => '<article class="card"><a href="{{ item.url }}">{{ item.name }}</a></article>', 'wrapper' => '<div class="cards">{{ items }}</div>',
                 'block' => "<sx-block type=\"$code\" view=\"КОД\"></sx-block>"],
-        ] + (Examples::of($code) ? ['examples' => Examples::of($code)] : []) + (($wrapperParts = self::wrapperParts($code, $this->blocks()->source($code))) ? ['wrapper_parts' => ['message' => 'Готовые части ставятся в обёртку (wrapper), каждая — один раз. Скрипт у них свой, права cms.view.script не нужно. С map и choices limit — до 200.'.(isset($wrapperParts['more']) ? ' more — кнопка «Показать ещё»: порция равна limit, всего до '.SiteBlocks::MORE_ITEMS.' записей; в слайдере и с блоком в карточке не ставится.' : ''),
+        ] + (Examples::of($code) ? ['examples' => Examples::of($code)] : []) + (($wrapperParts = self::wrapperParts($code, $this->blocks()->source($code))) ? ['wrapper_parts' => ['message' => 'Готовые части ставятся в обёртку (wrapper), каждая — один раз. Скрипт у них свой, права cms.view.script не нужно. С map и choices limit — до 200.'.(isset($wrapperParts['more']) ? ' more — кнопка «Показать ещё»: порция равна limit, всего до '.SiteBlocks::MORE_ITEMS.' записей; в слайдере и с блоком в карточке не ставится. class получает место кнопки, сама кнопка — .sx-part-more__button.' : ''),
             'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => $wrapperParts, 'example' => match (true) {
                 $code === 'contacts' => '<div>{% part "map" %}{{ items }}</div>',
                 isset($wrapperParts['map']) => '<div>{% part "choices", field: "city" %}{% part "map", point: "coords" %}<div class="cards">{{ items }}</div>{% part "more", label: "Показать ещё" %}</div>',
@@ -120,7 +120,7 @@ final class ViewService extends Service
         $context = new SourceContext($this->site(), new BlockCache(new \yii\caching\ArrayCache, 60));
         $more = array_diff_key($owner->pageType(null, $context)->fields(), $this->blocks()->source($code)->type(null, $context)->fields());
 
-        return ['page' => ['message' => "Шаблон с purpose=page и source=$code выводит всю страницу между шапкой и подвалом: одна часть item, поля те же. Часть catalog — готовые фильтр, порядок, число, список и подгрузка, ставится одна. Блоки на ней понимают, что открыто: product brand=\"current\", content с filter-<поле-ссылка>=\"current\", exclude=\"current\"; записей нет — блок не выводится вместе с заголовком из обёртки.".($code === 'collection' ? ' brand="current" и filter-<поле «Бренд магазина»>="current" на странице коллекции — её бренд.' : '')." Назначают всем или одной записи (record): cms_view_place_set с place=page и source=$code.",
+        return ['page' => ['message' => "Шаблон с purpose=page и source=$code выводит всю страницу между шапкой и подвалом: одна часть item, поля те же. Часть catalog — готовые фильтр, порядок, число, список и подгрузка («Показать ещё» у неё своя, число на странице — из настроек темы), ставится одна. Блоки на ней понимают, что открыто: product brand=\"current\", content с filter-<поле-ссылка>=\"current\", exclude=\"current\"; записей нет — блок не выводится вместе с заголовком из обёртки.".($code === 'collection' ? ' brand="current" и filter-<поле «Бренд магазина»>="current" на странице коллекции — её бренд.' : '')." Видео и карту (<iframe>) в шаблон не вставить: они стоят в полном описании записи, его выводит часть text. Назначают всем или одной записи (record): cms_view_place_set с place=page и source=$code.",
             'fields' => array_map(fn ($type) => $type->label().' — '.$type->title, $more), 'parts' => $owner->partTag()::parts(),
             'example' => ['item' => $owner->pageExample()]] + (($examples = $this->pageExamples($code)) ? ['examples' => $examples, 'examples_message' => "Готовая страница с её блоками и карточками — одним ответом: cms_view_source_get с source=$code и example=код"] : [])];
     }

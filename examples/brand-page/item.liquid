@@ -13,5 +13,5 @@
   <sx-block type="product" view="page-products" brand="current" sort="popular" limit="8"></sx-block>
 </div>
 {% part "catalog" %}
-{% if item.text %}<div class="brand-page brand-page__text container sx-container"><h2>О бренде</h2>{% part "text" %}</div>{% endif %}
+{% if item.text %}<div class="brand-page container sx-container"><div class="brand-page__text"><h2>О бренде</h2>{% part "text" %}</div></div>{% endif %}
 {% part "schema" %}
