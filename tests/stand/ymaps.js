@@ -12,6 +12,7 @@
         this.props = props;
     }
     function Map(box, state, options) {
+        box = typeof box === 'string' ? document.getElementById(box) : box; // настоящая принимает и номер блока
         var plane = document.createElement('div'), marks = [], area = null, now = function () { return box.clientWidth + 'x' + box.clientHeight; }, size = now(), balloon = document.createElement('div'), map = this;
         plane.style.cssText = 'position:absolute;inset:0;background:repeating-linear-gradient(0deg,#e4ecdf 0 38px,#d3dfcb 38px 40px),repeating-linear-gradient(90deg,transparent 0 58px,#d3dfcb 58px 60px)';
         balloon.className = 'stand-balloon';
@@ -49,5 +50,8 @@
         this.marks = marks;
         window.ymapsLog.push(this);
     }
-    window.ymaps = { ready: function (call) { setTimeout(call, 50); }, Map: Map, Placemark: Placemark };
+    // Подсказки адреса, поиск и перо: есть, но молчат — адрес вводит покупатель.
+    var quiet = function () { var self = new Proxy(function () {}, { get: function (t, name) { return typeof name === 'symbol' ? undefined : self; }, apply: function () { return self; }, construct: function () { return self; } }); return self; };
+    Map.prototype = new Proxy({}, { get: function (t, name) { return typeof name === 'symbol' || name === 'last' ? undefined : quiet(); } });
+    window.ymaps = { SuggestView: quiet(), geocode: quiet(), suggest: quiet(), control: quiet(), templateLayoutFactory: quiet(), util: quiet(), ready: function (call) { setTimeout(call, 50); }, Map: Map, Placemark: Placemark };
 })();

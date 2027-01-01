@@ -12,6 +12,9 @@ $MT = 'mcp/PageTexts.php';
 
 return [
     // показ
+    'набор: заголовок рядом с текстом назван пустым' => ['section/SectionStore.php', "' ', \$around)) === ''", "'', '')) === ''", 'ssets', 'ssets.heading'],
+    'набор: родитель из набора забыт' => ['changes/ChangeSets.php', '$parent && $parent->isSectioned() or', 'false or', 'ssets', 'ssets.leaks'],
+    'набор: вторая пара цветов без проверки' => ['theme/Palette.php', "'second_theme_bg_color' => 'color'", "'second_theme_bg_color' => 'any'", 'assets', 'palette.more'],
     'секция: скрытая видна' => [$PS, "\$section['is_shown'] && Period::includes(", 'Period::includes(', 'sections', 'sections.edit'],
     'секция: срок не важен' => [$PS, "&& Period::includes(\$section['show_from'], \$section['show_until'], \$now)", '', 'sections', 'sections.period'],
     'секция: граница until входит' => ['Period.php', '$until > $now)', '$until >= $now)', 'sections', 'sections.period'],

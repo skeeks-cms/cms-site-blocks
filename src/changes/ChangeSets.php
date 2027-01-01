@@ -876,7 +876,10 @@ final class ChangeSets
                     $warnings[] = "раздел «{$this->sections->tree($treeId)->name}»: $warning";
                 }
                 if ($page[1]->isSectioned()) {
-                    array_push($warnings, ...$this->sections->leaks($this->sections->tree($treeId)));
+                    // Родительская страница в этом же наборе переходит на секции: тексты подразделов она больше не выводит.
+                    $tree = $this->sections->tree($treeId);
+                    $parent = $pages[(int) $tree->pid][1] ?? null;
+                    $parent && $parent->isSectioned() or array_push($warnings, ...$this->sections->leaks($tree));
                 }
             }
         }

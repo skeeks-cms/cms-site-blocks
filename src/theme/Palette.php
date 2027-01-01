@@ -24,18 +24,20 @@ final class Palette
         '--site-width' => ['sx_container_width', 'width', '1140px'],
     ];
     public const MARK = '--site-';
+    /** Вторая пара цветов магазина: выбранный способ доставки и оплаты, отмеченные фильтры. Своей переменной нет, а без них набор меняет вид не весь. */
+    private const MORE = ['second_theme_bg_color' => 'color', 'second_theme_text_color' => 'color'];
 
     private const RULES = [
         'color' => ['~^(#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(rgb|hsl)a?\(\s*[0-9.]+(deg)?%?(\s*[,/ ]\s*[0-9.]+%?){2,3}\s*\))$~Di', 'цвет: #0185c8, #0185c8cc или rgb(1, 133, 200)'],
         'size' => ['~^(0|\d{1,4}(\.\d{1,3})?(px|rem|em|%))$~D', 'размер: 0, 12px, 1rem'],
-        'width' => ['~^(0|\d{1,4}(\.\d{1,3})?(px|rem|em|%|vw))$~D', 'ширина: 1200px или 100%; 0 — как у темы'],
+        'width' => ['~^(0|\d{1,4}(\.\d{1,3})?(px|rem|em|%|vw))$~D', 'ширина вместе с единицей: 1200px или 100%; 0 — как у темы'],
         'font' => ['~^[\p{L}\d][\p{L}\d _-]{0,60}$~Du', 'название одного шрифта: Open Sans'],
     ];
 
     /** @return array<string, string> настройка => вид */
     public static function settings(): array
     {
-        return array_column(array_map(fn ($variable) => [$variable[0], $variable[1]], self::VARIABLES), 1, 0);
+        return array_column(array_map(fn ($variable) => [$variable[0], $variable[1]], self::VARIABLES), 1, 0) + self::MORE;
     }
 
     /** Почему значение не годится для черновика: тема вставляет его в CSS как есть. null — годится. */

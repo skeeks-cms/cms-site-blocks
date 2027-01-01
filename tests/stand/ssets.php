@@ -105,6 +105,14 @@ test('ssets.split.limits', function () use ($make, $split) {
     $shown = call('cms_section_split', ['tree_id' => $make('<div><h1>'.str_repeat('Слово ', 130000).'</h1></div><div><h2>Обычный <b>заголовок</b></h2></div>')]);
     same(['Секция 1', 'Обычный заголовок'], array_column($shown['sections'], 'name'));
 });
+test('ssets.heading', function () use ($make) {
+    // заголовок останется без блока — говорим; рядом есть текст, картинка или форма — секция и без блока не пустая
+    $set = newSet();
+    $seen = function (string $html) use ($make, $set) { static $no = 0; $no++; $id = $make('<p>x</p>', 'site-sections'); call('cms_section_save', ['tree_id' => $id, 'code' => "h-$no", 'name' => "Секция $no", 'html' => $html, 'change_set_id' => $set]); return str_contains(implode(call('cms_change_set_validate', ['change_set_id' => $set])['warnings']), "«h-{$no}»: если блоку нечего показать"); };
+    view('heading', Fixture::$news->code ? 'content' : '', '{{ item.name }}');
+    $block = block(news('limit="1" view="heading"'), '');
+    same([true, true, false, false, false], [$seen("<div><h2>Новости</h2>$block</div>"), $seen("<h2>Новости</h2><a href=\"/blog\">Все</a>$block"), $seen("<h2>Новости</h2><p>Раз в неделю</p>$block"), $seen("<h2>О нас</h2><img src=\"/uploads/a.jpg\" alt=\"\">$block"), $seen("<p>Просто</p>$block")]);
+});
 test('ssets.leaks', function () use ($make, $split) {
     // родитель сам выводит тексты подразделов: там останется прежний
     $id = $make();
@@ -118,6 +126,10 @@ test('ssets.leaks', function () use ($make, $split) {
     ok(str_contains(implode(call('cms_section_split', ['tree_id' => $make()])['warnings']), 'прежний текст'), 'и при показе деления');
     $db->createCommand()->update('{{%cms_tree}}', ['view_file' => 'home'], ['id' => $parent])->execute();
     ok(str_contains($seen(), 'прежний текст'), 'главная нынешней темы');
+    // родитель в том же наборе сам переходит на секции: его прежнего вида с текстами подразделов уже не будет
+    call('cms_section_save', ['tree_id' => $parent, 'code' => 'new', 'name' => 'Услуги', 'html' => '<p>Услуги</p>', 'change_set_id' => $GLOBALS['leakSet']]);
+    call('cms_tree_update', ['id' => $parent, 'attributes' => ['view_file' => 'site-sections'], 'change_set_id' => $GLOBALS['leakSet']]);
+    ok(!str_contains($seen(), 'прежний текст'), 'родитель в наборе: '.$seen());
     $db->createCommand()->update('{{%cms_tree}}', ['view_file' => null], ['id' => $parent])->execute();
 });
 test('ssets.scenario', function () use ($make, $page, $split, $save, $codes, $get, $list, $publish, $revert, $state, $anna, $borya) {

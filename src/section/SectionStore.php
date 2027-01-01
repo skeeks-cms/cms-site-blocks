@@ -548,7 +548,9 @@ final class SectionStore
                 foreach ([...$blocks->checkText($text, $sections[$id]['code']), ...$blocks->textErrors($text, $sections[$id]['code'])] as $issue) {
                     $warnings[] = "$title — $issue";
                 }
-                if (Pcre::match('~<h[1-6][\s>]~i', implode('', array_filter(AuthorHtml::split($text), 'is_string')))) {
+                // Кроме заголовка и ссылок рядом ничего нет: без блока от секции останется пустое место с названием.
+                $around = implode(' ', array_filter(AuthorHtml::split($text), 'is_string'));
+                if (Pcre::match('~<h[1-6][\s>]~i', $around) && !Pcre::match('~<(img|picture|video|svg|iframe|form)\b~i', $around) && VisibleText::of(Pcre::replace('~<(h[1-6]|a)\b[^>]*>.*?</\1\s*>~is', ' ', $around)) === '') {
                     $warnings[] = "$title: если блоку нечего показать, заголовок рядом с ним останется. Перенесите заголовок в обёртку шаблона блока";
                 }
             }

@@ -38,7 +38,7 @@ final class Advice
         'block.dynamic' => 'Впишите значение прямо: параметры блока внутри шаблона не вычисляются.',
         'css.import' => 'Впишите стили сюда: чужой файл не подключается.',
         'js.html' => 'Разбейте строку: "<" + "/script".',
-        'css.url' => 'Картинка — из /uploads/ этого сайта или data:.',
+        'css.url' => 'Картинка — из /uploads/ этого сайта или data: в base64 (data:image/svg+xml;base64,…).',
         'part.unknown' => 'Готовые части страницы записи — в cms_view_source_get с source=content, page.parts; обёртки блока — там же, wrapper_parts; шапки и подвала — в cms_view_source_list, areas.parts.',
         'part.field' => 'Поля и их виды — в cms_view_source_get с with={"content": "…"}. Точку на карте даёт поле с компонентом «Yandex карта».',
         'part.source' => 'map ставится к content, section и contacts, choices — к content и section.',

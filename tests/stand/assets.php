@@ -129,6 +129,14 @@ test('palette.page', function () use ($page, $save) {
     same($line([]), $line(['sx_container_width' => 0, 'main_theme_color1' => 'red;}</style><script>', 'font_text' => 'x', 'font_headers' => 'a";}', 'base_radius' => 'calc(1px)']), 'неверное, которое уже стоит, заменяется');
     ok(str_contains($line(['main_theme_color1' => '#ee4d7d', 'sx_container_width' => '1600px', 'font_texts' => 'Nunito']), '--site-color-primary:#ee4d7d') && str_contains($line(['sx_container_width' => '1600px']), '--site-width:1600px'), 'настройки темы');
 });
+test('palette.more', function () use ($theme) {
+    // вторая пара цветов ходит в наборе, но переменной у неё нет
+    $id = $theme->id;
+    $set = newSet();
+    same('draft', call('cms_theme_update', ['id' => $id, 'config' => ['second_theme_bg_color' => '#eeca80', 'second_theme_text_color' => 'rgb(1, 2, 3)'], 'change_set_id' => $set])['state']);
+    denied('second_theme_bg_color — цвет', fn () => call('cms_theme_update', ['id' => $id, 'config' => ['second_theme_bg_color' => 'red;}'], 'change_set_id' => $set]));
+    ok(!str_contains(Palette::css((object) ['second_theme_bg_color' => '#eeca80']), 'eeca80') && !isset(Palette::VARIABLES['second_theme_bg_color']), 'переменной нет');
+});
 test('palette.set', function () use ($theme) {
     $set = newSet();
     $put = fn (array $config) => call('cms_theme_update', ['id' => $theme->id, 'config' => $config, 'change_set_id' => $set]);
