@@ -76,7 +76,7 @@ return [
     'same: список по номеру' => [$PR, "(new Query)->select('value')->from(\$this->enumTable)->andWhere(['id' => \$numbers])->column(\\Yii::\$app->db)", '$numbers', 'same', 'same.kinds'],
     'same: вместе с другими значениями' => ['source/Param.php', '!$this->same || count($values) > 1', '!$this->same', 'same', 'same.refused'],
     'same: у разделов' => ['source/Param.php', '!$this->same || count($values) > 1', 'count($values) > 1', 'same', 'same.refused'],
-    'same: страница в ключе вместо значений' => [$SB, '$params = $source instanceof PageParams ? $source->resolve($params, $context) : $params;', '$params = $source instanceof PageParams ? $source->resolve($params, $context) + ["x" => $page->key()] : $params;', 'same', 'same.cache'],
+    'same: страница в ключе вместо значений' => [$SB, '$source instanceof PageParams ? $source->resolve($params, $context) : $params, $pageKey]', '$source instanceof PageParams ? $source->resolve($params, $context) + ["x" => $context->page->key()] : $params, $pageKey]', 'same', 'same.cache'],
     'same: проверка шаблона не смотрит на вид' => [$SB, 'foreach ($source instanceof PageParams ? $contentIds : [] as $contentId) {', 'foreach ([] as $contentId) {', 'same', 'same.check'],
     'same: открыта не запись' => [$CO, "\$context->page->element ?? throw new BlockError('same.missing', array_values(\$fields)[0].'=\"same\" берёт значение у открытой записи, а на этой странице открыта не запись');\n", "\$context->page->element;\n        if (!\$element) {\n            return array_diff_key(\$params, array_flip(\$fields));\n        }\n", 'same', 'same.refused'],
     // история и наборы

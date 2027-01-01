@@ -13,7 +13,7 @@ $mutations = [
     'подпись без страницы' => [$L, "\$until, \$at, \$path]", "\$until, \$at]", 'rest.link'],
     'подпись без сайта' => [$L, "(int) \$set->cms_site_id, (int) \$set->id, \$until", "(int) \$set->id, \$until", 'rest.link'],
     'закрытый набор открывается' => [$L, ", 'status' => CmsSiteChangeSet::OPEN]", ']', 'rest.link'],
-    'POST показывает черновик' => [$P, "(\$_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && \$request->getMethod() === 'GET'", 'true', 'rest.link'],
+    'POST показывает черновик' => [$P, "(\$_SERVER['REQUEST_METHOD'] ?? '') === \$method && \$request->getMethod() === \$method", 'true', 'rest.link'],
     'база пишет' => ['ReadOnlyDatabase.php', "        \$db->pdo->exec('SET SESSION TRANSACTION READ ONLY');", '', 'rest.isolation'],
     'база пишет, и этого не видно' => ['ReadOnlyDatabase.php', "        \$db->pdo->exec('SET SESSION TRANSACTION READ ONLY');\n", "        return;\n", 'rest.isolation'],
     'запрет только на первом соединении' => ['ReadOnlyDatabase.php', "Event::on(Connection::class, Connection::EVENT_AFTER_OPEN, static fn (Event \$event) => self::secure(\$event->sender));", '', 'rest.isolation'],

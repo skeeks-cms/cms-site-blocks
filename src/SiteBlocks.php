@@ -1295,14 +1295,11 @@ class SiteBlocks extends Component
         $cache = $this->textCache ?? new BlockCache($this->cache(), $this->cacheDuration);
         $page = $this->opened ?? CurrentPage::detect((int) $site->id);
         $isAboutPage = self::isAboutPage($params);
-        [$params, $pageMatters] = self::resolveCurrent($source, $params, $page);
         $context = new SourceContext($site, $cache, null, $page);
-        // Страницы бренда и коллекции для ядра одинаковы: различает их пакет, которому они принадлежат.
-        $pageKey = $pageMatters ? $page->key().':'.MoreLinks::page($context) : '';
+        [$params, $pageKey] = self::atPage($source, $params, $context);
         if ($source instanceof HtmlSourceInterface) {
             return $this->showHtml($source, $type, $params, $context);
         }
-        $params = $source instanceof PageParams ? $source->resolve($params, $context) : $params;
 
         $views = $this->views($site);
         $code = $tag->attributes['view'] ?? $views->placed($type, $source->placeScopes($params, $context))
@@ -1346,10 +1343,7 @@ class SiteBlocks extends Component
             }
             if ($rule) {
                 ksort($params);
-                $key = ['block', (int) $site->id, $view['version'], $facts['fragments'], $type, $params, $rule->variant, $pageKey,
-                    // Данные страницы, а не её номер: переименовали раздел — кусок другой, а страницам с одним разделом он общий. Год — потому что со сменой года
-                    // прежний кусок уже неверен.
-                    array_diff_key($variables, ['site' => 1]), $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()];
+                $key = ['block', (int) $site->id, $view['version'], $facts['fragments'], $type, $params, $rule->variant, $pageKey, ...self::look($variables, $facts)];
                 $entry = $cache->get($key);
             }
             $kept = $entry['list'] ?? null;
@@ -2024,10 +2018,8 @@ class SiteBlocks extends Component
         $this->opened = $page;
         $type = $key->attributes['type'];
         $source = $this->source($type);
-        [$params, $pageMatters] = self::resolveCurrent($source, $this->params($source, $key->attributes), $page);
         $context = new SourceContext($site, $cache, null, $page);
-        $pageKey = $pageMatters ? $page->key().':'.MoreLinks::page($context) : '';
-        $params = $source instanceof PageParams ? $source->resolve($params, $context) : $params;
+        [$params, $pageKey] = self::atPage($source, $this->params($source, $key->attributes), $context);
         $views = $this->views($site);
         $code = $key->attributes['view'] ?? $views->placed($type, $source->placeScopes($params, $context));
         try {
@@ -2066,8 +2058,7 @@ class SiteBlocks extends Component
         // Хранится только порция, которую попросит всякий, кто просто нажимает кнопку. Иначе перечни из запроса раздули бы кеш.
         $isKept = $rule && $offset && $offset % $params['limit'] === 0 && ($portions === 1 || $offset === $params['limit']) && $shown === array_slice($all, 0, $offset);
         $variables = $this->variables($facts, $page, $context);
-        $entry = $this->moreEntry($view, $source, $ids, $params, $isKept ? ['more', (int) $site->id, $view['version'], $facts['fragments'], $type, $params, $rule->variant, $pageKey, $ids, $offset, (bool) $isMore,
-            array_diff_key($variables, ['site' => 1]), $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()] : null, $tags, $variables, $facts, $context, $listParts, $offset, (bool) $isMore);
+        $entry = $this->moreEntry($view, $source, $ids, $params, $isKept ? ['more', (int) $site->id, $type, $view['version'], $facts['fragments'], $params, $pageKey, $rule->variant, $ids, $offset, (bool) $isMore, ...self::look($variables, $facts)] : null, $tags, $variables, $facts, $context, $listParts, $offset, (bool) $isMore);
 
         return new Portion($this->join($this->fill($entry['parts'], $source, $context), $this->maxDepth + 1), $entry['count'], (bool) $isMore, $entry['added']);
     }
@@ -2120,7 +2111,7 @@ class SiteBlocks extends Component
             $entry = $make();
             $isSame = $context->ruleOf($source, $params)?->variant === $variant;
         }
-        $entry && $isSame && !$context->incomplete and $cache->set($key, $entry, $dependency, $entry['until']);
+        $entry && $isSame && !$context->incomplete and $cache->set($key, $entry, $dependency, until: $entry['until']);
 
         return $entry ?? $make();
     }
@@ -2145,7 +2136,7 @@ class SiteBlocks extends Component
             $loop = ['index' => $offset + $i + 1, 'first' => false, 'last' => !$isMore && $i === $count - 1, 'count' => $offset + $count];
             $cards[] = self::marked(self::rendered($this->moreEngine->render($template, ['item' => $item, 'loop' => $loop] + $variables, $host, $budget), $notices, $fragments), $list, $i);
         }
-        $until = min($list->until ?? PHP_INT_MAX, $context->until() ?? PHP_INT_MAX);
+        $until = min($context->until() ?? PHP_INT_MAX, $list->until ?? PHP_INT_MAX);
 
         return ['parts' => self::elementPlaces([implode("\n", $cards)], $host), 'count' => $count, 'added' => $listParts->added($list), 'until' => $until === PHP_INT_MAX ? null : $until];
     }
@@ -2994,6 +2985,28 @@ class SiteBlocks extends Component
         }
 
         return [$params, $matters];
+    }
+
+    /**
+     * Параметры с тем, что открыто на странице, и то, чем эта страница отличается от других в ключе кеша.
+     *
+     * @return array{0: array<string, mixed>, 1: string}
+     */
+    private static function atPage(SourceInterface|HtmlSourceInterface $source, array $params, SourceContext $context): array
+    {
+        [$params, $pageMatters] = self::resolveCurrent($source, $params, $context->page);
+        // Страницы бренда и коллекции для ядра одинаковы: различает их пакет, которому они принадлежат.
+        $pageKey = $pageMatters ? $context->page->key().':'.MoreLinks::page($context) : '';
+
+        return [$source instanceof PageParams ? $source->resolve($params, $context) : $params, $pageKey];
+    }
+
+    /** От чего, кроме данных, зависит вид готового куска. */
+    private static function look(array $variables, array $facts): array
+    {
+        // Данные страницы, а не её номер: переименовали раздел — кусок другой, а страницам с одним разделом он общий. Год — потому что со сменой года
+        // прежний кусок уже неверен.
+        return [array_diff_key($variables, ['site' => 1]), $facts['year'] ? $variables['site']['year'] : 0, \Yii::$app->language, self::address(), self::imaging()];
     }
 
     private static function notOpened(string $name, Param $param): string

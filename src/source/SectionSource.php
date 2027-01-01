@@ -78,7 +78,7 @@ final class SectionSource implements SourceInterface, CountedSource, CheckedPara
     {
         $trees = $ids ? $this->select($params, $context)->andWhere([CmsTree::tableName().'.id' => $ids])->orderBy([])->select(SectionRecords::columns($context, self::PATHS))->indexBy('id')->all() : [];
 
-        return $this->listOf(array_values(array_filter(array_map(fn ($id) => $trees[$id] ?? null, $ids))), $context);
+        return $this->inOrder($ids, $trees, $context);
     }
 
     public function loadRecords(array $records, SourceContext $context): ItemList
@@ -87,6 +87,11 @@ final class SectionSource implements SourceInterface, CountedSource, CheckedPara
         $ids = array_map(fn ($record) => (int) $record->id, $records);
         $trees = CmsTree::find()->andWhere([CmsTree::tableName().'.id' => $ids])->select(SectionRecords::columns($context, self::PATHS))->indexBy('id')->all();
 
+        return $this->inOrder($ids, $trees, $context);
+    }
+
+    private function inOrder(array $ids, array $trees, SourceContext $context): ItemList
+    {
         return $this->listOf(array_values(array_filter(array_map(fn ($id) => $trees[$id] ?? null, $ids))), $context);
     }
 

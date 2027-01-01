@@ -43,7 +43,7 @@ $plain = fn (string $html) => preg_replace('~[\s\x{a0}]+~u', ' ', $html);
 test('product.rest', function () use ($api, $add, $tree, $local, $plain, $db, $ids, &$calls) {
     // Помощник ничего не знает о ценах, складах и вариантах: семь вызовов от описания до сайта.
     $source = $api('cms_view_source_get', ['source' => 'product']);
-    ok(str_contains($source['fields']['item.price'], 'например') && isset($source['examples']['products-slider'], $source['params']['skip']) && !isset($source['wrapper_parts']), json_encode($source, JSON_UNESCAPED_UNICODE));
+    ok(str_contains($source['fields']['item.price'], 'например') && isset($source['examples']['products-slider'], $source['params']['skip']) && array_keys($source['wrapper_parts']['parts']) === ['more'], json_encode($source, JSON_UNESCAPED_UNICODE));
     $example = $api('cms_view_source_get', ['source' => 'product', 'example' => 'products-slider'])['example'];
     $set = $api('cms_change_set_save', ['name' => 'Товары '.bin2hex(random_bytes(3))])['change_set']['id'];
     foreach ($example['fragments'] as $code => $fragment) {

@@ -36,7 +36,7 @@ return [
     'связь: шапка хранится со старым именем' => ['SiteBlocks.php', '!$rule || $context->isVaried() || $facts', '!$rule || $facts', 'bfields', 'bfields.area'],
     'связь: правило прежнего блока' => ['source/SourceContext.php', '$this->variants = [];', '', 'bfields', 'bfields.midway'],
     'связь: перемена посреди сборки' => ['SiteBlocks.php', 'if ($rule && !$signed && $context->isVaried() &&', 'if (false &&', 'bfields', 'bfields.midway'],
-    'связь: страницы брендов неразличимы' => ['SiteBlocks.php', "\$page->key().':'.MoreLinks::page(\$context)", "'x'", 'bfields', 'bfields.page'],
+    'связь: страницы брендов неразличимы' => ['SiteBlocks.php', "\$context->page->key().':'.MoreLinks::page(\$context)", "'x'", 'bfields', 'bfields.page'],
     'связь: открытый бренд выключен' => ['shop:helpers/OwnPages.php', 'return $model && $model->is_active ?', 'return $model ?', 'bfields', 'bfields.page'],
     'связь: страница бренда за коллекцию' => ['shop:helpers/OwnPages.php', 'self::COLLECTION => CollectionController::class]', 'self::COLLECTION => BrandController::class]', 'bfields', 'bfields.page'],
     'связь: same с выключенным' => [$P, "'link' => \$numbers ? \$context->linkSource(\$field['target'])?->visible(\$numbers, \$context) ?? [] : [],", "'link' => \$numbers,", 'bfields', 'bfields.same'],

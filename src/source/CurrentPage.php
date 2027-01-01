@@ -102,7 +102,7 @@ final class CurrentPage
     /** Отличает одну страницу от другой в ключе кеша. */
     public function key(): string
     {
-        return "{$this->kind}:".(int) $this->section?->id.':'.(int) ($this->element ?? $this->record)?->id;
+        return implode(':', $this->reference());
     }
 
     /**
