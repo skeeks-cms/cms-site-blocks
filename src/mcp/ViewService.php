@@ -51,7 +51,8 @@ final class ViewService extends Service
                 'fields' => self::COMMON, 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => AreaPartTag::parts(), 'about' => array_map(fn ($part) => $part['about'], MoreParts::all()),
                 'example' => ['item' => '<header class="head"><a href="{{ site.url }}">{% if site.logo %}<img src="{{ site.logo | thumb: 400, 100 }}" alt="{{ site.name }}">{% else %}{{ site.name }}{% endif %}</a><sx-block type="menu" view="КОД"></sx-block>{% part "search" %}{% part "login" %}{% part "mobile-menu" %}</header>']]
                 + (($examples = Examples::areas()) ? ['examples' => $examples, 'examples_message' => 'Готовые шаблоны: cms_view_source_get с source=header и example=код — шапка, подвал и шаблоны их блоков приходят одним ответом'] : []) : null,
-            'message' => 'Параметры и поля источника — cms_view_source_get'];
+            'ready' => Examples::ready(),
+            'message' => 'Параметры и поля источника — cms_view_source_get. Прежде чем писать своё поведение, посмотрите ready: cms_view_source_get с source и example=код'];
     }
 
     public function source(array $arguments): array
@@ -72,11 +73,13 @@ final class ViewService extends Service
 
             $isScript = $this->access()->has(ChangeSets::SCRIPT);
 
-            return ['source' => $code, 'example' => Examples::get($code, $example, $isScript), 'message' => 'Остальные образцы с той же карточкой — в also. Сохраняйте через cms_view_draft_save, сначала фрагменты.'
+            [$form, $about] = $this->exampleForm($code, $example);
+
+            return ['source' => $code, 'example' => Examples::get($code, $example, $isScript, $form), 'message' => (($how = Examples::how($example)) ? $how.$about.' Сохраняйте через cms_view_draft_save.' : 'Остальные образцы с той же карточкой — в also. Сохраняйте через cms_view_draft_save, сначала фрагменты.')
                 .($isScript ? '' : ' Скрипты этому ключу сохранять нельзя (права cms.view.script нет): всё в ответе работает без них.')];
         }
         if ($this->blocks()->anySource($code) instanceof HtmlSourceInterface) {
-            return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + ['message' => 'Готовый HTML: шаблона (view), полей и мест у этого источника нет. Блок ставится в текст страницы, секцию, шаблон страницы записи, шапки, подвала или в обёртку (wrapper) шаблона списка. В карточке, фрагменте и внутри другой <form> он не ставится.'];
+            return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + $this->near($code) + ['message' => 'Готовый HTML: шаблона (view), полей и мест у этого источника нет. Блок ставится в текст страницы, секцию, шаблон страницы записи, шапки, подвала или в обёртку (wrapper) шаблона списка. В карточке, фрагменте и внутри другой <form> он не ставится.'];
         }
         $functions = [];
         foreach (SiteFilters::SIGNATURES as $name => [$input, $output, $required, $optional]) {
@@ -90,7 +93,7 @@ final class ViewService extends Service
             'functions' => $functions,
             'example' => ['item' => '<article class="card"><a href="{{ item.url }}">{{ item.name }}</a></article>', 'wrapper' => '<div class="cards">{{ items }}</div>',
                 'block' => "<sx-block type=\"$code\" view=\"КОД\"></sx-block>"],
-        ] + (Examples::of($code) ? ['examples' => Examples::of($code)] : []) + (($wrapperParts = self::wrapperParts($code, $this->blocks()->source($code))) ? ['wrapper_parts' => ['message' => 'Готовые части ставятся в обёртку (wrapper), каждая — один раз. Скрипт у них свой, права cms.view.script не нужно. С map и choices limit — до 200.'.(isset($wrapperParts['more']) ? ' more — кнопка «Показать ещё»: порция равна limit, всего до '.SiteBlocks::MORE_ITEMS.' записей; в слайдере и с блоком в карточке не ставится. class получает место кнопки, сама кнопка — .sx-part-more__button.' : ''),
+        ] + (Examples::of($code) ? ['examples' => Examples::of($code)] : $this->near($code)) + (($wrapperParts = self::wrapperParts($code, $this->blocks()->source($code))) ? ['wrapper_parts' => ['message' => 'Готовые части ставятся в обёртку (wrapper), каждая — один раз. Скрипт у них свой, права cms.view.script не нужно. С map и choices limit — до 200.'.(isset($wrapperParts['more']) ? ' more — кнопка «Показать ещё»: порция равна limit, всего до '.SiteBlocks::MORE_ITEMS.' записей; в слайдере и с блоком в карточке не ставится. class получает место кнопки, сама кнопка — .sx-part-more__button.' : ''),
             'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => $wrapperParts, 'example' => match (true) {
                 $code === 'contacts' => '<div>{% part "map" %}{{ items }}</div>',
                 isset($wrapperParts['map']) => '<div>{% part "choices", field: "city" %}{% part "map", point: "coords" %}<div class="cards">{{ items }}</div>{% part "more", label: "Показать ещё" %}</div>',
@@ -98,6 +101,25 @@ final class ViewService extends Service
             }]] : []) + ($code !== 'content' ? [] : ['page' => ['message' => 'Шаблон с purpose=page выводит всю страницу записи между шапкой и подвалом: одна часть item, поля те же и ещё item.faq. Назначается местом: cms_view_place_set.',
             'fields' => array_map(fn ($type) => $type->label().' — '.$type->title, ContentRecords::ownFields()), 'faq' => ['question', 'answer'], 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => PartTag::PARTS,
             'example' => ['item' => $this->blocks()->pageSource('content')->pageExample()]]]) + $this->ownPages($code);
+    }
+
+    /**
+     * Форма для образца с окном: шаблон с формой, которой на сайте нет, не опубликуется.
+     *
+     * @return array{0: string|null, 1: string} код и что об этом сказать
+     */
+    private function exampleForm(string $source, string $example): array
+    {
+        if ($example !== 'form-window' || !isset(Examples::of($source)[$example])) {
+            return [null, ''];
+        }
+        $codes = array_column($this->blocks()->anySource('form')->offers(new SourceContext($this->site(), new BlockCache(new \yii\caching\ArrayCache, 60)))['forms'] ?? [], 'code');
+        if (!$codes) {
+            return [null, ' Формы на сайте ещё нет: сначала создайте её с кодом callback (form2_form_create_full), иначе шаблон не опубликуется.'];
+        }
+        $form = in_array('callback', $codes, true) ? 'callback' : (string) $codes[0];
+
+        return [$form, " Форма в обёртке — «{$form}»".(count($codes) > 1 ? ', другие: '.implode(', ', array_slice(array_diff($codes, [$form]), 0, 10)) : '').'.'];
     }
 
     /** @return array<string, array<string, string|null>> какие готовые части ставятся в обёртку шаблона этого источника */
@@ -108,6 +130,14 @@ final class ViewService extends Service
             in_array($code, ['content', 'section'], true) => BlockPartTag::PARTS,
             default => $source instanceof PagedSource ? ['more' => BlockPartTag::PARTS['more']] : [],
         };
+    }
+
+    /** Образец, который ищут здесь, а стоит он у другого источника. */
+    private function near(string $code): array
+    {
+        $near = Examples::ready($code);
+
+        return $near ? ['examples_near' => $near, 'examples_near_message' => 'Берутся cms_view_source_get с source и example=код'] : [];
     }
 
     /** Страница бренда или коллекции своим шаблоном: чего в ней больше, чем в карточке. */

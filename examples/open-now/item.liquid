@@ -1,0 +1,5 @@
+{% comment %} Пояс сайта — в data-zone: скрипт считает по нему, а не по часам посетителя. Часы берутся из режима работы в контактах сайта; чтобы показать режим одного адреса, возьмите address.schedule и address.hours. {% endcomment %}
+{% if item.schedule.size > 0 %}<div class="open-now" data-open-now data-zone="Europe/Moscow">
+  <span class="open-now__state" hidden></span>
+  <ul class="open-now__hours" aria-label="Режим работы">{% for row in item.schedule %}<li data-days="{{ row.days }}" data-from="{{ row.from }}" data-to="{{ row.to }}">{{ row.days }}{% if row.from and row.to %} {{ row.from }}–{{ row.to }}{% endif %}</li>{% endfor %}</ul>
+</div>{% endif %}

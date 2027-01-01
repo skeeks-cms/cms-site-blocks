@@ -22,6 +22,15 @@ final class ChangeSetService extends Service
         return ['id' => (int) $set->id, 'name' => $set->name, 'status' => $set->status, 'change_set_state' => (int) $set->draft_state];
     }
 
+    /** Чего набор не держит: об этом узнают до публикации, а не после возврата. */
+    private function outside(): string
+    {
+        $sources = $this->blocks()->sourceCodes();
+
+        return (in_array('brand', $sources, true) ? 'Описания и картинки брендов и коллекций, настройки магазина, загруженные файлы' : 'Загруженные файлы и настройки сайта')
+            .' в набор не входят: на сайте они меняются сразу, и возврат набора их не вернёт.';
+    }
+
     private function data(CmsSiteChangeSet $set): array
     {
         return self::brief($set) + ['status_name' => CmsSiteChangeSet::STATUSES[$set->status], 'client' => $set->client, 'created_at' => (int) $set->created_at, 'created_by' => self::person($set->created_by),
@@ -160,7 +169,7 @@ final class ChangeSetService extends Service
         $valid = !$errors && !$result['conflicts'];
 
         return ['valid' => $valid, 'change_set' => self::brief($set), 'conflicts' => $result['conflicts'], 'errors' => $errors, 'warnings' => $result['warnings']] + $this->pages($sets, $set)
-            + ['message' => $valid ? 'Набор можно публиковать.'.($result['warnings'] ? ' Прочитайте warnings: там то, что посетитель увидит не так, как задумано.' : '') : 'Набор не опубликуется, пока есть conflicts или errors.'];
+            + ($set->status === CmsSiteChangeSet::OPEN ? ['not_in_set' => $this->outside()] : []) + ['message' => $valid ? 'Набор можно публиковать.'.($result['warnings'] ? ' Прочитайте warnings: там то, что посетитель увидит не так, как задумано.' : '') : 'Набор не опубликуется, пока есть conflicts или errors.'];
     }
 
     /** Записи, страницы которых изменит набор, шапка и подвал; пусто — ни шаблонов, ни мест в нём нет. */
@@ -229,7 +238,7 @@ final class ChangeSetService extends Service
         $scripts = $sets->hasNewScripts($set);
         $warnings = $sets->assetWarnings($set);
 
-        return ['state' => 'draft', 'change_set' => self::brief($set), 'links' => $links, 'expires_at' => time() + PreviewLink::SECONDS] + ($warnings ? ['warnings' => $warnings] : []) + ['sandbox' => $scripts,
+        return ['state' => 'draft', 'change_set' => self::brief($set), 'links' => $links, 'expires_at' => time() + PreviewLink::SECONDS] + ($warnings ? ['warnings' => $warnings] : []) + ['sandbox' => $scripts, 'not_in_set' => $this->outside(),
             'message' => ($scripts ? 'В наборе есть новый скрипт, поэтому страница открывается в песочнице: скрипт работает, но шрифты и значки с самого сайта не загрузятся, а формы не отправятся. ' : '').'Ссылки открываются без входа 30 минут, показывают сайт с черновиками набора и ничего не меняют. Ссылки внутри страницы ведут на обычный сайт.'];
     }
 

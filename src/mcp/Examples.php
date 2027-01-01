@@ -2,6 +2,7 @@
 namespace skeeks\siteblocks\mcp;
 
 use skeeks\siteblocks\BlockError;
+use skeeks\siteblocks\SiteTime;
 use skeeks\siteblocks\template\liquid\element\AreaPartTag;
 
 /** Примеры шаблонов из папки examples. Пакет их на сайт не ставит и не обновляет: сохранённая копия принадлежит сайту. */
@@ -18,6 +19,12 @@ final class Examples
         'collections-slider' => ['title' => 'Слайдер коллекций: листается пальцем, колесом и клавишами, скрипта нет', 'source' => 'collection', 'fragments' => ['collection-card']],
         'collections-grid' => ['title' => 'Сетка коллекций с тем же фрагментом «карточка коллекции»', 'source' => 'collection', 'fragments' => ['collection-card']],
         'brand-logos' => ['title' => 'Логотипы брендов ровной сеткой; у бренда без логотипа — название. Ставить с has="logo", если нужны только логотипы', 'source' => 'brand', 'fragments' => []],
+        'form-window' => ['title' => 'Окно с формой заявки: открывает любая ссылка на любой странице, в заявку попадает, откуда его открыли. Часть js (Esc, фокус, откуда открыто) требует права cms.view.script, без неё окно открывает сама ссылка', 'source' => 'contacts', 'fragments' => [], 'needs' => ['form'],
+            'how' => 'Блок ставят на сайт один раз, в свой подвал (шаблон с purpose=footer): <sx-block type="contacts" view="form-window"></sx-block>. Открывает окно любая ссылка: <a href="#zayavka">Заказать звонок</a>, тему задаёт data-topic="Окна". Чтобы в заявке было видно, откуда открыли, добавьте форме поле с кодом source (form2_form_property_create): component_settings {"fieldElement": "hiddenInput"}; страница в заявке видна и без него. Своего подвала нет — поставьте блок в текст нужной страницы.'],
+        'open-now' => ['title' => '«Сейчас открыто, до 18:00» по режиму работы сайта и по его времени, а не по часам посетителя. Часть js требует права cms.view.script, без неё выводятся только часы работы', 'source' => 'contacts', 'fragments' => [],
+            'how' => 'Ставят в шапку, подвал или страницу контактов: <sx-block type="contacts" view="open-now"></sx-block>. Часы берутся из режима работы в контактах сайта, часовой пояс сайта уже вписан в data-zone. Праздников в режиме работы нет.'],
+        'big-menu' => ['title' => 'Большое меню каталога с картинками разделов: раскрывается нажатием, пальцем и с клавиатуры. Часть js добавляет наведение мыши, Esc и закрытие щелчком мимо, для неё нужно право cms.view.script', 'source' => 'section', 'fragments' => [],
+            'how' => 'Ставят в шапку: <sx-block type="section" parent="КОД РАЗДЕЛА КАТАЛОГА" limit="24" view="big-menu"></sx-block>. Картинка — главная картинка раздела, под разделом — до шести вложенных. Ширину панели меняет --big-menu-width.'],
         'shop-numbers' => ['title' => 'Показатели магазина: товары, бренды, коллекции, разделы со словами в нужной форме', 'source' => 'stats', 'fragments' => []],
     ];
     /** Страница бренда и коллекции: шаблоны блоков внутри неё и фрагменты этих блоков. */
@@ -32,26 +39,55 @@ final class Examples
         'shop-header' => ['title' => 'Шапка магазина: логотип, поиск, телефон, меню, избранное, сравнение и корзина с числами и суммой; на телефоне — меню в панели', 'purpose' => 'header', 'views' => ['shop-menu' => 'menu', 'shop-phone' => 'contacts'], 'needs' => ['cart', 'favorites', 'compare']],
         'shop-footer' => ['title' => 'Подвал магазина и закреплённая панель с корзиной: снизу, слева или справа, отдельно для телефона и компьютера — место меняют одним классом', 'purpose' => 'footer', 'views' => ['shop-menu' => 'menu', 'shop-phone' => 'contacts'], 'needs' => ['cart', 'favorites', 'compare']],
     ];
+    /** Где ещё искать образец: помощник спрашивает о форме или меню, а шаблон стоит у другого источника. */
+    private const NEAR = ['form' => ['form-window'], 'menu' => ['big-menu']];
+    /** Что в файлах образца заменяет сайт: код формы и часовой пояс шаблону неизвестны. */
+    private const FORM = 'form="callback"';
+    private const ZONE = 'data-zone="Europe/Moscow"';
     private const FILES = ['wrapper' => 'wrapper.liquid', 'item' => 'item.liquid', 'empty' => 'empty.liquid', 'css' => 'style.css', 'js' => 'script.js'];
 
-    /** @return array<string, string> код => что это */
+    /** @return array<string, string> код => что это; образец, источника которого на сайте нет, не предлагается */
     public static function of(string $source): array
     {
-        return array_map(fn ($example) => $example['title'], array_filter(self::LIST, fn ($example) => $example['source'] === $source));
+        return array_map(fn ($example) => $example['title'], array_filter(self::LIST, fn ($example) => $example['source'] === $source && self::isPossible($example)));
+    }
+
+    private static function isPossible(array $example): bool
+    {
+        return !array_diff($example['needs'] ?? [], array_keys(array_filter(\Yii::$app->params['siteBlocks']['sources'] ?? [])));
+    }
+
+    /**
+     * Готовое поведение, за которым обычно пишут скрипт заново: всё или то, что ищут у этого источника.
+     *
+     * @return array<string, array{source: string, title: string}>
+     */
+    public static function ready(?string $near = null): array
+    {
+        $codes = $near === null ? array_keys(array_filter(self::LIST, fn ($example) => isset($example['how']))) : self::NEAR[$near] ?? [];
+
+        return array_map(fn ($example) => ['source' => $example['source'], 'title' => $example['title']], array_filter(array_intersect_key(self::LIST, array_flip($codes)), fn ($example) => self::isPossible($example)));
+    }
+
+    /** Как поставить этот образец. */
+    public static function how(string $code): string
+    {
+        return self::LIST[$code]['how'] ?? '';
     }
 
     /**
      * Текст примера в том виде, в каком его принимает cms_view_draft_save. also — остальные примеры на тех же фрагментах: читать их отдельно не нужно.
      *
+     * @param string|null $form код формы этого сайта для образца с формой
      * @param bool $isScript ключ вправе ставить скрипты; иначе части js в ответе нет — её всё равно не примут
      */
-    public static function get(string $source, string $code, bool $isScript = true): array
+    public static function get(string $source, string $code, bool $isScript = true, ?string $form = null): array
     {
         $example = isset(self::of($source)[$code]) ? self::LIST[$code] : throw new BlockError('example.unknown', "Примера «{$code}» у источника {$source} нет, есть: ".(implode(', ', array_keys(self::of($source))) ?: 'ни одного'));
 
-        return ['code' => $code, 'title' => $example['title'], 'source' => $source, 'parts' => self::parts($code, $isScript),
+        return ['code' => $code, 'title' => $example['title'], 'source' => $source, 'parts' => self::fitted(self::parts($code, $isScript), $form),
             'also' => array_map(fn ($other) => ['title' => self::LIST[$other]['title'], 'parts' => self::parts($other, $isScript)], array_filter(array_combine($codes = array_keys(self::of($source)), $codes),
-                fn ($other) => $other !== $code && self::LIST[$other]['fragments'] === $example['fragments'])),
+                fn ($other) => $other !== $code && $example['fragments'] && self::LIST[$other]['fragments'] === $example['fragments'])),
             'fragments' => self::fragments($example['fragments'], $isScript)];
     }
 
@@ -94,6 +130,14 @@ final class Examples
 
         return ['code' => $code] + $one($code) + ['also' => array_combine($others, array_map($one, $others)),
             'views' => array_combine(array_keys($views), array_map(fn ($name) => ['source' => $views[$name], 'parts' => self::parts($name, false)], array_keys($views)))];
+    }
+
+    /** Образец, готовый к публикации на этом сайте. */
+    private static function fitted(array $parts, ?string $form): array
+    {
+        $zone = 'data-zone="'.htmlspecialchars(SiteTime::zone()->getName()).'"';
+
+        return array_map(fn ($text) => strtr($text, [self::ZONE => $zone] + ($form === null ? [] : [self::FORM => 'form="'.htmlspecialchars($form).'"'])), $parts);
     }
 
     private static function parts(string $code, bool $isScript): array

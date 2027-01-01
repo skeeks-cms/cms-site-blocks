@@ -1,0 +1,10 @@
+{% comment %} Окно одно на страницу: блок ставят один раз в подвал сайта. Открывает его любая ссылка на любой странице: <a href="#zayavka">Заказать звонок</a>. {% endcomment %}
+<div class="form-window" id="zayavka" data-form-window role="dialog" aria-modal="true" aria-labelledby="zayavka-title" tabindex="-1">
+  <div class="form-window__box">
+    <a class="form-window__close" href="#zayavka-zakryt" aria-label="Закрыть окно"><span aria-hidden="true">×</span></a>
+    <h2 class="form-window__title" id="zayavka-title">Заказать звонок</h2>
+    <p class="form-window__text">Оставьте телефон, и мы перезвоним в рабочее время.</p>
+    <sx-block type="form" form="callback" button="Перезвоните мне"></sx-block>
+    {{ items }}
+  </div>
+</div>

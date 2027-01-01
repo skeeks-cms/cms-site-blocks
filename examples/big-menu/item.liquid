@@ -1,0 +1,4 @@
+<div class="big-menu__group">
+  <a class="big-menu__title" href="{{ item.url }}">{% if item.image %}<img class="big-menu__image" src="{{ item.image | thumb: 112, 112, "crop" }}" alt="" width="56" height="56" loading="lazy">{% endif %}<span>{{ item.name }}</span></a>
+  {% if item.items.size > 0 %}<ul class="big-menu__list">{% for child in item.items limit: 6 %}<li><a href="{{ child.url }}">{{ child.name }}</a></li>{% endfor %}</ul>{% endif %}
+</div>

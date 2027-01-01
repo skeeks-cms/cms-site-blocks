@@ -1,0 +1,15 @@
+/* Без скрипта окно открывает сама ссылка (:target); скрипт ставит data-ready, и дальше решает только класс is-open. */
+.form-window { display: none; position: fixed; z-index: 1040; inset: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 16px; background: rgba(0, 0, 0, .55); }
+.form-window:target:not([data-ready]), .form-window.is-open { display: flex; }
+.form-window:focus { outline: none; }
+.form-window__box { position: relative; box-sizing: border-box; width: 100%; max-width: 440px; margin: auto; padding: 32px 24px 24px; border-radius: var(--site-radius, 8px); background: var(--site-color-bg, #fff); color: var(--site-color-text, #333); box-shadow: 0 16px 48px rgba(0, 0, 0, .25); }
+.form-window__title { margin: 0 44px 8px 0; font-family: var(--site-font-heading, inherit); font-size: 1.5rem; line-height: 1.2; }
+.form-window__text { margin: 0 0 16px; }
+.form-window__phone { margin: 16px 0 0; }
+.form-window__phone a { color: inherit; font-weight: 600; white-space: nowrap; }
+.form-window__close { position: absolute; top: 12px; right: 12px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: inherit; font-size: 32px; line-height: 1; text-decoration: none; }
+.form-window__close:hover { color: var(--site-color-primary, #333); text-decoration: none; }
+.form-window__close:focus-visible { outline: 2px solid currentColor; }
+.form-window .form-control { max-width: 100%; font-size: 16px; }
+.form-window [type="submit"] { width: 100%; min-height: 48px; }
+html:has(.form-window.is-open) { overflow: hidden; }

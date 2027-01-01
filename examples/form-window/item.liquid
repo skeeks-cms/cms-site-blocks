@@ -1,0 +1,1 @@
+{% for phone in item.phones limit: 1 %}<p class="form-window__phone">Или позвоните сами: <a href="{{ phone.url }}">{{ phone.text }}</a></p>{% endfor %}

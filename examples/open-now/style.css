@@ -1,0 +1,6 @@
+.open-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.open-now__state { display: inline-flex; align-items: baseline; gap: 8px; font-weight: 600; }
+.open-now__state[hidden] { display: none; }
+.open-now__state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #b3261e; }
+.open-now__state.is-open::before { background: #1e8e3e; }
+.open-now__hours { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; }
