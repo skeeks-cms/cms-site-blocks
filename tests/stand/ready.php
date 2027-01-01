@@ -117,7 +117,7 @@ test('ready.outside', function () {
         $answer = call($tool, ['change_set_id' => $set]);
         ok(str_contains($answer['not_in_set'] ?? '', 'брендов и коллекций') && str_contains($answer['not_in_set'], 'возврат набора их не вернёт'), json_encode($answer, 256));
         same(1, substr_count(json_encode($answer, 256), 'не вернёт'), 'один раз');
-        ok(mb_strlen($answer['not_in_set']) < 190, 'коротко');
+        ok(mb_strlen($answer['not_in_set']) < 290 && str_contains($answer['not_in_set'], 'новые разделы') && str_contains($answer['not_in_set'], 'Контакты'), 'коротко, и названо всё');
     }
     // Магазина нет — о брендах ни слова.
     $sources = Yii::$app->params['siteBlocks']['sources'];
