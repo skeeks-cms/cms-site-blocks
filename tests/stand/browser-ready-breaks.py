@@ -20,11 +20,13 @@ def run(one):
     r = subprocess.run([sys.executable, str(here / "browser-ready.py"), *sys.argv[1:3]], env={**os.environ, "SX_BREAK": json.dumps([was, now]), "SX_WIDTH": str(width), "PYTHONIOENCODING": "utf-8"}, capture_output=True, text=True, encoding="utf-8")
     seen = [line for line in r.stdout.splitlines() if line.startswith("СБОЙ")]
     if was == now: return what, r.returncode == 0, (seen or [r.stdout.strip()[-80:] + r.stderr[-300:]])[0][:300]
+    if not seen and r.returncode: return what, None, (r.stdout[-80:] + r.stderr[-300:])[-300:]
     return what, bool(seen), (seen or [r.stdout[-80:] + r.stderr[-300:]])[0][:300]
 
 
-missed = 0
-with concurrent.futures.ThreadPoolExecutor(5) as pool:
+missed = idle = 0
+with concurrent.futures.ThreadPoolExecutor(3) as pool:
     for what, ok, said in pool.map(run, B):
+        if ok is None: idle += 1; print("НЕ СОСТОЯЛАСЬ", what, "->", said); continue
         missed += not ok; print(("верно    " if what.startswith("КОНТ") else "ЗАМЕЧЕНО ") if ok else "НЕ ЗАМЕЧЕНО", what, "->", said)
-print(f"поломок {len(B) - 3}, не замечено {missed}"); sys.exit(bool(missed))
+print(f"поломок {len(B) - 3}, не замечено {missed}, не состоялось {idle}"); sys.exit(1 if missed else 2 if idle else 0)
