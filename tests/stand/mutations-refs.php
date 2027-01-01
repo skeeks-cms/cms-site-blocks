@@ -42,7 +42,7 @@ return [
     'справочник: порядок перечня' => [$RS, 'usort($ids, fn ($a, $b) => $order[$a] <=> $order[$b]);', '', 'refs', 'refs.brand'],
     'справочник: порядок по числу' => [$RS, "if (\$sort === 'products') {", 'if (false) {', 'refs', 'refs.brand'],
     'справочник: равные числа без номера' => [$RS, '[$products[$b], $a] <=> [$products[$a], $b]', '[$products[$b], $b] <=> [$products[$a], $a]', 'refs', 'refs.brand'],
-    'справочник: exclude' => [$RS, "\$products = array_diff_key(\$products, array_flip(\$params['exclude']));", '', 'refs', 'refs.brand'],
+    'справочник: exclude' => [$RS, "\$id === 'current' ? (int)ShownProducts::opened(\$this->words()[0], \$context) : \$id, \$params['exclude']", "0, \$params['exclude']", 'refs', 'refs.brand'],
     'справочник: skip' => [$RS, "\$params['skip'] ?? 0, \$params['limit']", "0, \$params['limit']", 'refs', 'refs.brand'],
     'справочник: раздел не отбирает' => [$RS, "\$products = array_intersect_key(\$products, array_flip(\$this->inSection(", "\$products = array_replace(\$products, array_flip([])) ?: array_flip((\$this->inSection(", 'refs', 'refs.brand'],
     'справочник: скрытый номер молча' => [$RS, 'return $hidden ? ', 'return false ? ', 'refs', 'refs.check'],
