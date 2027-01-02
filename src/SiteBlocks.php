@@ -196,13 +196,17 @@ class SiteBlocks extends Component
     private LinkLimits $pageLinks;
     /** Расход списков, которые собрала тема. */
     private ?Budget $lists = null;
+    /** @var array<int, bool> сайт => есть ли у него вставки: за показ страницы спрашивают не раз */
+    private array $insertSites = [];
+    /** @var array<string, list<string>> источник => поля записи, которые называет хоть одна вставка страницы */
+    private array $insertUses = [];
     /** Расход вставок этой страницы. */
     private ?Budget $insertBudget = null;
     /** @var list<array>|null вставки сайта, прочитанные для этой страницы: PlaceStore::inserts() */
     private ?array $inserts = null;
     private ?InsertPlaces $insertPlaces = null;
-    /** @var array<string, string> подписи записей, чьи страницы открыты: insertSignature() */
-    private array $insertSigns = [];
+    /** @var array<string, string> отпечатки записей, чьи страницы открыты: insertPrint() */
+    private array $insertPrints = [];
     /** Сайт, у которого уже нашлась своя карточка в списках: hasLists() */
     private ?int $listedSite = null;
     private Stylesheets $stylesheets;
@@ -1002,7 +1006,7 @@ class SiteBlocks extends Component
         $this->script = new PageScript;
         $this->count = 0;
         $this->metaCache = $this->lists = $this->insertBudget = $this->inserts = null;
-        $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = $this->named = $this->insertSigns = [];
+        $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = $this->named = $this->insertPrints = $this->insertUses = $this->insertSites = [];
     }
 
     /** Фильтр ядра: Skeeks::$metaTextFilters. Ядро зовёт его, только если в поле есть блок. */
@@ -1809,7 +1813,15 @@ class SiteBlocks extends Component
         }
         $blocks = \Yii::$app->has('siteBlocks', true) ? \Yii::$app->get('siteBlocks') : null;
 
-        return $blocks?->placeDrafts || PlaceStore::hasInserts((int) $site->id, \Yii::$app->cache) ? \Yii::$app->get('siteBlocks')->showInserts($place, $record, $isFiltered) : [];
+        // Компонента ещё нет — создавать его ради ответа «нет» незачем.
+        $has = $blocks ? $blocks->placeDrafts || $blocks->hasInserts((int) $site->id) : PlaceStore::hasInserts((int) $site->id, \Yii::$app->cache);
+
+        return $has ? \Yii::$app->get('siteBlocks')->showInserts($place, $record, $isFiltered) : [];
+    }
+
+    public function hasInserts(int $siteId): bool
+    {
+        return $this->insertSites[$siteId] ??= self::areInsertsEnabled() && PlaceStore::hasInserts($siteId, \Yii::$app->cache);
     }
 
     /** @return list<array{html: string, after: int}> см. inserts() */
@@ -1863,12 +1875,16 @@ class SiteBlocks extends Component
                 throw new BlockError('insert.view', 'Шаблон не опубликован, выключен или этому месту не подходит');
             }
             $site = $context->site;
-            $source = new InsertSource($view['source'] === '' ? null : $this->source($view['source']), fn (array $ids, SourceContext $own) => $this->insertSignature($view['source'], $ids, $own));
+            $records = $view['source'] === '' ? null : $this->source($view['source']);
+            $source = new InsertSource($records);
             $facts = $this->facts($view, $source, $site, $context->cache, $context->page);
-            $params = $source->isAboutRecord(new SourceContext($site, $context->cache, $facts['uses'], $context->page)) ? ['ids' => [(int) $record->id]] : [];
+            // Ни одного поля записи не названо — вставка одна на все страницы.
+            if ($records && ($uses = array_values(array_filter($facts['uses'], fn ($use) => str_starts_with($use, 'item'))))) {
+                $source = new InsertSource($records, $record, $this->insertPrint($view['source'], $record, $uses, $context));
+            }
             // Сама вставка — часть страницы, а не блок: её блоки стоят на первом уровне, как в тексте, и могут вывести в своей обёртке ещё один, например форму.
             $tag = new BlockTag(['type' => 'insert', 'view' => $view['code']], '', "вставка «{$view['code']}»");
-            $result = $this->showView($tag, "insert:{$view['source']}", $source, ['source' => 'insert'] + $view, $params, '', false, $context, 0);
+            $result = $this->showView($tag, "insert:{$view['source']}", $source, ['source' => 'insert'] + $view, [], '', false, $context, 0);
             [$html, $problem] = $this->closed([$result->html]);
             if ($problem) {
                 throw new BlockError('insert.html', "HTML не закончен: {$problem[1]}");
@@ -1900,15 +1916,26 @@ class SiteBlocks extends Component
     }
 
     /**
-     * Подпись открытой записи. У вставок страницы запись одна, поэтому сверяется одна подпись: по всем полям, какие называет хоть одна из них. При сборке, на снимке базы,
-     * она читается заново.
+     * Отпечаток полей открытой записи, какими их видит этот посетитель. Запись у вставок страницы одна, поэтому значения читаются один раз: по всем полям, какие называет хоть
+     * одна из них. Страница — один запрос, и за него они не меняются.
+     *
+     * @param list<string> $uses поля самой этой вставки: в просмотре через API остальных нет
      */
-    private function insertSignature(string $type, array $ids, SourceContext $context): ?string
+    private function insertPrint(string $type, ActiveRecord $record, array $uses, SourceContext $context): string
     {
-        $key = $type.':'.implode(',', $ids).':'.(int) \Yii::$app->user->id;
-        if (isset($this->insertSigns[$key]) && \Yii::$app->db->getTransaction() === null) {
-            return $this->insertSigns[$key];
-        }
+        $all = $this->insertUses[$type] ??= $this->insertUses($type, $context);
+        $all = array_diff($uses, $all) ? array_values(array_unique([...$all, ...$uses])) : $all;
+
+        return $this->insertPrints["$type:{$record->getPrimaryKey()}:".implode('|', $all)] ??= (function () use ($type, $record, $all, $context) {
+            $own = new SourceContext($context->site, $context->cache, $all, $context->page);
+
+            return hash('sha256', serialize([$this->source($type)->loadRecords([$record], $own)->items, $own->notices]));
+        })();
+    }
+
+    /** @return list<string> поля записи, которые называют вставки этой страницы */
+    private function insertUses(string $type, SourceContext $context): array
+    {
         $uses = [];
         foreach ($this->inserts ?? [] as $row) {
             if ($row['view']['source'] === $type && $row['view']['active'] && $row['view']['version'] && $row['view']['purpose'] === 'insert') {
@@ -1919,15 +1946,8 @@ class SiteBlocks extends Component
                 }
             }
         }
-        // Просмотр одной вставки: остальных здесь нет, а её поля — в самом $context.
-        $all = $uses ? new SourceContext($context->site, $context->cache, array_values(array_unique($uses)), $context->page) : $context;
-        $source = $this->source($type);
-        $signature = $source instanceof SignedSource ? $source->signature($ids, [], $all) : null;
-        if ($signature === null) {
-            return $context->live($all->live ?: $context->live);
-        }
 
-        return $this->insertSigns[$key] = $signature;
+        return array_values(array_unique(array_filter($uses, fn ($use) => str_starts_with($use, 'item'))));
     }
 
     /** Вставка по любой редакции, без места и условий: просмотр через API. */
@@ -3148,7 +3168,7 @@ class SiteBlocks extends Component
     public function forgetTemplates(): void
     {
         $this->engine = $this->areaEngine = $this->wrapperEngine = $this->fragments = $this->inserts = null;
-        $this->pageEngines = $this->insertSigns = [];
+        $this->pageEngines = $this->insertPrints = $this->insertUses = $this->insertSites = [];
     }
 
     /** Описание источника: параметры и поля с подписями. */

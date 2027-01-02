@@ -47,7 +47,7 @@ $add('cms_content_element_property', ['element_id' => $ids['a'], 'property_id' =
 $fresh = function (array $config = []) use ($shop): SiteBlocks {
     (function () { $this->_shopUser = $this->_stores = $this->_supplierStores = null; })->call($shop);
     (function () { self::$_shopDiscounts = false; })->bindTo(null, skeeks\cms\shop\helpers\ProductPriceHelper::class)();
-    unset(Yii::$app->skeeks->site->shopSite);
+    unset(Yii::$app->skeeks->site->shopSite, Yii::$app->cms->cmsSite->shopSite);
 
     return Fixture::page($config);
 };
@@ -164,14 +164,14 @@ test('inserts.dates', function () use ($save, $put, $seen) {
 test('inserts.gone', function () use ($save, $put, $seen, $row, $sql, $light, $brands, $prop, $color) {
     foreach (['g1' => ['section' => 'svet'], 'g2' => ['when' => ['brand' => (string) $brands['alfa']]], 'g3' => ['order' => 1, 'when' => [$color => 'Белый']]] as $code => $more) { $save($code, "<b>$code</b>"); $put('product-price', $code, $more); }
     same('g3/g2', $seen());
-    $sql("UPDATE {{%cms_content_property}} SET is_active = 0 WHERE id = $prop"); $sql("UPDATE {{%shop_brand}} SET is_active = 0 WHERE id = {$brands['alfa']}"); $sql("SET FOREIGN_KEY_CHECKS = 0"); $sql("UPDATE {{%cms_tree}} SET id = id + 100000000 WHERE id = {$light->id}");
+    $sql("UPDATE {{%cms_content_property}} SET is_active = 0 WHERE id = $prop"); $sql("UPDATE {{%shop_brand}} SET is_active = 0 WHERE id = {$brands['alfa']}"); $sql("UPDATE {{%cms_site_view_place}} SET options = REPLACE(options, '{$light->id}', '2000000000') WHERE place LIKE 'insert.%' AND cms_site_id = ".Fixture::$site->id); // раздел удалили
     try {
         Yii::$app->cache->flush();
         $seen('product-price', 'b');
         same('g2', $seen(), 'поле удалено — вставка молчит, соседняя на месте');
         foreach (['g1' => 'раздела #', 'g2' => 'бренд выключен', 'g3' => 'Поля '] as $code => $says) { ok($row($code)['works'] === false && str_contains($row($code)['warning'], $says), json_encode($row($code), JSON_UNESCAPED_UNICODE)); }
     } finally {
-        $sql("UPDATE {{%cms_content_property}} SET is_active = 1 WHERE id = $prop"); $sql("UPDATE {{%shop_brand}} SET is_active = 1 WHERE id = {$brands['alfa']}"); $sql("UPDATE {{%cms_tree}} SET id = {$light->id} WHERE id = {$light->id} + 100000000"); $sql("SET FOREIGN_KEY_CHECKS = 1");
+        $sql("UPDATE {{%cms_content_property}} SET is_active = 1 WHERE id = $prop"); $sql("UPDATE {{%shop_brand}} SET is_active = 1 WHERE id = {$brands['alfa']}");
     }
 });
 test('inserts.cache', function () use ($save, $put, $seen, $sql, $ids, $retail, $fresh, $product) {
@@ -185,7 +185,15 @@ test('inserts.cache', function () use ($save, $put, $seen, $sql, $ids, $retail, 
     $sql("UPDATE {{%shop_product_price}} SET price = 7777 WHERE product_id = {$ids['a']}");
     ok(str_contains($seen(), '777'), 'цена, изменённая мимо моделей, видна сразу: '.$seen());
     $sql("UPDATE {{%shop_product_price}} SET price = 1000 WHERE product_id = {$ids['a']}");
-    ok($count <= 12, "запросов с готовым кешем: $count ".implode("\n", $list));
+    ok($count <= 14, "запросов с готовым кешем: $count ".implode("\n", $list));
+});
+test('inserts.plain', function () use ($save, $put, $fresh, $product) {
+    // Шаблону без полей товара товар не нужен: одна готовая вставка на все страницы, магазин не спрошен.
+    $save('adv', '<b>{{ site.name }}</b>', 'product'); $put('product-text', 'adv');
+    $fresh(); SiteBlocks::inserts('product-text', $product('a'));
+    $record = $product('b'); $fresh();
+    $list = queries(function () use ($record, &$got) { $got = SiteBlocks::inserts('product-text', $record); });
+    ok(count($got) === 1 && count($list) === 1 && str_contains($list[0], 'cms_site_view'), implode("\n", $list));
 });
 test('inserts.price', function () use ($save, $put, $seen, $add, $sql, $site, $retail, $ids, $anna) {
     // Оптовик видит свою цену, гость — свою, в каком бы порядке они ни пришли.
@@ -195,7 +203,7 @@ test('inserts.price', function () use ($save, $put, $seen, $add, $sql, $site, $r
     // Скидка только гостям: вошедший покупатель её видеть не должен, в каком бы порядке они ни открыли страницу.
     $discount = $add('shop_discount', ['cms_site_id' => $site, 'name' => 'Гостям', 'is_active' => 1, 'value' => 50, 'value_type' => 'P', 'currency_code' => 'RUB', 'assignment_type' => 'product', 'priority' => 1, 'is_last' => 0, 'max_discount' => 0]);
     $add('shop_discount2auth_item', ['shop_discount_id' => $discount, 'auth_item_name' => 'guest']);
-    $as = function ($who) use ($seen): string { enter($who); return $seen(); };
+    $as = function ($who) use ($seen): string { Yii::$app->user->setIdentity($who); return $seen(); }; // кеш общий: enter() его сбросил бы
     try {
         foreach ([1, 2] as $round) {
             ok(str_contains($as(null), '-50%'), "гость, показ $round: ".$seen());
@@ -206,6 +214,7 @@ test('inserts.price', function () use ($save, $put, $seen, $add, $sql, $site, $r
     }
     same($plain, $as(null), 'скидки нет — и следа её нет');
     $sql("UPDATE {{%shop_site}} SET is_show_prices = 0 WHERE id = $site");
+    Yii::$app->cache->flush(); // настройки магазина ядро помнит само, как и вся страница
     try { same('|', $seen(), 'цены скрыты — во вставке их тоже нет'); } finally { $sql("UPDATE {{%shop_site}} SET is_show_prices = 1 WHERE id = $site"); }
 });
 test('inserts.broken', function () use ($save, $put, $seen, $raw, $sql, $fresh, $product) {

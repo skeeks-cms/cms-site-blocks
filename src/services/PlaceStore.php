@@ -158,6 +158,12 @@ final class PlaceStore
         return $places[$place] ?? throw new BlockError('place.insert', "Места «{$place}» нет, есть: ".implode(', ', array_keys($places)));
     }
 
+    /** Условие запроса: места вставок. */
+    public static function insertWhere(string $table = 'p.'): array
+    {
+        return ['like', $table.'place', self::INSERT.'%', false];
+    }
+
     /** Имя места вставки; null — это другое место. */
     public static function insertOf(array|CmsSiteViewPlace $key): ?string
     {
@@ -465,14 +471,14 @@ final class PlaceStore
     }
 
     /**
-     * Действующие вставки сайта по порядку показа. Один запрос на страницу, какие бы места на ней ни были.
+     * Действующие вставки сайта по порядку показа. Без черновиков они уже прочитаны вместе с шаблонами: своего запроса у них нет.
      *
      * @return list<array{id: int, place: string, view: array, options: InsertOptions}>
      */
     public function inserts(): array
     {
         $result = [];
-        foreach ($this->rows(['like', 'p.place', self::INSERT.'%', false], false, true) as $row) {
+        foreach ($this->drafts ? $this->rows(self::insertWhere(), false, true) : $this->views->insertRows() as $row) {
             $result[] = ['place' => self::insertOf($row), 'options' => InsertOptions::read($row['options'])] + $row;
         }
         usort($result, fn ($a, $b) => [$a['options']->order, $a['id']] <=> [$b['options']->order, $b['id']]);
@@ -576,7 +582,7 @@ final class PlaceStore
             $dependency = $cache->depend([DataTags::views($siteId)]);
             try {
                 // С основного сервера, как общие CSS и JS: отставшая реплика отдала бы прежнее, а кеш держал бы его.
-                $value = CmsSiteView::getDb()->useMaster(fn ($db) => (new Query)->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $siteId, 'is_active' => 1])->andWhere($places === null ? ['like', 'place', self::INSERT.'%', false] : ['place' => $places])->exists($db)) ? 'yes' : 'no';
+                $value = CmsSiteView::getDb()->useMaster(fn ($db) => (new Query)->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $siteId, 'is_active' => 1])->andWhere($places === null ? self::insertWhere('') : ['place' => $places])->exists($db)) ? 'yes' : 'no';
             } catch (\yii\db\Exception) {
                 return false; // код обновили раньше, чем применили миграцию
             }
@@ -711,7 +717,7 @@ final class PlaceStore
             $list = self::listOf($key);
             $page = self::pageOf($key);
             if (self::insertOf($key) !== null) {
-                $code = ($inserts ??= array_column(array_filter($this->rows(['like', 'p.place', self::INSERT.'%', false]), fn ($row) => $row['view']['active'] && $row['view']['version']), 'view', 'scope_id'))[$key['scope_id']]['code'] ?? null;
+                $code = ($inserts ??= array_column(array_filter($this->rows(self::insertWhere()), fn ($row) => $row['view']['active'] && $row['view']['version']), 'view', 'scope_id'))[$key['scope_id']]['code'] ?? null;
             } elseif ($page !== null) {
                 $view = $this->recordPageFor($page, (int) $key['scope_id']);
                 $code = $view && $view['active'] && $view['version'] ? $view['code'] : null;

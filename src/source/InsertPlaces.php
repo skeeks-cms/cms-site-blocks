@@ -39,6 +39,9 @@ interface InsertPlaces
     /** Показывать ли на открытой странице. @param array<string, list<string|int>> $when @param ActiveRecord|null $record запись, чья это страница, если место её знает */
     public function isInsertOpen(array $when, ?ActiveRecord $record, SourceContext $context): bool;
 
+    /** Запись по номеру, такая же, какую даёт месту страница: просмотр через API. @param string $source код источника из insertPlaces() */
+    public function insertRecord(string $source, int $id): ?ActiveRecord;
+
     /** Где место не сработает: страницу выводит файл проекта или другая тема. @return array{off: string|null, partly: list<string>} */
     public function insertWarnings(string $place, ?Theme $theme): array;
 

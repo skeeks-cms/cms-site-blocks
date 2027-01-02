@@ -480,10 +480,11 @@ final class ViewService extends Service
     /** Вставка сама по себе, без страницы вокруг и без условий: их решает место. */
     private function insertPreview(SiteBlocks $blocks, CmsSiteView $view, CmsSiteViewVersion $version, ?\yii\db\ActiveRecord $record): array
     {
-        if ($view->source !== '' && !$record instanceof CmsContentElement) {
+        $record = $view->source !== '' && $record instanceof CmsContentElement ? $blocks->insertPlaces()?->insertRecord($view->source, (int) $record->id) : null;
+        if ($view->source !== '' && !$record) {
             throw new UserException('Вставке с полями товара нужна его страница: page — {"object": "cms_content_element", "id": 90}');
         }
-        $result = self::asGuest(fn () => $blocks->insertPreview(['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true], $view->source === '' ? null : $record));
+        $result = self::asGuest(fn () => $blocks->insertPreview(['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true], $record));
 
         return ['status' => $result->status, 'reason' => $result->code,
             'message' => ['ok' => 'Показано так, как видит гость. На странице — ссылкой набора: cms_change_set_preview', 'empty' => 'Шаблон здесь ничего не вывел: на странице вставки нет'][$result->status] ?? 'На странице на этом месте пусто. '.$result->message,
