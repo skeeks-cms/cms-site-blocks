@@ -146,11 +146,17 @@ final class PlaceStore
     public function insertKey(string $place, CmsSiteView $view): array
     {
         $this->insertPlace($place);
-        if (!(new CmsSiteViewPlace)->hasAttribute('options')) {
+        if (!self::canInsert()) {
             throw new BlockError('place.insert', 'Вставок пока нет: обновление базы для них не выполнено. Примените миграции пакета skeeks/cms-site-blocks');
         }
 
         return ['place' => self::INSERT.$place, 'scope_type' => 'view', 'scope_id' => (int) $view->id];
+    }
+
+    /** Миграция вставок применена. Код обновляют раньше базы, и всё остальное обязано работать и до неё. */
+    private static function canInsert(): bool
+    {
+        return (new CmsSiteViewPlace)->hasAttribute('options');
     }
 
     /** Описание места вставки: InsertPlaces::insertPlaces(). */
@@ -481,7 +487,7 @@ final class PlaceStore
     public function inserts(): array
     {
         $result = [];
-        foreach (($this->drafts ? null : $this->views->insertRows()) ?? $this->rows(self::insertWhere(), false, true) as $row) {
+        foreach (($this->drafts ? null : $this->views->insertRows()) ?? (self::canInsert() ? $this->rows(self::insertWhere(), false, true) : []) as $row) {
             $result[] = ['place' => self::insertOf($row), 'options' => InsertOptions::read($row['options'])] + $row;
         }
         usort($result, fn ($a, $b) => [$a['options']->order, $a['id']] <=> [$b['options']->order, $b['id']]);

@@ -328,13 +328,17 @@ test('inserts.refuse', function () use ($save, $put, $color) {
     view('r-card', 'product', ['item' => '<b>{{ item.name }}</b>']);
     denied('сделан как card', fn () => $put('product-price', 'r-card'));
 });
-test('inserts.update', function () use ($save, $put, $db) {
+test('inserts.update', function () use ($save, $put, $db, $fresh) {
     $save('u', '<b>да</b>');
     $schema = $db->getTableSchema('{{%cms_site_view_place}}');
     $columns = $schema->columns;
     try {
         unset($schema->columns['options']); // код уже новый, миграция ещё не применена
         denied('Примените миграции', fn () => $put('product-price', 'u'));
+        Yii::$app->cache->flush();
+        $asked = queries(fn () => $fresh()->views()->places()->idle()); // список мест и проверка набора
+        ok((bool) preg_grep('~cms_site_view_place~', $asked), 'места прочитаны');
+        same([], array_values(preg_grep('~[`.]options`~', $asked)), 'столбца, которого ещё нет, не читает никто');
     } finally {
         $schema->columns = $columns;
     }
