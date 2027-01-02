@@ -19,8 +19,10 @@ $db->createCommand()->update('{{%cms_tree}}', ['tree_type_id' => $type['foreign'
 $alien = new skeeks\cms\models\CmsContent(['name' => 'Чужой вид', 'code' => "$k-alien"]);
 Fixture::saved($alien);
 foreach ([["{$k}_alien", $alien->id], ["{$k}_mine", Fixture::$news->id]] as [$code, $content]) {
-    $id = $add('cms_content_property', ['name' => "Поле $code", 'code' => $code, 'property_type' => 'S', 'component' => 'skeeks\cms\relatedProperties\propertyTypes\PropertyTypeText', 'cms_site_id' => null]);
-    $add('cms_content_property2content', ['cms_content_property_id' => $id, 'cms_content_id' => $content]);
+    foreach ([$code => 'skeeks\cms\relatedProperties\propertyTypes\PropertyTypeText', "{$code}_map" => 'skeeks\cms\ya\map\related\YaMap'] as $name => $component) {
+        $id = $add('cms_content_property', ['name' => "Поле $name", 'code' => $name, 'property_type' => 'S', 'component' => $component, 'cms_site_id' => null]);
+        $add('cms_content_property2content', ['cms_content_property_id' => $id, 'cms_content_id' => $content]);
+    }
 }
 Yii::$app->cache->flush();
 enter(person('Анна'));

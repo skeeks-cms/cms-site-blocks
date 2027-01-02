@@ -42,12 +42,13 @@ cms_change_set_save {"name": "Новый вид магазина"}
 
 1. `cms_theme_update` — палитра; `cms_site_asset_save` с `kind=css` — общие стили. Цвета и шрифты берите из переменных палитры.
 2. `cms_view_draft_save` — сначала фрагменты (`product-card`, `collection-card`, карточка статьи), затем списки на них, затем меню и контакты, последними шапка, подвал и страницы. Карточка товара одна на весь магазин: блоки и каталог берут один фрагмент.
-3. `cms_view_place_set` — назначить: шапку и подвал, страницу бренда, коллекции и записи, карточки в списках магазина.
+3. `cms_view_place_set` — назначить: шапку и подвал, страницу бренда, коллекции и записи, карточки в списках магазина. Своё внутри штатных страниц — под ценой товара, над каталогом, рекламная карточка среди товаров — это вставки: места, условия и образцы в `inserts` ответа `cms_view_source_list`.
 4. `cms_section_save` — секции главной и обычных страниц. Секции покажет вид страницы:
 
 ```text
 cms_view_place_set {"place": "header", "view": "site-header", "change_set_id": 5}
 cms_view_place_set {"place": "list", "source": "product", "view": "products-grid", "change_set_id": 5}
+cms_view_place_set {"place": "catalog-ad", "view": "catalog-ad", "after": 4, "section": "catalog", "change_set_id": 5}
 cms_section_save {"tree_id": 1, "code": "hero", "name": "Первый экран", "html": "<section><h1>Мебель для дома</h1></section>", "change_set_id": 5}
 cms_tree_update {"id": 1, "attributes": {"view_file": "site-sections"}, "change_set_id": 5}
 ```

@@ -136,7 +136,7 @@ $mutations = [
 $part = $argv[1] ?? '';
 $isRace = fn ($mutation) => in_array($mutation[3], ['race', 'prace'], true) || str_ends_with($mutation[4], '.race');
 $mutations = match ($part) {
-    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed', 'time', 'refs', 'hparts', 'bfields', 'cards', 'rcards', 'opages', 'more', 'rights', 'labels', 'ready' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
+    'sets', 'sections', 'admin', 'record', 'area', 'sarea', 'form', 'list', 'kept', 'data', 'meta', 'product', 'buttons', 'signed', 'time', 'refs', 'hparts', 'bfields', 'cards', 'rcards', 'opages', 'more', 'rights', 'labels', 'ready', 'inserts' => array_filter(require __DIR__."/mutations-$part.php", fn ($mutation) => !$isRace($mutation)),
     'race' => array_filter((require __DIR__.'/mutations-sets.php') + (require __DIR__.'/mutations-record.php'), $isRace),
     default => $mutations,
 };

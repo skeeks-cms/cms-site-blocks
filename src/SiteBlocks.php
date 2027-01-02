@@ -1866,8 +1866,9 @@ class SiteBlocks extends Component
             $source = new InsertSource($view['source'] === '' ? null : $this->source($view['source']), fn (array $ids, SourceContext $own) => $this->insertSignature($view['source'], $ids, $own));
             $facts = $this->facts($view, $source, $site, $context->cache, $context->page);
             $params = $source->isAboutRecord(new SourceContext($site, $context->cache, $facts['uses'], $context->page)) ? ['ids' => [(int) $record->id]] : [];
+            // Сама вставка — часть страницы, а не блок: её блоки стоят на первом уровне, как в тексте, и могут вывести в своей обёртке ещё один, например форму.
             $tag = new BlockTag(['type' => 'insert', 'view' => $view['code']], '', "вставка «{$view['code']}»");
-            $result = $this->showView($tag, "insert:{$view['source']}", $source, ['source' => 'insert'] + $view, $params, '', false, $context, 1);
+            $result = $this->showView($tag, "insert:{$view['source']}", $source, ['source' => 'insert'] + $view, $params, '', false, $context, 0);
             [$html, $problem] = $this->closed([$result->html]);
             if ($problem) {
                 throw new BlockError('insert.html', "HTML не закончен: {$problem[1]}");

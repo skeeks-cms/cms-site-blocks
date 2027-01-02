@@ -162,8 +162,8 @@ test('inserts.dates', function () use ($save, $put, $seen) {
     }
 });
 test('inserts.gone', function () use ($save, $put, $seen, $row, $sql, $light, $brands, $prop, $color) {
-    foreach (['g1' => ['section' => 'svet'], 'g2' => ['when' => ['brand' => (string) $brands['alfa']]], 'g3' => ['when' => [$color => 'Белый']]] as $code => $more) { $save($code, "<b>$code</b>"); $put('product-price', $code, $more); }
-    same('g2/g3', $seen());
+    foreach (['g1' => ['section' => 'svet'], 'g2' => ['when' => ['brand' => (string) $brands['alfa']]], 'g3' => ['order' => 1, 'when' => [$color => 'Белый']]] as $code => $more) { $save($code, "<b>$code</b>"); $put('product-price', $code, $more); }
+    same('g3/g2', $seen());
     $sql("UPDATE {{%cms_content_property}} SET is_active = 0 WHERE id = $prop"); $sql("UPDATE {{%shop_brand}} SET is_active = 0 WHERE id = {$brands['alfa']}"); $sql("SET FOREIGN_KEY_CHECKS = 0"); $sql("UPDATE {{%cms_tree}} SET id = id + 100000000 WHERE id = {$light->id}");
     try {
         Yii::$app->cache->flush();
@@ -215,7 +215,10 @@ test('inserts.broken', function () use ($save, $put, $seen, $raw, $sql, $fresh, 
     $sql("UPDATE {{%cms_site_view_version}} SET item_html = '<div><p>открыт' WHERE id = $id");
     Yii::$app->cache->flush();
     same('цел', $seen(), 'незакрытый тег до страницы не доходит, соседняя вставка на месте');
-    same(['<span data-sx-block="insert:good" data-sx-list style="display:contents"><b>цел</b></span>', ''], [$raw(), Yii::$app->get('siteBlocks')->takeCss()], 'и стилей от неё нет');
+    same('<span data-sx-block="insert:good" data-sx-list style="display:contents"><b>цел</b></span>', $raw());
+    $page = $fresh(['isolated' => true]);
+    SiteBlocks::inserts('product-price', $product('a'));
+    same('', $page->takeCss(), 'и стилей от неё нет');
     $save('blank', '{% if item.price == "нет такой" %}<b>пусто</b>{% endif %}', 'product'); $put('product-end', 'blank');
     $fresh();
     same([], SiteBlocks::inserts('product-end', $product('a')), 'шаблон ничего не вывел — вставки нет');
@@ -225,6 +228,10 @@ test('inserts.blocks', function () use ($save, $put, $seen, $product) {
     $save('news', '<section><h3>{{ item.name }}</h3><sx-block type="content" content="'.Fixture::$news->code.'" limit="1" view="in-news">НЕТ</sx-block></section>', 'product');
     $put('product-price', 'news');
     ok(str_contains($seen(), 'Третья') && !str_contains($seen(), 'НЕТ'), $seen());
+    // Блок в обёртке блока: так устроено окно с формой.
+    view('in-deep', 'content', ['item' => '<i>{{ item.name }}</i>', 'wrapper' => '<div><sx-block type="content" content="'.Fixture::$news->code.'" limit="1" view="in-news">ГЛУБОКО</sx-block>{{ items }}</div>']);
+    $save('deep', '<sx-block type="content" content="'.Fixture::$news->code.'" limit="1" view="in-deep">НЕТ</sx-block>'); $put('product-end', 'deep');
+    ok(!str_contains($seen('product-end'), 'ГЛУБОКО') && !str_contains($seen('product-end'), 'НЕТ'), 'блок внутри блока: '.$seen('product-end'));
     // Длинный текст страницы вставок не отменяет, и они его тоже.
     $page = Fixture::page(['maxBlocks' => 1]);
     $block = '<sx-block type="content" content="'.Fixture::$news->code.'" limit="1" view="in-news">НЕТ</sx-block>';
@@ -261,7 +268,7 @@ test('inserts.catalog', function () use ($save, $put, $light, $tiles, $fresh) {
         $data = new yii\data\ArrayDataProvider(['allModels' => $total ? range(1, $total) : [], 'pagination' => ['pageSize' => 3]]);
         $around = PageInserts::around(Yii::$app->view, $data, 'col-4');
         $at = null;
-        foreach ($data->getModels() as $i => $model) { $around['after'] && ($around['after'])($model, $i, $i, null) !== null and $at = $i + 1; }
+        foreach (array_values($data->getModels()) as $i => $model) { $around['after'] && ($around['after'])($model, $i, $i, null) !== null and $at = $i + 1; }
         $second = PageInserts::around(Yii::$app->view, $data, 'col-4');
         Yii::$app->request->setQueryParams([]); Yii::$app->controller = null; Yii::$app->request->headers->remove('X-Requested-With');
 
@@ -307,6 +314,7 @@ test('inserts.set', function () use ($save, $put, $seen, $revision, $row, $db, $
     $put('product-price', 's2', ['order' => 1], $set);
     $changed = $put('product-price', 's1', ['when' => ['stock' => 'on_order']], $set);
     same([3, 'on_order'], [$changed['order'], ((array) $changed['when'])['stock']], 'порядок остался с сайта');
+    same([['s1', 'изменится', 'on_order']], array_values(array_map(fn ($row) => [$row['view'], $row['change'], ((array) $row['when'])['stock'] ?? null], array_filter($changed['inserts'], fn ($row) => $row['view'] === 's1'))), 'набор говорит, какой вставка станет');
     same($was, [$state(), $seen()], 'черновик сайта не меняет');
     $draftRow = array_values(array_filter(call('cms_view_place_list', ['change_set_id' => $set])['items'], fn ($row) => $row['view'] === 's1'))[0];
     same('on_order', ((array) $draftRow['when'])['stock']);
@@ -355,6 +363,55 @@ test('inserts.examples', function () use ($put, $seen) {
     }
     ok(str_contains($seen(), 'Уточнить наличие'), $seen());
 });
+// Файлы проекта — раньше файлов темы, как в настоящем проекте.
+$wasThemes = [Yii::$app->view->themes, Yii::$app->view->theme];
+$enterTheme = function (array $files = []): void {
+    static $n = 0;
+    $view = Yii::$app->view;
+    $root = sys_get_temp_dir().'/inserts-'.getmypid().'/'.++$n;
+    foreach ($files as $file => $text) { is_dir(dirname("$root/$file.php")) || mkdir(dirname("$root/$file.php"), 0777, true); file_put_contents("$root/$file.php", $text); }
+    $config = $view->themes['unify_shop'];
+    $config = is_array($config) ? $config : ['class' => $config];
+    $config['pathMap'] = ['@app/views' => [$root, '@skeeks/cms/themes/unifyshop/views', '@skeeks/cms/themes/unify/views']];
+    $view->themes = ['unify_shop' => $config] + $view->themes;
+    $view->theme = Yii::createObject($config);
+};
+test('inserts.theme', function () use ($enterTheme, $save, $put, $fresh, $product, $ids) {
+    $enterTheme();
+    $code = fn (string $view) => php_strip_whitespace(Yii::$app->view->theme->applyTo(Yii::getAlias("@app/views/$view.php")));
+    foreach (PageInserts::FILES as $place => $views) {
+        foreach ($views as $view) { ok(str_contains($code($view), str_starts_with($place, 'catalog-') ? 'PageInserts::around(' : "('$place'"), "$place: точка в $view"); }
+    }
+    $save('t', '<b>Т</b>'); $put('catalog-ad', 't', ['after' => 2]); $put('catalog-bottom', 't'); $put('catalog-top', 't');
+    $fresh(); visit('catalog');
+    Yii::$app->controller = new class('tree', Yii::$app->getModule('cms')) extends yii\web\Controller {};
+    Yii::$app->controller->action = new yii\base\InlineAction('view', Yii::$app->controller, 'actions');
+    Yii::$app->view->params = ['sxCatalogLdItems' => []];
+    $data = new yii\data\ActiveDataProvider(['query' => ShopCmsContentElement::find()->andWhere([ShopCmsContentElement::tableName().'.id' => array_values($ids)])->innerJoinWith('shopProduct')]);
+    $html = Yii::$app->view->render('@app/views/products/product-list', ['dataProvider' => $data]);
+    same([3, 1, 3, 3], [preg_match_all('~class="[^"]*sx-product-card-wrapper[^"]*"~', $html), preg_match_all('~class="[^"]*\bsx-insert-card\b[^"]*"~', $html), preg_match_all('~data-sx-block="insert:t"~', $html), count(Yii::$app->view->params['sxCatalogLdItems'])], 'три карточки, одна реклама, в ItemList — только товары');
+    $at = fn (string $what, int $from = 0) => strpos($html, $what, $from);
+    ok($at('insert:t') < $at('sx-product-list"') && $at('sx-insert-card') > $at('data-key="1"') && strrpos($html, 'insert:t') > strrpos($html, 'data-key='), 'сверху, внутри и снизу');
+});
+test('inserts.project', function () use ($enterTheme, $save, $put) {
+    $save('pr', '<b>П</b>'); $save('pr2', '<b>П</b>');
+    $warn = fn (string $place, string $view = 'pr', array $more = []) => implode(' ', $put($place, $view, $more)['warnings'] ?? []);
+    $enterTheme();
+    same(['', ''], [$warn('product-price'), $warn('catalog-top')], 'своих файлов нет — и говорить не о чем');
+    $enterTheme(['modules/cms/content-element/product/mobile' => '<?php // PageInserts', 'products/product-list' => '<?php echo 1;']);
+    ok(str_contains($text = $warn('product-price', 'pr2'), 'На телефоне вставки не будет') && str_contains($text, 'mobile.php'), $text);
+    ok(str_contains($text = $warn('catalog-top', 'pr2'), 'В списке товаров вставки не будет'), $text);
+    $enterTheme(['modules/cms/content-element/product/default' => '<?php echo 1;', 'modules/cms/content-element/product/minimal' => '<?php echo 1;', 'modules/cms/content-element/product/mobile' => '<?php echo 1;']);
+    $off = $put('product-end', 'pr');
+    ok(str_contains(implode($off['warnings']), 'Вставка не покажется') && str_contains(implode($off['warnings']), 'default.php'), json_encode($off, JSON_UNESCAPED_UNICODE));
+    $row = array_values(array_filter(call('cms_view_place_list')['items'], fn ($row) => $row['place'] === 'product-end'))[0];
+    same(false, $row['works'], 'и в списке мест');
+    $enterTheme(['modules/shop/brand/view' => '<?php echo 1;']);
+    ok(str_contains($text = $warn('catalog-bottom'), 'Страницу бренда целиком выводит файл проекта'), $text);
+    $enterTheme(['modules/shop/brand/view' => '<?php echo $this->render("@app/views/products/product-list");']);
+    same('', $warn('catalog-ad', 'pr', ['after' => 3]), 'свой вид зовёт общий список — вставка там есть');
+});
+[Yii::$app->view->themes, Yii::$app->view->theme] = $wasThemes;
 test('inserts.off', function () use ($save, $put, $seen) {
     $save('o', '<b>да</b>'); $put('product-price', 'o');
     $params = Yii::$app->params;

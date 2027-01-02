@@ -255,10 +255,21 @@
 160. Текст для поиска (`VisibleText`): на стыке двух тегов пробел ставится, только если за строчной буквой или цифрой идёт заглавная. Прежние секции получают новый текст при сохранении.
 161. Что не входит в набор, перечисляет `ChangeSetService::outside()`. Новый предмет набора (`ItemKind`) или новая настройка палитры — поправьте и его.
 
+162. **Вставка — место `insert.<имя>`, условие `view` и номер её шаблона** (`PlaceStore::insertKey()`). Поэтому их в месте несколько, а «ближайший раздел побеждает» к ним не относится: каждая решает сама.
+     Порядок и условия — `InsertOptions`, столбец `options` и в месте, и в его истории: иначе возврат набора вернул бы шаблон без условий. У остальных мест столбец пуст, и их чтение его не выбирает.
+163. **Имена мест и смысл условий пакету не известны**: их даёт `InsertPlaces` (`params['siteBlocks']['insertPlaces']`), точки вывода — тема. Здесь только сроки, порядок, кеш и показ.
+164. Вставка идёт тем же путём, что блок (`showView()`), со своим источником `InsertSource`: запись открытой страницы без отбора. Не названо ни одного поля записи — вставка одна на все страницы и без подписи.
+     Подпись у вставок страницы общая (`insertSignature()`): по всем полям, какие называет хоть одна. Внутри снимка базы она читается заново.
+165. Показ вставки начинается с нулевого уровня вложенности: её блок может вывести в своей обёртке ещё один, например окно с формой.
+166. Место с `isReloaded` перерисовывает Pjax. Ссылкам ставится `data-pjax="0"`, скрипты страницы со вставкой выполняются по разу (`PageScript::$isOnce`), о новой разметке говорит `sx:block:update`.
+     Страницам без вставок скрипт выводится прежним, байт в байт: имя файла зависит от текста.
+167. **Ответы API называют поля этого сайта** (`Type::names()`, `Properties::listed()`), а проверка и показ видят все. У типов разделов и общих полей сайта-владельца нет: своими считаются те, чьи разделы и записи на сайте есть.
+     Новый перечень полей в ответе или ошибке берите из `names()` и `listed()`, а не из `fields()`.
+
 ## Правила
 
 - `keepsuit/liquid` закреплён точно (0.14.1): `Peek` читает внутренние поля его узлов. Обновлять — только с полным набором.
-- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php`, `mutations-meta.php`, `mutations-product.php`, `mutations-buttons.php`, `mutations-refs.php`, `mutations-hparts.php`, `mutations-bfields.php`, `mutations-cards.php`, `mutations-rcards.php`, `mutations-opages.php`, `mutations-more.php`, `mutations-rights.php`, `mutations-labels.php`, `mutations-signed.php`, `mutations-time.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`, `cms-shop` — `shop:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
+- Новая защита — новое испытание и новая поломка в `tests/engine/mutate.php` `tests/stand/mutate.php`, `mutations-sets.php`, `mutations-sections.php`, `mutations-record.php`, `mutations-area.php`, `mutations-sarea.php`, `mutations-form.php`, `mutations-list.php`, `mutations-kept.php`, `mutations-data.php`, `mutations-meta.php`, `mutations-product.php`, `mutations-buttons.php`, `mutations-refs.php`, `mutations-hparts.php`, `mutations-bfields.php`, `mutations-cards.php`, `mutations-rcards.php`, `mutations-opages.php`, `mutations-more.php`, `mutations-inserts.php`, `mutations-rights.php`, `mutations-labels.php`, `mutations-signed.php`, `mutations-time.php` и `mutations-admin.php` (набор, секции и API, файлы ядра — `cms:`, `cms-mcp` — `mcp:`, `cms-search` — `search:`, `cms-module-form2` — `form2:`, `cms-shop` — `shop:`) или `mutate-preview.php`. Незамеченная поломка — провал набора.
 - Инструмент API лишний параметр не пропускает (`Service::only()`), а `change_set_id` принимает только тот, у кого он есть в схеме.
 - Новый источник ядра: `params()`, `type()` с подписями, метки в `DataTags::tags()`, испытания показа, чужого сайта, кеша и числа запросов.
 - Кнопка корзины и другие рабочие элементы — наследники `ElementTag`, их называет источник: `ElementSource::elements()`.
