@@ -52,6 +52,7 @@ final class ViewService extends Service
                 'example' => ['item' => '<header class="head"><a href="{{ site.url }}">{% if site.logo %}<img src="{{ site.logo | thumb: 400, 100 }}" alt="{{ site.name }}">{% else %}{{ site.name }}{% endif %}</a><sx-block type="menu" view="КОД"></sx-block>{% part "search" %}{% part "login" %}{% part "mobile-menu" %}</header>']]
                 + (($examples = Examples::areas()) ? ['examples' => $examples, 'examples_message' => 'Готовые шаблоны: cms_view_source_get с source=header и example=код — шапка, подвал и шаблоны их блоков приходят одним ответом'] : []) : null,
             'ready' => Examples::ready() + $this->readyPages(),
+        ] + ($this->hasGuide() ? ['guide' => 'Магазин целиком: порядок от чтения сайта до одной публикации и возврата — cms_view_source_get с source=guide'] : []) + [
             'message' => 'Параметры и поля источника — cms_view_source_get. Прежде чем писать своё поведение, посмотрите ready: cms_view_source_get с source и example=код'];
     }
 
@@ -60,6 +61,9 @@ final class ViewService extends Service
         $this->only($arguments, ['source', 'with', 'example', 'cms_site_id']);
         $this->site($arguments);
         $code = $this->text($arguments, 'source', true);
+        if ($code === 'guide' && $this->hasGuide()) {
+            return ['source' => $code, 'title' => 'Магазин через API: порядок работы', 'text' => (string) file_get_contents(dirname(__DIR__, 2).'/docs/shop-by-api.md')];
+        }
         if (in_array($code, ['header', 'footer'], true) && SiteBlocks::areAreasEnabled()) {
             $example = $this->text($arguments, 'example') ?? throw new UserException('У шапки и подвала источника нет: поля, части и список образцов — в areas ответа cms_view_source_list. Здесь — только образец: example='.(implode(' или ', array_keys(Examples::areas())) ?: 'код'));
 
@@ -143,6 +147,12 @@ final class ViewService extends Service
         }
 
         return $ready;
+    }
+
+    /** Порядок работы описан для магазина: без товаров половина шагов назвала бы инструменты, которых нет. */
+    private function hasGuide(): bool
+    {
+        return in_array('product', $this->blocks()->sourceCodes(), true);
     }
 
     /** Образец, который ищут здесь, а стоит он у другого источника. */

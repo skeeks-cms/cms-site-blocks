@@ -131,3 +131,35 @@ test('ready.outside', function () {
     call('cms_change_set_publish', ['change_set_id' => $set, 'change_set_state' => setState($set)]);
     ok(!isset(call('cms_change_set_validate', ['change_set_id' => $set])['not_in_set']), 'набор уже на сайте: решать нечего');
 });
+test('ready.guide', function () {
+    person();
+    $list = call('cms_view_source_list');
+    ok(str_contains($list['guide'] ?? '', 'source=guide'), 'о порядке работы сказано там, с чего начинают');
+    $text = call('cms_view_source_get', ['source' => 'guide'])['text'];
+    // Порядок называет только то, что есть: инструменты, их параметры, образцы.
+    $tools = [];
+    foreach (Yii::$app->cmsMcp->getTools() as $tool) { $tools[$tool->getName()] = $tool->getInputSchema(); }
+    preg_match_all('~`((?:cms|shop|form2)_[a-z0-9_]+)`~', $text, $named);
+    preg_match_all('~^((?:cms|shop|form2)_\w+) (\{.*\})$~m', $text, $calls, PREG_SET_ORDER);
+    $fields = ['shop_has_collections', 'shop_show_collections'];
+    same([], array_values(array_diff(array_unique([...$named[1], ...array_column($calls, 1)]), array_keys($tools), $fields)), 'названных инструментов нет');
+    ok(count($calls) >= 12, 'вызовов '.count($calls));
+    foreach ($calls as [, $name, $json]) {
+        $arguments = json_decode($json, true);
+        ok(is_array($arguments), "$name: не JSON: $json");
+        $schema = json_decode(json_encode($tools[$name]), true);
+        same([], array_values(array_diff(array_keys($arguments), array_keys($schema['properties']))), "$name: таких параметров нет");
+        same([], array_values(array_diff($schema['required'] ?? [], array_keys($arguments))), "$name: не хватает обязательных");
+    }
+    // Главное, на чём теряли время.
+    foreach (['add_view', '"publish": false', '"publish": true', '"revert": true', '"dry_run": true', 'font_css', 'shown_on_site'] as $must) { ok(str_contains($text, $must), "нет: $must"); }
+    // Без магазина его порядка нет: ни в списке, ни по коду.
+    $sources = Yii::$app->params['siteBlocks']['sources'];
+    Yii::$app->params['siteBlocks']['sources'] = array_diff_key($sources, ['product' => 1]);
+    try {
+        ok(!isset(call('cms_view_source_list')['guide']), 'предложен без магазина');
+        denied('guide', fn () => call('cms_view_source_get', ['source' => 'guide']));
+    } finally {
+        Yii::$app->params['siteBlocks']['sources'] = $sources;
+    }
+});
