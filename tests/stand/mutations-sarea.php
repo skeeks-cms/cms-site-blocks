@@ -55,14 +55,14 @@ return [
     'места: файл проекта не назван' => [$PL, '$area !== null => $places->areaWarnings($area),', '$area !== null => [],', 'sarea', 'sarea.project'],
     'места: файл проекта не назван в наборе' => [$CS, '$area !== null => $views->areaWarnings($area),', '$area !== null => [],', 'sarea', 'sarea.project'],
     'шаблон никуда не назначен' => [$CS, "if (isset(PlaceStore::AREAS[\$view->purpose]) && !array_filter(", 'if (false && !array_filter(', 'sarea', 'sarea.set'],
-    'где стоит: шапка не считается' => ['changes/Usage.php', "['card', 'page', ...array_keys(PlaceStore::AREAS)]", "['card', 'page']", 'sarea', 'sarea.effect'],
+    'где стоит: шапка не считается' => ['changes/Usage.php', "['card', 'page', 'insert', ...array_keys(PlaceStore::AREAS)]", "['card', 'page', 'insert']", 'sarea', 'sarea.effect'],
     // право на скрипты
     'скрипт: HTML темы не судится' => [$PS, "\$area !== null => \$custom[\$area] ??= \$this->customScripts(\$area, \$texts[\"{\$area}_custom_html\"] ?? null),", '$area !== null => [],', 'sarea', 'sarea.custom'],
     'скрипт: карточка в HTML темы' => [$PS, '...$this->scriptsOf($this->views->cards(SiteBlocks::tagsOf($html)))', '', 'sarea', 'sarea.custom'],
     'скрипт: карточка по месту в HTML темы' => ['services/ViewStore.php', 'foreach ($placed ??= $this->places()->all() as $row) {', 'foreach ([] as $row) {', 'sarea', 'sarea.custom'],
     'скрипт: HTML темы судится, хотя не выводится' => [$PS, "\$theme->value(\$area) !== 'custom' || ", '', 'sarea', 'sarea.custom'],
     'скрипт: набор чистит HTML, а судят прежний' => [$CS, '->places()->scripts([], $this->areaTexts($items, $return))', '->places()->scripts()', 'sarea', 'sarea.custom'],
-    'скрипт: место без права' => [$PL, 'if ($changed = $places->set($key, $view, $revision, $guard)) {', 'if ($changed = $places->set($key, $view, $revision)) {', 'sarea', 'sarea.scripts'],
+    'скрипт: место без права' => [$PL, 'if ($changed = $places->set($key, $view, $revision, $guard, $options)) {', 'if ($changed = $places->set($key, $view, $revision, null, $options)) {', 'sarea', 'sarea.scripts'],
     'скрипт: набор мест без права' => [$CS, 'if ($this->placeScripts($items, $return)) {', 'if (false) {', 'sarea', 'sarea.scripts'],
     // предпросмотр и адреса
     'просмотр: вход сотрудника' => [$SB, 'self::address(), $this->isolated))->html()', 'self::address()))->html()', 'sarea', 'sarea.preview'],

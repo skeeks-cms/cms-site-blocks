@@ -190,6 +190,17 @@ test('inserts.cache', function () use ($save, $put, $seen, $sql, $ids, $retail, 
     $sql("UPDATE {{%shop_product_price}} SET price = 1000 WHERE product_id = {$ids['a']}");
     ok($count <= 14, "запросов с готовым кешем: $count ".implode("\n", $list));
 });
+test('inserts.cold', function () use ($save, $put, $fresh, $product) {
+    // Шаблоны страницы прочитаны раньше, чем стало известно о вставках: о них базу тогда не спрашивают, а сами вставки всё равно видны.
+    $save('cold', '<b>да</b>');
+    $put('product-price', 'cold');
+    $record = $product('a');
+    $blocks = $fresh();
+    Yii::$app->cache->flush();
+    $read = queries(fn () => $blocks->views()->state('cold'));
+    same([], array_values(preg_grep('~insert\\.~', $read)), 'чтение шаблонов о вставках не спрашивает');
+    same(1, count(SiteBlocks::inserts('product-price', $record)), 'вставка на месте');
+});
 test('inserts.plain', function () use ($save, $put, $fresh, $product) {
     // Шаблону без полей товара товар не нужен: одна готовая вставка на все страницы, магазин не спрошен.
     $save('adv', '<b>{{ site.name }}</b>', 'product'); $put('product-text', 'adv');

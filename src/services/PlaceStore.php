@@ -474,14 +474,14 @@ final class PlaceStore
     }
 
     /**
-     * Действующие вставки сайта по порядку показа. Без черновиков они уже прочитаны вместе с шаблонами: своего запроса у них нет.
+     * Действующие вставки сайта по порядку показа. Без черновиков они обычно прочитаны вместе с шаблонами, и своего запроса у них нет.
      *
      * @return list<array{id: int, place: string, view: array, options: InsertOptions}>
      */
     public function inserts(): array
     {
         $result = [];
-        foreach ($this->drafts ? $this->rows(self::insertWhere(), false, true) : $this->views->insertRows() as $row) {
+        foreach (($this->drafts ? null : $this->views->insertRows()) ?? $this->rows(self::insertWhere(), false, true) as $row) {
             $result[] = ['place' => self::insertOf($row), 'options' => InsertOptions::read($row['options'])] + $row;
         }
         usort($result, fn ($a, $b) => [$a['options']->order, $a['id']] <=> [$b['options']->order, $b['id']]);
@@ -489,10 +489,10 @@ final class PlaceStore
         return $result;
     }
 
-    /** Есть ли у сайта хоть одна вставка. Помнится так же, как о шапке. */
-    public static function hasInserts(int $siteId, CacheInterface $store): bool
+    /** Есть ли у сайта хоть одна вставка. Помнится так же, как о шапке. $isAsked=false — только то, что уже помнится: «нет» тогда значит и «не знаю». */
+    public static function hasInserts(int $siteId, CacheInterface $store, bool $isAsked = true): bool
     {
-        return self::has('inserts', null, $siteId, $store);
+        return self::has('inserts', null, $siteId, $store, $isAsked);
     }
 
     /** @return list<array> все места сайта, и выключенные; то, что готовит только набор, — нет */
@@ -576,12 +576,12 @@ final class PlaceStore
     }
 
     /** @param list<string>|null $places null — вставки: имена их мест знает не этот пакет */
-    private static function has(string $kind, ?array $places, int $siteId, CacheInterface $store): bool
+    private static function has(string $kind, ?array $places, int $siteId, CacheInterface $store, bool $isAsked = true): bool
     {
         $cache = new BlockCache($store, 600);
         $key = ["has-$kind", $siteId];
         $value = $cache->get($key);
-        if ($value === false) {
+        if ($value === false && $isAsked) {
             $dependency = $cache->depend([DataTags::views($siteId)]);
             try {
                 // С основного сервера, как общие CSS и JS: отставшая реплика отдала бы прежнее, а кеш держал бы его.

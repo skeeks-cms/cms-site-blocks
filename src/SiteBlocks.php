@@ -1819,9 +1819,12 @@ class SiteBlocks extends Component
         return $has ? \Yii::$app->get('siteBlocks')->showInserts($place, $record, $isFiltered) : [];
     }
 
-    public function hasInserts(int $siteId): bool
+    /** @param bool $isAsked false — базу не спрашивать: PlaceStore::hasInserts() */
+    public function hasInserts(int $siteId, bool $isAsked = true): bool
     {
-        return $this->insertSites[$siteId] ??= self::areInsertsEnabled() && PlaceStore::hasInserts($siteId, \Yii::$app->cache);
+        $has = $this->insertSites[$siteId] ?? (self::areInsertsEnabled() && PlaceStore::hasInserts($siteId, \Yii::$app->cache, $isAsked));
+
+        return $isAsked ? $this->insertSites[$siteId] = $has : $has;
     }
 
     /** @return list<array{html: string, after: int}> см. inserts() */

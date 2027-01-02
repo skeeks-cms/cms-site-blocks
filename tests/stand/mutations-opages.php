@@ -56,7 +56,7 @@ return [
     'страницы: свои посчитаны среди общих' => [$PE, "andWhere(['not in', \"\$table.id\", \$own]);", "andWhere([]);", 'opages', 'opages.api'],
     'страницы: чужие записи в счёте' => [$RP, "->andWhere(\$ids ? new Expression(\"\$table.id IN (\".implode(',', \$ids).')') : '0=1')", '', 'opages', 'opages.api'],
     'страницы: просмотр выключенной' => ['mcp/ViewService.php', 'return $record && $record->is_active ? $record', 'return $record ? $record', 'opages', 'opages.api'],
-    'страницы: скрипт без права' => [$PS, "            if (\$page !== null) {\n                \$view = \$this->recordPageFor(", "            if (\$page !== null) {\n                \$view = false && \$this->recordPageFor(", 'opages', 'opages.sets'],
+    'страницы: скрипт без права' => [$PS, "            } elseif (\$page !== null) {\n                \$view = \$this->recordPageFor(", "            } elseif (\$page !== null) {\n                \$view = false && \$this->recordPageFor(", 'opages', 'opages.sets'],
     'поля страницы: просмотр создаёт фильтры' => [$BS, '($isShown ? self::create($brand, $tree) : null)', 'self::create($brand, $tree)', 'opages', 'opages.sections'],
     'поля страницы: фильтры не создаются' => [$BS, '($isShown ? self::create($brand, $tree) : null)', 'null', 'opages', 'opages.sections'],
     'поля страницы: фильтр на раздел отдельным запросом' => [$BS, '$filters[(int)$tree->id] ??', '(self::saved($brand, [(int)$tree->id])[(int)$tree->id] ?? null) ??', 'opages', 'opages.sections'],

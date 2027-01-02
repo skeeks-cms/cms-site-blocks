@@ -23,8 +23,8 @@ final class ViewStore
     private ?array $fragments = null;
     /** @var list<array> места шапки и подвала, прочитанные вместе с шаблонами */
     private array $areaRows = [];
-    /** @var list<array> действующие вставки, прочитанные тем же запросом */
-    private array $insertRows = [];
+    /** @var list<array>|null действующие вставки, прочитанные тем же запросом; null — о них тогда ещё не знали */
+    private ?array $insertRows = null;
     private ?PlaceStore $places = null;
     /** @var array<string, string> код шаблона => fingerprint() */
     private array $prints = [];
@@ -470,13 +470,14 @@ final class ViewStore
         if ($this->fragments !== null) {
             return;
         }
-        // Вставки — тем же запросом, но только сайту, у которого они есть: остальным ни столбца настроек, ни лишних строк не нужно.
-        $hasInserts = $this->blocks->hasInserts($this->siteId);
+        // Вставки — тем же запросом, если уже известно, что они у сайта есть. Базу здесь об этом не спрашивают: шаблоны читает и страница, где вставкам взяться негде.
+        $hasInserts = $this->blocks->hasInserts($this->siteId, false);
         $rows = (new Query)->select(['v.id', 'v.code', 'v.source', 'v.purpose', 'v.current_version_id', 'v.is_active', 'place_id' => 'p.id', 'p.place', 'p.scope_type', 'p.scope_id', ...($hasInserts ? ['p.options'] : [])])
             ->from(['v' => CmsSiteView::tableName()])
             ->leftJoin(['p' => CmsSiteViewPlace::tableName()], ['and', 'p.cms_site_view_id = v.id', 'p.cms_site_id = v.cms_site_id', ['p.is_active' => 1], $hasInserts ? ['or', ['p.place' => PlaceStore::shared()], PlaceStore::insertWhere()] : ['p.place' => PlaceStore::shared()]])
             ->andWhere(['v.cms_site_id' => $this->siteId])->all(CmsSiteView::getDb());
-        $this->published = $this->fragments = $this->areaRows = $this->insertRows = [];
+        $this->published = $this->fragments = $this->areaRows = [];
+        $this->insertRows = $hasInserts ? [] : null;
         foreach ($rows as $row) {
             $view = ['id' => (int) $row['id'], 'code' => $row['code'], 'source' => $row['source'], 'purpose' => $row['purpose'], 'version' => $this->versionOf($row), 'active' => (bool) $row['is_active']];
             $this->published[$row['code']] = $view;
@@ -500,8 +501,8 @@ final class ViewStore
         return $this->areaRows;
     }
 
-    /** Действующие вставки в том же виде. @return list<array> */
-    public function insertRows(): array
+    /** Действующие вставки в том же виде; null — с шаблонами их не читали. @return list<array>|null */
+    public function insertRows(): ?array
     {
         $this->load();
 

@@ -10,6 +10,8 @@ $SI = 'shop:blocks/ShopInserts.php';
 $PI = 'shop:helpers/PageInserts.php';
 
 return [
+    'вставки: шаблоны спрашивают о них базу' => ['services/ViewStore.php', 'hasInserts($this->siteId, false)', 'hasInserts($this->siteId)', 'inserts', 'inserts.cold'],
+    'вставки: шаблоны прочитаны раньше — их нет' => ['services/ViewStore.php', '$this->insertRows = $hasInserts ? [] : null;', '$this->insertRows = [];', 'inserts', 'inserts.cold'],
     'вставки: о подборках не сказано' => [$PL, "(\$shown['with_filter'] ?? null) === false ?", 'false ?', 'inserts', 'inserts.partial'],
     'вставки: о подборках сказано зря' => [$PL, "(\$shown['with_filter'] ?? null) === false ?", "isset(\$shown['with_filter']) ?", 'inserts', 'inserts.partial'],
     'вставки: без миграции — сбой вместо отказа' => [$PS, "if (!(new CmsSiteViewPlace)->hasAttribute('options')) {", 'if (false) {', 'inserts', 'inserts.update'],

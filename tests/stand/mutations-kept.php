@@ -40,6 +40,6 @@ return [
     'шапка: запасной текст хранится' => [$SB, "            \$trace and \$trace->isLive = true;\n", '', 'kept', 'kept.broken'],
     'шапка: просмотр черновика пишет в общий кеш' => [$SB, 'return $this->store ??= $this->isolated || $this->drafts ? new ArrayCache : \Yii::$app->cache;', 'return $this->store ??= \Yii::$app->cache;', 'kept', 'kept.draft'],
     'шапка: черновик хранится' => [$SB, '$shown === null && !$this->isolated && !$this->drafts && !$this->placeDrafts', 'true', 'kept', 'kept.shown'],
-    'шапка: места других сайтов' => [$VS, "'p.cms_site_id = v.cms_site_id', ['p.is_active' => 1,", "['p.is_active' => 1,", 'kept', 'kept.places'],
-    'шапка: выключенные места' => [$VS, "['p.is_active' => 1, 'p.place'", "['p.place'", 'kept', 'kept.fresh'],
+    'шапка: места других сайтов' => [$VS, "'p.cms_site_id = v.cms_site_id', ['p.is_active' => 1]", "['p.is_active' => 1]", 'kept', 'kept.places'],
+    'шапка: выключенные места' => [$VS, "'p.cms_site_id = v.cms_site_id', ['p.is_active' => 1], ", "'p.cms_site_id = v.cms_site_id', ", 'kept', 'kept.fresh'],
 ];
