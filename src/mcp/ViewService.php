@@ -35,7 +35,7 @@ use yii\base\UserException;
 /** Инструменты cms_view_*: параметры, права и ответы. Правила — в ViewStore и SiteBlocks. */
 final class ViewService extends Service
 {
-    private const PURPOSES = ['card', 'page', 'header', 'footer', 'fragment'];
+    private const PURPOSES = ['card', 'page', 'header', 'footer', 'insert', 'fragment'];
 
     /** Данные страницы и сайта, которые есть в любом шаблоне. */
     private const COMMON = ['page.name', 'page.url', 'page.kind', 'section.id', 'section.code', 'section.name', 'section.url', 'site.name', 'site.url', 'site.logo', 'site.footer_logo', 'site.mobile_logo', 'site.year'];
@@ -51,8 +51,19 @@ final class ViewService extends Service
                 'fields' => self::COMMON, 'tag' => '{% part "имя", параметр: "значение" %}', 'parts' => AreaPartTag::parts(), 'about' => array_map(fn ($part) => $part['about'], MoreParts::all()),
                 'example' => ['item' => '<header class="head"><a href="{{ site.url }}">{% if site.logo %}<img src="{{ site.logo | thumb: 400, 100 }}" alt="{{ site.name }}">{% else %}{{ site.name }}{% endif %}</a><sx-block type="menu" view="КОД"></sx-block>{% part "search" %}{% part "login" %}{% part "mobile-menu" %}</header>']]
                 + (($examples = Examples::areas()) ? ['examples' => $examples, 'examples_message' => 'Готовые шаблоны: cms_view_source_get с source=header и example=код — шапка, подвал и шаблоны их блоков приходят одним ответом'] : []) : null,
+            ...$this->inserts(),
             'ready' => Examples::ready() + $this->readyPages(),
             'message' => 'Параметры и поля источника — cms_view_source_get. Прежде чем писать своё поведение, посмотрите ready: cms_view_source_get с source и example=код'];
+    }
+
+    /** Вставки в штатные страницы: у них тоже нет своего источника, и всё о них — здесь. */
+    private function inserts(): array
+    {
+        $places = SiteBlocks::areInsertsEnabled() ? $this->blocks()->insertPlaces()?->insertPlaces() : null;
+
+        return $places ? ['inserts' => ['message' => 'Своё внутри штатных страниц магазина: шаблон с purpose=insert, одна часть item, внутри бывают блоки. На страницах товара с source=product есть поля item — те же, что у карточки (cms_view_source_get, product), у выбранного варианта свои; без source — только page, section и site. Ставит cms_view_place_set: place — место, view — код, section — раздел с подразделами, when — остальные условия.',
+            'places' => array_map(fn ($place) => ['title' => $place['title'], 'item' => $place['source'] ?: null, 'when' => [...$place['when'], 'from', 'until']], $places),
+            'examples' => Examples::inserts(), 'examples_message' => 'Готовые: cms_view_source_get с source=insert и example=код']] : [];
     }
 
     public function source(array $arguments): array
@@ -67,6 +78,11 @@ final class ViewService extends Service
             $example = $this->text($arguments, 'example') ?? throw new UserException('У шапки и подвала источника нет: поля, части и список образцов — в areas ответа cms_view_source_list. Здесь — только образец: example='.(implode(' или ', array_keys(Examples::areas())) ?: 'код'));
 
             return ['source' => $code, 'example' => Examples::area($example), 'message' => 'Сначала сохраните шаблоны из views: cms_view_draft_save с их source. Потом саму шапку и подвал: cms_view_draft_save с purpose=header или footer, без source. На сайт их ставит cms_view_place_set с place=header или footer и view=код; всё вместе удобно собрать в один набор (change_set_id). Скрипт для чисел корзины не нужен.'];
+        }
+        if ($code === 'insert' && $this->inserts()) {
+            $example = $this->text($arguments, 'example') ?? throw new UserException('Места и условия вставок — в inserts ответа cms_view_source_list. Здесь — только образец: example='.implode(' или ', array_keys(Examples::inserts())));
+
+            return ['source' => $code] + Examples::insert($example);
         }
         if (($example = $this->text($arguments, 'example')) !== null) {
             $this->blocks()->anySource($code);
@@ -259,6 +275,7 @@ final class ViewService extends Service
                 }
                 $view = $store->create($code, $this->text($arguments, 'name') ?? $code, match (true) {
                     $purpose === 'fragment' => '',
+                    $purpose === 'insert' => (string) $this->text($arguments, 'source'),
                     $purpose === 'page' => $this->text($arguments, 'source') ?? 'content',
                     default => (string) $this->text($arguments, 'source', !isset(PlaceStore::AREAS[$purpose])),
                 }, $purpose);
@@ -314,6 +331,14 @@ final class ViewService extends Service
         }
         $purpose = $this->purpose($arguments, null);
         $area = isset(PlaceStore::AREAS[$purpose]);
+        if ($purpose === 'insert') {
+            $this->map($arguments, 'params') and throw new BlockError('view.part', 'Параметры бывают только у фрагмента');
+            array_filter([$parts['wrapper'] ?? '', $parts['empty'] ?? '']) and throw new BlockError('view.part', 'У вставки один текст — item, обёртки и пустого списка нет');
+            $issues = $blocks->checkInsert((string) $this->text($arguments, 'source'), $parts);
+            $advice = $blocks->blockAdvice($parts);
+
+            return ['valid' => !$issues, 'issues' => self::issues($issues)] + ($advice ? ['advice' => self::issues($advice)] : []);
+        }
         if ($purpose === 'page' || $area) {
             $this->map($arguments, 'params') and throw new BlockError('view.part', 'Параметры бывают только у фрагмента');
             if (array_filter([$parts['wrapper'] ?? '', $parts['empty'] ?? ''])) {
@@ -364,6 +389,9 @@ final class ViewService extends Service
         }
         if (isset(PlaceStore::AREAS[$view->purpose])) {
             return $data + $this->areaPreview($blocks, $view, $version);
+        }
+        if ($view->purpose === 'insert') {
+            return $data + $this->insertPreview($blocks, $view, $version, $record);
         }
         $with = array_diff_key($this->map($arguments, 'with') ?? [], ['type' => 1, 'view' => 1]);
         $result = self::asGuest(fn () => $blocks->render(new BlockTag(['type' => $view->source, 'view' => $view->code] + $with, '', "<sx-block type=\"{$view->source}\" view=\"{$view->code}\">")));
@@ -448,6 +476,20 @@ final class ViewService extends Service
             'html' => self::slice($result->html, 0), 'css' => self::slice($blocks->takeCss(), 0), 'js' => self::slice(PageScript::compose($blocks->views()->scripts([$view->code])), 0)];
     }
 
+    /** Вставка сама по себе, без страницы вокруг и без условий: их решает место. */
+    private function insertPreview(SiteBlocks $blocks, CmsSiteView $view, CmsSiteViewVersion $version, ?\yii\db\ActiveRecord $record): array
+    {
+        if ($view->source !== '' && !$record instanceof CmsContentElement) {
+            throw new UserException('Вставке с полями товара нужна его страница: page — {"object": "cms_content_element", "id": 90}');
+        }
+        $result = self::asGuest(fn () => $blocks->insertPreview(['id' => (int) $view->id, 'code' => $view->code, 'source' => $view->source, 'purpose' => $view->purpose, 'version' => (int) $version->id, 'active' => true], $view->source === '' ? null : $record));
+
+        return ['status' => $result->status, 'reason' => $result->code,
+            'message' => ['ok' => 'Показано так, как видит гость. На странице — ссылкой набора: cms_change_set_preview', 'empty' => 'Шаблон здесь ничего не вывел: на странице вставки нет'][$result->status] ?? 'На странице на этом месте пусто. '.$result->message,
+            'issues' => self::issues($blocks->views()->check($view, $version)), 'notices' => array_map(fn ($notice) => ['code' => $notice[0], 'message' => $notice[1]], $result->notices),
+            'html' => self::slice($result->html, 0), 'css' => self::slice($blocks->takeCss(), 0), 'js' => self::slice(PageScript::compose($blocks->views()->scripts([$view->code])), 0)];
+    }
+
     /** Фрагмент сам по себе: значения передают прямо, записи и картинки ему даёт шаблон. */
     private function fragment(SiteBlocks $blocks, \skeeks\cms\models\CmsSite $site, CmsSiteView $view, CmsSiteViewVersion $version, mixed $values): array
     {
@@ -509,7 +551,7 @@ final class ViewService extends Service
     {
         $purpose = $this->text($arguments, 'purpose') ?? $view?->purpose ?? 'card';
         if (!in_array($purpose, self::PURPOSES, true)) {
-            throw new BlockError('view.purpose', 'purpose: card — вид элемента списка, page — страница записи, header — шапка сайта, footer — подвал, fragment — повторяемый кусок');
+            throw new BlockError('view.purpose', 'purpose: card — вид элемента списка, page — страница записи, header — шапка сайта, footer — подвал, insert — вставка в штатную страницу магазина, fragment — повторяемый кусок');
         }
         if ($view && $view->purpose !== $purpose) {
             throw new BlockError('view.purpose', "«{$view->code}» уже есть, его назначение — {$view->purpose}, оно не меняется");

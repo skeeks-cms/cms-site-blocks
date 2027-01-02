@@ -17,7 +17,7 @@ use skeeks\cms\base\ActiveRecord;
  */
 class CmsSiteView extends ActiveRecord
 {
-    public const PURPOSES = ['card', 'page', 'fragment', 'header', 'footer', 'shared'];
+    public const PURPOSES = ['card', 'page', 'fragment', 'header', 'footer', 'insert', 'shared'];
 
     public static function tableName()
     {

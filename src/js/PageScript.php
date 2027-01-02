@@ -15,6 +15,8 @@ final class PageScript
 
     /** @var array<int, array<string, array{0: int, 1: int, 2?: true}>> порядок => код => шаблон и редакция; true — это секция */
     private array $pieces = [];
+    /** На странице есть вставка: её место перерисовывается запросом Pjax, и ответ на него приносит свой файл. Кусок, который уже выполнен, второй раз не выполняется. */
+    public bool $isOnce = false;
 
     public function add(int $order, string $code, int $viewId, int $versionId): void
     {
@@ -41,12 +43,17 @@ final class PageScript
         return $list;
     }
 
-    /** @param array<string, string> $texts код => текст */
-    public static function compose(array $texts): string
+    /** @param array<string, string> $texts код => текст @param array<string, int>|null $once код => редакция: каждый кусок выполняется раз за страницу, сколько бы файлов его ни принесло */
+    public static function compose(array $texts, ?array $once = null): string
     {
         $result = '';
         foreach ($texts as $code => $text) {
             if (trim($text) !== '') {
+                if ($once !== null) {
+                    $key = json_encode("$code-{$once[$code]}", JSON_THROW_ON_ERROR);
+                    $result .= "/* $code */\n(function(done){if(done[$key]){return}done[$key]=1;try{(function(){\n$text\n})()}catch(e){setTimeout(function(){throw e})}})(window.sxBlocksDone=window.sxBlocksDone||{});\n";
+                    continue;
+                }
                 $result .= "/* $code */\ntry{(function(){\n$text\n})()}catch(e){setTimeout(function(){throw e})}\n";
             }
         }

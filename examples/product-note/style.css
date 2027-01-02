@@ -1,0 +1,6 @@
+.product-note { margin: 16px 0; }
+.product-note__button { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 48px; padding: 8px 16px; border: 1px solid var(--site-color-primary, #333); border-radius: var(--site-radius, 8px); color: var(--site-color-primary, #333); font-weight: 600; text-align: center; text-decoration: none; }
+.product-note__button:hover { background: var(--site-color-primary, #333); color: #fff; text-decoration: none; }
+.product-note__list { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.product-note__list li { position: relative; padding-left: 24px; }
+.product-note__list li::before { content: "✓"; position: absolute; left: 0; color: var(--site-color-primary, #333); }

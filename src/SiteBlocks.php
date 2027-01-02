@@ -53,6 +53,8 @@ use skeeks\siteblocks\source\CountedSource;
 use skeeks\siteblocks\source\CurrentPage;
 use skeeks\siteblocks\source\ElementSource;
 use skeeks\siteblocks\source\HtmlSourceInterface;
+use skeeks\siteblocks\source\InsertPlaces;
+use skeeks\siteblocks\source\InsertSource;
 use skeeks\siteblocks\source\ItemList;
 use skeeks\siteblocks\source\LinkLimits;
 use skeeks\siteblocks\source\MenuSource;
@@ -123,7 +125,9 @@ class SiteBlocks extends Component
 
     /** @var Limits|array расход шапки и отдельно подвала, вместе с их блоками: длинная страница не должна оставить сайт без шапки */
     public $areaLimits = ['steps' => 100000, 'outputBytes' => 1048576, 'seconds' => 1.5];
-    /** Блоков в шапке и отдельно в подвале. */
+    /** @var Limits|array расход всех вставок одной страницы: длинный текст их не отменит, и они его тоже */
+    public $insertLimits = ['steps' => 100000, 'outputBytes' => 1048576, 'seconds' => 1.5];
+    /** Блоков в шапке, отдельно в подвале и в одной вставке. */
     public int $maxAreaBlocks = 20;
 
     /** Почему в просмотре черновика ничего не отправляется: params['siteBlocks']['preview']. */
@@ -192,6 +196,13 @@ class SiteBlocks extends Component
     private LinkLimits $pageLinks;
     /** Расход списков, которые собрала тема. */
     private ?Budget $lists = null;
+    /** Расход вставок этой страницы. */
+    private ?Budget $insertBudget = null;
+    /** @var list<array>|null вставки сайта, прочитанные для этой страницы: PlaceStore::inserts() */
+    private ?array $inserts = null;
+    private ?InsertPlaces $insertPlaces = null;
+    /** @var array<string, string> подписи записей, чьи страницы открыты: insertSignature() */
+    private array $insertSigns = [];
     /** Сайт, у которого уже нашлась своя карточка в списках: hasLists() */
     private ?int $listedSite = null;
     private Stylesheets $stylesheets;
@@ -228,6 +239,8 @@ class SiteBlocks extends Component
     private array $areaViews = [];
     /** Сколько блоков можно там, где сейчас идёт показ; null — обычная страница. */
     private ?int $blockLimit = null;
+    /** Сейчас показывается вставка. */
+    private bool $isInsert = false;
     /** Показ идёт внутри чужой <form>: в тексте автора или в обёртке блока. */
     private bool $inForm = false;
     /** Шапка собирается, и её собирают хранить: от чего зависит блок, который показывается сейчас. */
@@ -252,6 +265,7 @@ class SiteBlocks extends Component
         $this->pageLimits = is_array($this->pageLimits) ? new Limits(...$this->pageLimits) : $this->pageLimits;
         $this->listLimits = is_array($this->listLimits) ? new Limits(...$this->listLimits) : $this->listLimits;
         $this->areaLimits = is_array($this->areaLimits) ? new Limits(...$this->areaLimits) : $this->areaLimits;
+        $this->insertLimits = is_array($this->insertLimits) ? new Limits(...$this->insertLimits) : $this->insertLimits;
         $this->mark = bin2hex(random_bytes(12));
         $this->reset();
     }
@@ -987,8 +1001,8 @@ class SiteBlocks extends Component
         $this->stylesheets = new Stylesheets($this->cssPath, $this->cssUrl, $this->isolated || $this->drafts);
         $this->script = new PageScript;
         $this->count = 0;
-        $this->metaCache = $this->lists = null;
-        $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = $this->named = [];
+        $this->metaCache = $this->lists = $this->insertBudget = $this->inserts = null;
+        $this->results = $this->questions = $this->texts = $this->areas = $this->areaViews = $this->named = $this->insertSigns = [];
     }
 
     /** Фильтр ядра: Skeeks::$metaTextFilters. Ядро зовёт его, только если в поле есть блок. */
@@ -1257,7 +1271,7 @@ class SiteBlocks extends Component
     {
         try {
             if (++$this->count > ($this->blockLimit ?? $this->maxBlocks)) {
-                throw new BlockError('limit.blocks', $this->blockLimit === null ? "На странице больше {$this->maxBlocks} блоков" : "В шапке или подвале больше {$this->blockLimit} блоков");
+                throw new BlockError('limit.blocks', $this->blockLimit === null ? "На странице больше {$this->maxBlocks} блоков" : ($this->isInsert ? 'Во вставке' : 'В шапке или подвале')." больше {$this->blockLimit} блоков");
             }
             if ($depth > $this->maxDepth) {
                 throw new BlockError('limit.nesting', "Блоки вложены глубже {$this->maxDepth}");
@@ -1304,7 +1318,18 @@ class SiteBlocks extends Component
         $views = $this->views($site);
         $code = $tag->attributes['view'] ?? $views->placed($type, $source->placeScopes($params, $context))
             ?? throw new BlockError('view.missing', 'Не указан шаблон (view), а места для этого источника не заданы');
-        $view = $views->published($code, $type);
+
+        return $this->showView($tag, $type, $source, $views->published($code, $type), $params, $pageKey, $isAboutPage, $context, $depth);
+    }
+
+    /** Записи источника по шаблону: готовым куском из кеша или собранные заново. @param array $params разобранные параметры, где current уже заменён */
+    private function showView(BlockTag $tag, string $type, SourceInterface $source, array $view, array $params, string $pageKey, bool $isAboutPage, SourceContext $context, int $depth): BlockResult
+    {
+        $site = $context->site;
+        $cache = $context->cache;
+        $page = $context->page;
+        $views = $this->views($site);
+        $code = $view['code'];
         $minItems = $params[self::MIN_ITEMS] ?? 1;
 
         $errorKey = ['error', (int) $site->id, $view['version'], $views->fragments(), $params, $pageKey];
@@ -1753,6 +1778,240 @@ class SiteBlocks extends Component
         }
     }
 
+    // ---------- вставки в штатные страницы ----------
+
+    /** Вставки включены на всех сайтах, кроме быстрых: там скрипты выводятся иначе, и это отдельное решение. */
+    public static function areInsertsEnabled(): bool
+    {
+        return (bool) (\Yii::$app->params['siteBlocks']['inserts'] ?? !defined('QUICK_SITE'));
+    }
+
+    /** Где на этом сайте ставятся вставки: params['siteBlocks']['insertPlaces']. null — ни одна тема мест не даёт. */
+    public function insertPlaces(): ?InsertPlaces
+    {
+        $config = \Yii::$app->params['siteBlocks']['insertPlaces'] ?? null;
+
+        return $config ? $this->insertPlaces ??= \Yii::createObject($config) : null;
+    }
+
+    /**
+     * Вставки одного места открытой страницы, по порядку. Спрашивает тема; сайту без вставок это не стоит ни запроса, ни компонента.
+     *
+     * @param ActiveRecord|null $record запись, чья это страница: товар вместе с выбранным вариантом
+     * @param bool $isFiltered посетитель отобрал список: карточки в сетке тогда по умолчанию нет
+     * @return list<array{html: string, after: int}> after — после какой карточки, 0 — место не в сетке
+     */
+    public static function inserts(string $place, ?ActiveRecord $record = null, bool $isFiltered = false): array
+    {
+        $site = \Yii::$app->skeeks->site;
+        if (!$site || !self::areInsertsEnabled()) {
+            return [];
+        }
+        $blocks = \Yii::$app->has('siteBlocks', true) ? \Yii::$app->get('siteBlocks') : null;
+
+        return $blocks?->placeDrafts || PlaceStore::hasInserts((int) $site->id, \Yii::$app->cache) ? \Yii::$app->get('siteBlocks')->showInserts($place, $record, $isFiltered) : [];
+    }
+
+    /** @return list<array{html: string, after: int}> см. inserts() */
+    private function showInserts(string $place, ?ActiveRecord $record, bool $isFiltered): array
+    {
+        $shown = [];
+        try {
+            $site = \Yii::$app->skeeks->site;
+            $about = $this->insertPlaces()?->insertPlaces()[$place] ?? null;
+            $this->inserts ??= $this->views($site)->places()->inserts();
+            $rows = $about ? array_filter($this->inserts, fn ($row) => $row['place'] === $place) : [];
+            if (!$rows) {
+                return [];
+            }
+            $context = new SourceContext($site, $this->textCache ?? new BlockCache($this->cache(), $this->cacheDuration), null, $this->opened ?? (self::isErrorPage() ? CurrentPage::none() : CurrentPage::detect((int) $site->id)));
+            foreach ($rows as $row) {
+                $options = $row['options'];
+                // Срок сверяется при каждом показе, до кеша и до остальных условий.
+                if (!$options->isOpen($this->at ?? time()) || $isFiltered && !$options->withFilter || $options->when && !$this->insertPlaces()->isInsertOpen($options->when, $record, $context)) {
+                    continue;
+                }
+                $html = $this->showInsert($row['view'], $about, $record, $context)->html;
+                $html === '' or $shown[] = ['html' => $html, 'after' => $options->after];
+            }
+            $shown && ($about['isReloaded'] ?? false) and $this->tellReloaded(array_map(fn ($row) => $row['view']['code'], array_values($rows)));
+        } catch (\Throwable $error) {
+            $this->logInsert($place, null, get_class($error).': '.$error->getMessage().' '.basename($error->getFile()).':'.$error->getLine());
+        }
+
+        return $shown;
+    }
+
+    /**
+     * Одна вставка. Не вышла — на её месте пусто, и следов на странице нет.
+     *
+     * @param array{id: int, code: string, source: string, purpose: string, version: int, active: bool} $view
+     * @param array $about описание места: InsertPlaces::insertPlaces()
+     */
+    private function showInsert(array $view, array $about, ?ActiveRecord $record, SourceContext $context): BlockResult
+    {
+        $before = $this->remembered();
+        $state = [$this->page, $this->pageLinks, $this->count, $this->blockLimit, $this->isAssembling, $this->isInsert, $this->inForm];
+        try {
+            $this->isAssembling = $this->isInsert = true;
+            $this->inForm = false;
+            $this->page = $this->insertBudget ??= new Budget($this->insertLimits);
+            $this->pageLinks = new LinkLimits($this->maxLinksInField, $this->maxLinks);
+            $this->count = 0;
+            $this->blockLimit = $this->maxAreaBlocks;
+            if (!$view['active'] || !$view['version'] || $view['purpose'] !== 'insert' || $view['source'] !== '' && ($view['source'] !== $about['source'] || !$record)) {
+                throw new BlockError('insert.view', 'Шаблон не опубликован, выключен или этому месту не подходит');
+            }
+            $site = $context->site;
+            $source = new InsertSource($view['source'] === '' ? null : $this->source($view['source']), fn (array $ids, SourceContext $own) => $this->insertSignature($view['source'], $ids, $own));
+            $facts = $this->facts($view, $source, $site, $context->cache, $context->page);
+            $params = $source->isAboutRecord(new SourceContext($site, $context->cache, $facts['uses'], $context->page)) ? ['ids' => [(int) $record->id]] : [];
+            $tag = new BlockTag(['type' => 'insert', 'view' => $view['code']], '', "вставка «{$view['code']}»");
+            $result = $this->showView($tag, "insert:{$view['source']}", $source, ['source' => 'insert'] + $view, $params, '', false, $context, 1);
+            [$html, $problem] = $this->closed([$result->html]);
+            if ($problem) {
+                throw new BlockError('insert.html', "HTML не закончен: {$problem[1]}");
+            }
+            if (SectionHtml::isBlank($html)) {
+                $this->restore($before);
+
+                return new BlockResult('', 'empty', '', '', $result->notices, $result->cached, $result->live);
+            }
+            $this->script->isOnce = true;
+            self::noticeFaq($html);
+            foreach ($result->notices as [$code, $message]) {
+                $this->logInsert($view['code'], $view, "[$code] $message", false);
+            }
+            $result = new BlockResult(($about['isReloaded'] ?? false) ? self::ownLinks($html) : $html, 'ok', '', '', $result->notices, $result->cached, $result->live);
+        } catch (\Throwable $error) {
+            $this->restore($before);
+            $code = $error instanceof BlockError || $error instanceof TemplateError ? $error->issueCode : 'internal';
+            $message = $code === 'internal' ? get_class($error).': '.$error->getMessage().' '.basename($error->getFile()).':'.$error->getLine() : $error->getMessage();
+            $this->logInsert($view['code'], $view, "[$code] $message");
+
+            return new BlockResult('', 'error', $code, $message);
+        } finally {
+            [$this->page, $this->pageLinks, $this->count, $this->blockLimit, $this->isAssembling, $this->isInsert, $this->inForm] = $state;
+        }
+        $this->attach();
+
+        return $result;
+    }
+
+    /**
+     * Подпись открытой записи. У вставок страницы запись одна, поэтому сверяется одна подпись: по всем полям, какие называет хоть одна из них. При сборке, на снимке базы,
+     * она читается заново.
+     */
+    private function insertSignature(string $type, array $ids, SourceContext $context): ?string
+    {
+        $key = $type.':'.implode(',', $ids).':'.(int) \Yii::$app->user->id;
+        if (isset($this->insertSigns[$key]) && \Yii::$app->db->getTransaction() === null) {
+            return $this->insertSigns[$key];
+        }
+        $uses = [];
+        foreach ($this->inserts ?? [] as $row) {
+            if ($row['view']['source'] === $type && $row['view']['active'] && $row['view']['version'] && $row['view']['purpose'] === 'insert') {
+                try {
+                    array_push($uses, ...$this->facts($row['view'], new InsertSource($this->source($type)), $context->site, $context->cache, $context->page)['uses']);
+                } catch (TemplateError|BlockError) {
+                    // Сломанная вставка о себе скажет сама, соседние от неё не зависят.
+                }
+            }
+        }
+        // Просмотр одной вставки: остальных здесь нет, а её поля — в самом $context.
+        $all = $uses ? new SourceContext($context->site, $context->cache, array_values(array_unique($uses)), $context->page) : $context;
+        $source = $this->source($type);
+        $signature = $source instanceof SignedSource ? $source->signature($ids, [], $all) : null;
+        if ($signature === null) {
+            return $context->live($all->live ?: $context->live);
+        }
+
+        return $this->insertSigns[$key] = $signature;
+    }
+
+    /** Вставка по любой редакции, без места и условий: просмотр через API. */
+    public function insertPreview(array $view, ?ActiveRecord $record): BlockResult
+    {
+        $site = \Yii::$app->skeeks->site;
+        $context = new SourceContext($site, new BlockCache($this->cache(), $this->cacheDuration), null, $this->opened ?? CurrentPage::none());
+
+        return $this->showInsert($view, ['source' => $view['source']], $record, $context);
+    }
+
+    /** Место перерисовывается запросом Pjax, а тот ловит щелчки по всем ссылкам внутри: без признака страница по ссылке открылась бы в колонке товара. */
+    private static function ownLinks(string $html): string
+    {
+        $result = '';
+        $from = 0;
+        foreach (HtmlLexer::tokens($html) as $token) {
+            if ($token['type'] === 'open' && $token['name'] === 'a' && !in_array('data-pjax', array_column($token['attributes'], 'name'), true)) {
+                $result .= substr($html, $from, $token['nameEnd'] - $from).' data-pjax="0"';
+                $from = $token['nameEnd'];
+            }
+        }
+
+        return $result.substr($html, $from);
+    }
+
+    /** Ответ Pjax принёс новую разметку, а скрипты шаблонов уже выполнены: о ней они узнают из того же события, что и о новых карточках списка. @param list<string> $codes */
+    private function tellReloaded(array $codes): void
+    {
+        $request = \Yii::$app->request;
+        $view = \Yii::$app->get('view', false);
+        if (!$view instanceof View || !$request instanceof \yii\web\Request || !$request->headers->get('X-Pjax')) {
+            return;
+        }
+        $roots = json_encode(implode(',', array_map(fn ($code) => "[data-sx-block=\"insert:$code\"]", $codes)), JSON_THROW_ON_ERROR);
+        $view->registerJs("document.querySelectorAll($roots).forEach(function(root){root.dispatchEvent(new CustomEvent('sx:block:update',{bubbles:true,detail:{shown:[]}}))});", View::POS_READY, 'sx-inserts');
+    }
+
+    private function logInsert(string $place, ?array $view, string $message, bool $isError = true): void
+    {
+        try {
+            $site = (int) (\Yii::$app->skeeks->site->id ?? 0);
+            if (!$this->isolated && \Yii::$app->cache->add([self::class, 'insert-log', $site, $place, $view['version'] ?? 0, $message], 1, 600)) {
+                $text = "$message. Вставка «{$place}», сайт $site, страница ".(\Yii::$app->request instanceof \yii\web\Request ? '/'.\Yii::$app->request->pathInfo : 'консоль');
+                $isError ? \Yii::error($text, self::LOG) : \Yii::warning($text, self::LOG);
+            }
+        } catch (\Throwable) {
+            // Журнал не должен ронять страницу.
+        }
+    }
+
+    /**
+     * Проверка вставки: законченный HTML, поля записи — только у той, что сделана для её источника.
+     *
+     * @param array<string, array{text: string, params: array<string, string>}> $drafts
+     * @return list<Issue>
+     */
+    public function checkInsert(string $sourceCode, array $parts, array $drafts = []): array
+    {
+        $issues = $this->checkWhole($parts, fn (string $source) => [$this->insertCheck($sourceCode, $parts, $source, $drafts)]);
+        $text = (string) ($parts['item'] ?? '');
+        if ($sourceCode !== '') {
+            // Чужая кнопка и ссылка вокруг готовой: то же, что у карточки.
+            try {
+                $check = $this->insertCheck($sourceCode, $parts, TemplateBlocks::extract($text, $this->mark)->source, $drafts);
+                array_push($issues, ...array_filter($this->elementIssues($text, $parts, $check, $this->source($sourceCode)->type(null, $this->plainContext())->name), fn (Issue $issue) => in_array($issue->code, ['element.button', 'element.nested'], true)));
+            } catch (TemplateError|BlockError) {
+                // Уже названа.
+            }
+        }
+        if ($sourceCode === '' && Pcre::match('~\{[{%][^}]*\bitem\s*[.\[]~', $text)) {
+            $issues[] = new Issue('insert.item', 'item бывает только у вставки, сделанной для записи: purpose=insert и source=product, её место — страница товара. Здесь есть page, section и site', 'item');
+        }
+
+        return $issues;
+    }
+
+    private function insertCheck(string $sourceCode, array $parts, string $source, array $drafts = []): CheckResult
+    {
+        $context = $this->plainContext();
+        $type = $sourceCode === '' ? null : $this->source($sourceCode)->type(null, $context);
+
+        return $this->checkEngine($parts, $drafts)->check(new Template('item', $source, ($type ? ['item' => $type] : []) + self::common()));
+    }
+
     /** Готовый HTML источника. Кеша здесь нет ни у него, ни у ошибки: то, что он выводит, у каждого посетителя своё. */
     private function showHtml(HtmlSourceInterface $source, string $type, array $params, SourceContext $context): BlockResult
     {
@@ -1870,7 +2129,8 @@ class SiteBlocks extends Component
                     $question = self::question($list->questions[$i], VisibleText::of($html), $context);
                     $question === null or $questions[md5(serialize($question))] = $question;
                 }
-                $items[] = self::marked($html, $list, $i);
+                // У вставки запись одна, и называет её сама страница: карточкой списка она не считается.
+                $items[] = $source instanceof InsertSource ? trim($html) : self::marked($html, $list, $i);
             }
             $inner = $facts['bare'] ? [''] : self::elementPlaces($itemBlocks->split(implode("\n", $items)), $host);
         } else {
@@ -2820,10 +3080,10 @@ class SiteBlocks extends Component
      */
     public function fragmentsOf(?string $sourceCode, array $parts, array $params = [], string $purpose = 'card'): array
     {
-        if ($purpose === 'page' || isset(PlaceStore::AREAS[$purpose])) {
+        if ($purpose === 'page' || $purpose === 'insert' || isset(PlaceStore::AREAS[$purpose])) {
             try {
                 $source = TemplateBlocks::extract((string) ($parts['item'] ?? ''), $this->mark)->source;
-                $check = $purpose === 'page' ? $this->pageChecks($parts, $source, [null], [], $sourceCode ?? 'content')[0] : $this->areaCheck($parts, $source);
+                $check = $purpose === 'page' ? $this->pageChecks($parts, $source, [null], [], $sourceCode ?? 'content')[0] : ($purpose === 'insert' ? $this->insertCheck((string) $sourceCode, $parts, $source) : $this->areaCheck($parts, $source));
                 if ($check->parsed) {
                     return $check->fragments;
                 }
@@ -2886,8 +3146,8 @@ class SiteBlocks extends Component
     /** Новая редакция опубликована: разобранное до неё больше не годится. */
     public function forgetTemplates(): void
     {
-        $this->engine = $this->areaEngine = $this->wrapperEngine = $this->fragments = null;
-        $this->pageEngines = [];
+        $this->engine = $this->areaEngine = $this->wrapperEngine = $this->fragments = $this->inserts = null;
+        $this->pageEngines = $this->insertSigns = [];
     }
 
     /** Описание источника: параметры и поля с подписями. */
@@ -3178,18 +3438,19 @@ class SiteBlocks extends Component
     private function pageScript(View $view, string $html): string
     {
         $pieces = $this->script->pieces();
+        $isOnce = $this->script->isOnce;
         $this->script = new PageScript;
         if (!$pieces) {
             return '';
         }
-        $text = function () use ($pieces): string {
+        $text = function () use ($pieces, $isOnce): string {
             $texts = [];
             foreach ($pieces as $piece) {
                 [$code, $ownerId, $versionId] = $piece;
                 $texts[$code] = isset($piece[3]) ? (string) CmsSiteSectionVersion::find()->select('js')->andWhere(['id' => $versionId, 'cms_site_section_id' => $ownerId])->scalar() : $this->views()->parts($ownerId, $versionId)['js'];
             }
 
-            return PageScript::compose($texts);
+            return PageScript::compose($texts, $isOnce ? array_column($pieces, 2, 0) : null);
         };
         if ($this->sandbox) {
             $text = $text();
@@ -3202,7 +3463,7 @@ class SiteBlocks extends Component
 
             return '';
         }
-        $name = 'page-'.substr(hash('sha256', serialize([(int) \Yii::$app->skeeks->site->id, $pieces, PageScript::compose(['x' => 'x'])])), 0, 32).'.js';
+        $name = 'page-'.substr(hash('sha256', serialize([(int) \Yii::$app->skeeks->site->id, $pieces, PageScript::compose(['x' => 'x'], $isOnce ? ['x' => 0] : null)])), 0, 32).'.js';
         $file = \Yii::getAlias($this->cssPath).'/'.$name;
         $about = (new BlockCache($this->cache(), 86400))->remember(['script', $name], [DataTags::site()], function () use ($text) {
             $text = $text();

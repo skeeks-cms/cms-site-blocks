@@ -62,7 +62,14 @@ final class PlaceKind implements ItemKind
         $place = $this->place($item);
         $draft = $this->draft($item);
 
-        return ['view' => self::code((int) $draft->cms_site_view_id, (bool) $draft->is_active), 'is_active' => (bool) $draft->is_active, 'published_view' => self::code((int) $place->cms_site_view_id, (bool) $place->is_active), 'revision' => self::draftRevision($item)];
+        return ['view' => self::code((int) $draft->cms_site_view_id, (bool) $draft->is_active), 'is_active' => (bool) $draft->is_active, 'published_view' => self::code((int) $place->cms_site_view_id, (bool) $place->is_active), 'revision' => self::draftRevision($item)]
+            + (PlaceStore::insertOf($place) === null ? [] : ['options' => $this->options($draft), 'published_options' => $place->is_active ? $this->options($place) : null]);
+    }
+
+    /** Порядок и условия вставки словами API. */
+    private function options(CmsSiteViewPlace|CmsSiteViewPlaceVersion $record): array
+    {
+        return \skeeks\siteblocks\services\InsertOptions::read(PlaceStore::optionsOf($record))->describe(\Yii::$app->get('siteBlocks')->insertPlaces(), $this->places->context())[0];
     }
 
     /** Состояние черновика: передаётся как revision со следующей правкой этого места в том же наборе. */
@@ -92,7 +99,7 @@ final class PlaceKind implements ItemKind
         $place = $this->place($item);
         $draft = $this->draft($item);
 
-        return $draft->is_active ? $place->is_active && (int) $place->cms_site_view_id === (int) $draft->cms_site_view_id : !$place->is_active;
+        return $draft->is_active ? $place->is_active && (int) $place->cms_site_view_id === (int) $draft->cms_site_view_id && PlaceStore::optionsOf($place) === PlaceStore::optionsOf($draft) : !$place->is_active;
     }
 
     public function author(CmsSiteChangeSetItem $item): string

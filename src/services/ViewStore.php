@@ -67,7 +67,11 @@ final class ViewStore
             throw new BlockError('view.code', 'Коды '.implode(' и ', SharedAssets::CODES).' заняты общими CSS и JS сайта');
         }
         $area = PlaceStore::AREAS[$purpose] ?? null;
-        if ($area === null && !in_array($purpose, ['fragment', 'shared'], true)) {
+        if ($purpose === 'insert') {
+            SiteBlocks::areInsertsEnabled() || throw new BlockError('inserts_off', 'Вставки в штатные страницы на этом сайте не включены. Ничего не изменено');
+            $sources = array_values(array_unique(array_filter(array_column($this->blocks->insertPlaces()?->insertPlaces() ?? throw new BlockError('place.insert', 'Мест для вставок на этом сайте нет: их даёт магазин. Обновите skeeks/cms-shop вместе с темой'), 'source'))));
+            $source === '' || in_array($source, $sources, true) || throw new BlockError('view.source', "У вставки нет source=$source: ".implode(', ', $sources).' — поля открытой записи в item, без source — только page, section и site');
+        } elseif ($area === null && !in_array($purpose, ['fragment', 'shared'], true)) {
             $this->blocks->source($source);
         } elseif ($source !== '') {
             throw new BlockError('view.source', $area === null ? 'У фрагмента нет источника данных' : "У шаблона «{$area}» нет источника данных: меню и контакты ставятся блоками");
@@ -158,6 +162,9 @@ final class ViewStore
         if ($view->purpose === 'page' && array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null])) {
             throw new BlockError('view.part', 'У страницы записи один текст — item, обёртки и пустого списка нет');
         }
+        if ($view->purpose === 'insert' && array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null])) {
+            throw new BlockError('view.part', 'У вставки один текст — item, обёртки и пустого списка нет');
+        }
         if (isset(PlaceStore::AREAS[$view->purpose]) && array_filter([$parts['wrapper'] ?? null, $parts['empty'] ?? null])) {
             throw new BlockError('view.part', 'У шапки и подвала один текст — item, обёртки и пустого списка нет');
         }
@@ -233,6 +240,9 @@ final class ViewStore
         }
         if (isset(PlaceStore::AREAS[$view->purpose])) {
             return $this->blocks->checkArea($view->purpose, $version->parts());
+        }
+        if ($view->purpose === 'insert') {
+            return $this->blocks->checkInsert($view->source, $version->parts());
         }
 
         $issues = $this->blocks->checkParts($view->source, $version->parts(), $params);
@@ -606,7 +616,7 @@ final class ViewStore
     /** @return list<string> */
     private function fragmentsOf(CmsSiteView $view, CmsSiteViewVersion $version): array
     {
-        return $this->blocks->fragmentsOf(in_array($view->purpose, ['card', 'page'], true) ? $view->source : null, $version->parts(), $version->fragmentParams(), $view->purpose);
+        return $this->blocks->fragmentsOf(in_array($view->purpose, ['card', 'page', 'insert'], true) ? $view->source : null, $version->parts(), $version->fragmentParams(), $view->purpose);
     }
 
     /**

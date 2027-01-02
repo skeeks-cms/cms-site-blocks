@@ -39,6 +39,13 @@ final class Examples
         'shop-header' => ['title' => 'Шапка магазина: логотип, поиск, телефон, меню, избранное, сравнение и корзина с числами и суммой; на телефоне — меню в панели', 'purpose' => 'header', 'views' => ['shop-menu' => 'menu', 'shop-phone' => 'contacts'], 'needs' => ['cart', 'favorites', 'compare']],
         'shop-footer' => ['title' => 'Подвал магазина и закреплённая панель с корзиной: снизу, слева или справа, отдельно для телефона и компьютера — место меняют одним классом', 'purpose' => 'footer', 'views' => ['shop-menu' => 'menu', 'shop-phone' => 'contacts'], 'needs' => ['cart', 'favorites', 'compare']],
     ];
+    /** Вставки в штатные страницы: source — чьи поля в item, place — с чем их ставят. */
+    private const INSERTS = [
+        'product-note' => ['title' => 'Под ценой товара: кнопка «Уточнить наличие», которая сама передаёт товар в заявку, и три преимущества. Окно с формой — образец form-window', 'source' => 'product', 'place' => ['place' => 'product-price', 'view' => 'product-note'],
+            'how' => 'Кнопка открывает окно заявки: оно должно стоять на сайте — cms_view_source_get с source=contacts и example=form-window. Название товара уходит в заявку из data-topic. Нет окна — замените адрес кнопки на телефон: href="tel:…". Тексты преимуществ — для примера, впишите свои.'],
+        'catalog-ad' => ['title' => 'Рекламная карточка среди товаров каталога', 'source' => '', 'place' => ['place' => 'catalog-ad', 'view' => 'catalog-ad', 'after' => 4, 'section' => 'КОД РАЗДЕЛА'],
+            'how' => 'Без section карточка стоит во всех разделах, подборках, у брендов и коллекций. Показана на первой странице списка; когда выбран фильтр, скрыта — with_filter=true показывает и тогда. Адрес и тексты — для примера, впишите свои.'],
+    ];
     /** Где ещё искать образец: помощник спрашивает о форме или меню, а шаблон стоит у другого источника. */
     private const NEAR = ['form' => ['form-window'], 'menu' => ['big-menu']];
     /** Что в файлах образца заменяет сайт: код формы и часовой пояс шаблону неизвестны. */
@@ -130,6 +137,21 @@ final class Examples
 
         return ['code' => $code] + $one($code) + ['also' => array_combine($others, array_map($one, $others)),
             'views' => array_combine(array_keys($views), array_map(fn ($name) => ['source' => $views[$name], 'parts' => self::parts($name, false)], array_keys($views)))];
+    }
+
+    /** @return array<string, string> код => что это */
+    public static function inserts(): array
+    {
+        return array_map(fn ($insert) => $insert['title'], self::INSERTS);
+    }
+
+    /** Вставка вместе с тем, как её поставить. */
+    public static function insert(string $code): array
+    {
+        $insert = self::INSERTS[$code] ?? throw new BlockError('example.unknown', "Образца «{$code}» нет, есть: ".implode(', ', array_keys(self::INSERTS)));
+
+        return ['example' => ['code' => $code, 'title' => $insert['title'], 'purpose' => 'insert'] + ($insert['source'] === '' ? [] : ['source' => $insert['source']]) + ['parts' => self::parts($code, false)],
+            'place_set' => $insert['place'], 'message' => 'Сохраните через cms_view_draft_save, потом поставьте: cms_view_place_set с параметрами из place_set; всё вместе — одним набором (change_set_id). '.$insert['how']];
     }
 
     /** Образец, готовый к публикации на этом сайте. */

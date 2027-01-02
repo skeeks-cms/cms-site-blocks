@@ -15,6 +15,7 @@ use yii\base\NotSupportedException;
  * @property int|null $cms_site_view_id
  * @property int $is_active
  * @property string $client
+ * @property string|null $options
  */
 class CmsSiteViewPlaceVersion extends ActiveRecord
 {
@@ -31,7 +32,7 @@ class CmsSiteViewPlaceVersion extends ActiveRecord
             ['is_active', 'boolean'],
             ['client', 'default', 'value' => ''],
             ['client', 'string', 'max' => 128],
-        ]);
+        ], $this->hasAttribute('options') ? [['options', 'string']] : []);
     }
 
     public function beforeSave($insert)

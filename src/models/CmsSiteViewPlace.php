@@ -12,6 +12,7 @@ use skeeks\cms\base\ActiveRecord;
  * @property int $scope_id
  * @property int $cms_site_view_id
  * @property int $is_active
+ * @property string|null $options настройки вставки, JSON (services\InsertOptions); у остальных мест null
  * @property int|null $current_version_id запись истории, которая действует; null — на сайте места ещё не было
  */
 class CmsSiteViewPlace extends ActiveRecord
@@ -31,7 +32,7 @@ class CmsSiteViewPlace extends ActiveRecord
             ['scope_type', 'default', 'value' => ''],
             ['scope_type', 'match', 'pattern' => '~^[a-z][a-z0-9_-]{0,15}$~D'],
             ['scope_id', 'default', 'value' => 0],
-        ]);
+        ], $this->hasAttribute('options') ? [['options', 'string']] : []); // код обновили раньше, чем применили миграцию
     }
 
     public function getCurrentVersion()

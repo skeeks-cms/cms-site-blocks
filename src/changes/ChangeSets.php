@@ -172,14 +172,15 @@ final class ChangeSets
      * @param array $key PlaceStore::pageKey(), blockKey(), areaKey() или listKey()
      * @param string|null $code шаблон; null — выключить
      * @param string $revision состояние места, которое читали: сайта или черновика этого набора
+     * @param string|null $options настройки вставки: InsertOptions::json(); null — место другое
      * @return array{set: CmsSiteChangeSet, item: CmsSiteChangeSetItem|null, changed: bool}
      */
-    public function putPlace(int $setId, array $key, ?string $code, string $revision): array
+    public function putPlace(int $setId, array $key, ?string $code, string $revision, ?string $options = null): array
     {
         $this->access->assert('cms.view.write', 'место шаблона');
         $item = null;
         $changed = false;
-        $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($key, $code, $revision, &$item, &$changed) {
+        $set = $this->change($setId, null, function (CmsSiteChangeSet $set) use ($key, $code, $revision, $options, &$item, &$changed) {
             $views = $this->blocks->views($this->siteId);
             $views->lock();
             $places = $views->places();
@@ -192,12 +193,12 @@ final class ChangeSets
             }
             $view = $code === null ? null : ($views->find($code) ?? throw new BlockError('view.unknown', 'На этом сайте нет шаблона «'.mb_substr(mb_scrub($code), 0, 64).'». Какие есть — cms_view_list'));
             $was = $item ? $this->kinds['view_place']->draft($item) : ($place && $place->is_active ? $place : null);
-            if ($view ? $was && $was->is_active && (int) $was->cms_site_view_id === (int) $view->id : !$was || !$was->is_active) {
+            if ($view ? $was && $was->is_active && (int) $was->cms_site_view_id === (int) $view->id && PlaceStore::optionsOf($was) === $options : !$was || !$was->is_active) {
                 return false;
             }
             // Сам шаблон может ждать публикации в этом же наборе: подходит ли он, решает проверка набора. А то, что не изменится, — отказ сразу.
             $view and $places->assertKind($key, $view);
-            [$place, $version] = $places->draft($key, (int) ($view?->id ?? $was->cms_site_view_id), $view !== null);
+            [$place, $version] = $places->draft($key, (int) ($view?->id ?? $was->cms_site_view_id), $view !== null, $view ? $options : PlaceStore::optionsOf($was));
             $item = $this->itemOf($set, 'view_place', PlaceKind::TYPE, (int) $place->id, '');
             if ($item->isNewRecord) {
                 $item->base_state = $this->kind($item)->state($item);
@@ -920,8 +921,10 @@ final class ChangeSets
                 $area = PlaceStore::areaOf($place);
                 $list = PlaceStore::listOf($place);
                 $page = PlaceStore::pageOf($place);
+                $insert = PlaceStore::insertOf($place);
                 if ($this->kind($item)->draft($item)->is_active) {
                     array_push($result, ...match (true) {
+                        $insert !== null => $views->places()->insertWarnings($insert),
                         $area !== null => $views->areaWarnings($area),
                         $list !== null => $views->places()->listWarnings($list),
                         $content !== null => $views->pageWarnings((string) $content),
@@ -933,6 +936,9 @@ final class ChangeSets
                 $view = $this->kind($item)->view($item);
                 foreach ($views->advice($view, $this->kind($item)->draft($item)) as $issue) {
                     $result[] = "«{$view->code}» — {$issue->message}";
+                }
+                if ($view->purpose === 'insert' && !array_filter($views->places()->all(), fn ($row) => $row['on'] && $row['view']['id'] === (int) $view->id)) {
+                    $result[] = "Вставка «{$view->code}» никуда не поставлена, поэтому на сайте её не будет: cms_view_place_set с её местом и этим же набором";
                 }
                 if (isset(PlaceStore::AREAS[$view->purpose]) && !array_filter($views->places()->all(), fn ($row) => $row['on'] && $row['view']['id'] === (int) $view->id)) {
                     $result[] = "«{$view->code}» никуда не назначен, поэтому на сайте его не будет: cms_view_place_set с place={$view->purpose} и этим же набором";

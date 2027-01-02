@@ -48,6 +48,8 @@ final class PlaceStore
         'section' => 'карточка раздела на страницах подразделов и главной'];
     /** Список один на весь сайт: своего раздела каталога у него нет, и карточку одному разделу не назначают. */
     private const WHOLE = ['brand' => 'Бренды выводит одна страница, раздела каталога у неё нет. Не указывайте section: карточка назначается всему сайту'];
+    /** Своё внутри штатной страницы: дальше — место из InsertPlaces, условие — номер шаблона. В одном месте вставок сколько угодно, шаблон — один раз. */
+    private const INSERT = 'insert.';
     /** Шапка и подвал: место называется так же, как назначение шаблона, условие — раздел вместе с подразделами. */
     public const AREAS = ['header' => 'шапка', 'footer' => 'подвал'];
 
@@ -140,6 +142,28 @@ final class PlaceStore
         return array_map(fn ($source) => self::LIST.$source, array_keys(self::LISTS));
     }
 
+    /** Вставка: место на штатной странице и шаблон, который в нём стоит. */
+    public function insertKey(string $place, CmsSiteView $view): array
+    {
+        $this->insertPlace($place);
+
+        return ['place' => self::INSERT.$place, 'scope_type' => 'view', 'scope_id' => (int) $view->id];
+    }
+
+    /** Описание места вставки: InsertPlaces::insertPlaces(). */
+    public function insertPlace(string $place): array
+    {
+        $places = $this->blocks->insertPlaces()?->insertPlaces() ?? throw new BlockError('place.insert', 'Мест для вставок на этом сайте нет: их даёт магазин. Обновите skeeks/cms-shop вместе с темой');
+
+        return $places[$place] ?? throw new BlockError('place.insert', "Места «{$place}» нет, есть: ".implode(', ', array_keys($places)));
+    }
+
+    /** Имя места вставки; null — это другое место. */
+    public static function insertOf(array|CmsSiteViewPlace $key): ?string
+    {
+        return str_starts_with($key['place'], self::INSERT) ? substr($key['place'], strlen(self::INSERT)) : null;
+    }
+
     /** Место шапки или подвала: всего сайта или раздела с подразделами. */
     public function areaKey(string $area, string|int|null $section = null): array
     {
@@ -174,6 +198,11 @@ final class PlaceStore
         $area = self::areaOf($key);
         $list = self::listOf($key);
         $page = self::pageOf($key);
+        if (($insert = self::insertOf($key)) !== null) {
+            $view = CmsSiteView::find()->select('code')->andWhere(['id' => (int) $key['scope_id']])->scalar();
+
+            return 'вставка «'.(\Yii::$app->get('siteBlocks')->insertPlaces()?->insertPlaces()[$insert]['title'] ?? $insert).'», шаблон '.($view ? "«{$view}»" : "#{$key['scope_id']} (удалён)");
+        }
         $title = match (true) {
             $page !== null => self::PAGES[$page][0] ?? "страницы «{$page}»",
             $area !== null => self::AREAS[$area].($key['scope_type'] === '' ? ' всего сайта' : ''),
@@ -245,26 +274,35 @@ final class PlaceStore
     {
         $version = $place->currentVersion;
         if ($place->is_active && (!$version || !$version->is_active || (int) $version->cms_site_view_id !== (int) $place->cms_site_view_id)) {
-            $place->current_version_id = $this->insert($place, (int) $place->cms_site_view_id, true, '')->id;
+            $place->current_version_id = $this->insert($place, (int) $place->cms_site_view_id, true, '', self::optionsOf($place))->id;
             $this->save($place);
         }
     }
 
-    private function insert(CmsSiteViewPlace $place, int $viewId, bool $active, ?string $client = null): CmsSiteViewPlaceVersion
+    private function insert(CmsSiteViewPlace $place, int $viewId, bool $active, ?string $client = null, ?string $options = null): CmsSiteViewPlaceVersion
     {
         $version = new CmsSiteViewPlaceVersion(['cms_site_view_place_id' => $place->id, 'cms_site_view_id' => $viewId, 'is_active' => (int) $active, 'client' => $client ?? $this->client,
             'version' => 1 + (int) CmsSiteViewPlaceVersion::find()->andWhere(['cms_site_view_place_id' => $place->id])->max('version')]);
+        // Столбца ещё нет — нет и вставок: остальным местам он не нужен.
+        $options === null or $version->options = $options;
         $this->save($version);
 
         return $version;
     }
 
+    /** Настройки вставки, какими они записаны; null — место другое. */
+    public static function optionsOf(CmsSiteViewPlace|CmsSiteViewPlaceVersion|null $record): ?string
+    {
+        return $record?->hasAttribute('options') ? $record->options : null;
+    }
+
     /**
      * Запись истории, которая ещё не действует. Нового места на сайте от этого не появляется.
      *
+     * @param string|null $options настройки вставки: InsertOptions::json()
      * @return array{0: CmsSiteViewPlace, 1: CmsSiteViewPlaceVersion}
      */
-    public function draft(array $key, int $viewId, bool $active): array
+    public function draft(array $key, int $viewId, bool $active, ?string $options = null): array
     {
         $place = $this->find($key);
         if (!$place) {
@@ -273,7 +311,7 @@ final class PlaceStore
         }
         $this->baseline($place);
 
-        return [$place, $this->insert($place, $viewId, $active)];
+        return [$place, $this->insert($place, $viewId, $active, null, $options)];
     }
 
     /** Действует эта запись истории; null — места на сайте будто не было. Только под замком шаблонов сайта. */
@@ -286,6 +324,7 @@ final class PlaceStore
         }
         $version?->cms_site_view_id and $place->cms_site_view_id = $version->cms_site_view_id;
         $place->is_active = (int) (bool) $version?->is_active;
+        $place->hasAttribute('options') and $place->options = $version?->options;
         $place->current_version_id = $version?->id;
         $this->save($place);
         $place->populateRelation('currentVersion', $version);
@@ -301,22 +340,23 @@ final class PlaceStore
      * @param CmsSiteView|null $view null — выключить: действует место раздела выше, затем общее, затем штатный вид
      * @param string|null $seen состояние, которое видел тот, кто меняет (revision()); null — не сверять
      * @param callable(string): void|null $guard отказывает тому, кому добавлять скрипт нельзя; получает скрипт, которого в этих местах не было
+     * @param string|null $options настройки вставки: InsertOptions::json(); null — место другое
      * @return bool false — так уже и было
      */
-    public function set(array $key, ?CmsSiteView $view, ?string $seen = null, ?callable $guard = null): bool
+    public function set(array $key, ?CmsSiteView $view, ?string $seen = null, ?callable $guard = null, ?string $options = null): bool
     {
-        return $this->views->inTurn(function () use ($key, $view, $seen, $guard) {
+        return $this->views->inTurn(function () use ($key, $view, $seen, $guard, $options) {
             $place = $this->find($key);
             if ($seen !== null && $seen !== self::revision($place)) {
                 throw new BlockError('place.stale', 'Место «'.self::title($key).'» изменили после того, как вы его прочитали: '.($place && self::revision($place) !== '' ? $this->author($place) : 'на сайте его ещё нет').'. Ничего не изменено: прочитайте cms_view_place_list заново');
             }
-            if ($view ? $place && $place->is_active && (int) $place->cms_site_view_id === (int) $view->id : !$place || !$place->is_active) {
+            if ($view ? $place && $place->is_active && (int) $place->cms_site_view_id === (int) $view->id && self::optionsOf($place) === $options : !$place || !$place->is_active) {
                 $view and $this->assertPlaceable($key, $view); // тот же шаблон мог перестать подходить
                 return false;
             }
             $view and $this->assertPlaceable($key, $view);
             $before = $guard ? $this->scripts([$key]) : [];
-            [$place, $version] = $this->draft($key, (int) ($view?->id ?? $place->cms_site_view_id), $view !== null);
+            [$place, $version] = $this->draft($key, (int) ($view?->id ?? $place->cms_site_view_id), $view !== null, $view ? $options : self::optionsOf($place));
             $this->point($place, (int) $version->id);
             $guard and $this->judge($before, $guard);
 
@@ -339,7 +379,13 @@ final class PlaceStore
         if ((int) $view->cms_site_id !== $this->siteId) {
             throw new BlockError('view.unknown', 'Шаблон принадлежит другому сайту');
         }
-        if ($content !== null) {
+        if (($insert = self::insertOf($key)) !== null) {
+            SiteBlocks::areInsertsEnabled() || throw new BlockError('inserts_off', 'Вставки в штатные страницы на этом сайте не включены. Ничего не изменено');
+            $about = $this->insertPlace($insert);
+            $view->purpose === 'insert' || throw new BlockError('view.purpose', "Шаблон «{$view->code}» сделан как {$view->purpose}, а здесь нужна вставка: purpose=insert");
+            $view->source === '' || $view->source === $about['source'] || throw new BlockError('view.source', "Вставка «{$view->code}» берёт поля записи (source={$view->source}), а у места «{$about['title']}» такой записи нет. Сделайте вставку без source: в ней есть page, section и site");
+            (int) $key['scope_id'] === (int) $view->id || throw new BlockError('view.source', 'Место принадлежит другой вставке');
+        } elseif ($content !== null) {
             SiteBlocks::arePagesEnabled() || throw new BlockError('pages_off', 'Свои страницы записей на этом сайте не включены. Ничего не изменено');
             $view->purpose === 'page' || throw new BlockError('view.purpose', "Шаблон «{$view->code}» — не страница записи");
             $view->source === 'content' || throw new BlockError('view.source', "Шаблон «{$view->code}» сделан для страниц источника {$view->source}, а место — для записей содержимого");
@@ -389,11 +435,12 @@ final class PlaceStore
      * @param array $where условие на место
      * @return list<array{id: int, place: string, scope_type: string, scope_id: int, on: bool, view: array{id: int, code: string, source: string, purpose: string, version: int, active: bool}}>
      */
-    private function rows(array $where, bool $all = false): array
+    private function rows(array $where, bool $all = false, bool $hasOptions = false): array
     {
         $query = (new Query)->select(['p.id', 'p.place', 'p.scope_type', 'p.scope_id', 'p.is_active', 'view_id' => 'v.id', 'v.code', 'v.source', 'v.purpose', 'v.current_version_id', 'view_active' => 'v.is_active'])->from(['p' => CmsSiteViewPlace::tableName()])
             ->andWhere(['p.cms_site_id' => $this->siteId])->andWhere($where)->orderBy(['p.place' => SORT_ASC, 'p.scope_type' => SORT_ASC, 'p.scope_id' => SORT_ASC]);
         $view = ['v' => CmsSiteView::tableName()];
+        $hasOptions and $query->addSelect(['p.options']);
         if (!$this->drafts) {
             $query->innerJoin($view, 'v.id = p.cms_site_view_id AND v.cms_site_id = p.cms_site_id');
             $all or $query->andWhere(['p.is_active' => 1]);
@@ -403,18 +450,40 @@ final class PlaceStore
             $versions = implode(',', array_map('intval', $this->drafts));
             $query->leftJoin(['d' => CmsSiteViewPlaceVersion::tableName()], "d.cms_site_view_place_id = p.id AND d.id IN ($versions)")
                 ->innerJoin($view, "v.id = IF(p.id IN ($drafted) AND d.id IS NOT NULL, d.cms_site_view_id, p.cms_site_view_id) AND v.cms_site_id = p.cms_site_id")
-                ->addSelect(['is_active' => new \yii\db\Expression("IF(p.id IN ($drafted), COALESCE(d.is_active, 0), p.is_active)")]);
+                ->addSelect(['is_active' => new \yii\db\Expression("IF(p.id IN ($drafted), COALESCE(d.is_active, 0), p.is_active)")] + ($hasOptions ? ['options' => new \yii\db\Expression("IF(p.id IN ($drafted), d.options, p.options)")] : []));
         }
         $result = [];
         foreach ($query->all(CmsSiteView::getDb()) as $row) {
             if ($all || $row['is_active']) {
-                $result[] = ['id' => (int) $row['id'], 'place' => $row['place'], 'scope_type' => $row['scope_type'], 'scope_id' => (int) $row['scope_id'], 'on' => (bool) $row['is_active'],
+                $result[] = ['id' => (int) $row['id'], 'place' => $row['place'], 'scope_type' => $row['scope_type'], 'scope_id' => (int) $row['scope_id'], 'on' => (bool) $row['is_active'], 'options' => $row['options'] ?? null,
                     'view' => ['id' => (int) $row['view_id'], 'code' => $row['code'], 'source' => $row['source'], 'purpose' => $row['purpose'], 'active' => (bool) $row['view_active'],
                         'version' => $this->views->versionOf(['id' => (int) $row['view_id'], 'current_version_id' => $row['current_version_id']])]];
             }
         }
 
         return $result;
+    }
+
+    /**
+     * Действующие вставки сайта по порядку показа. Один запрос на страницу, какие бы места на ней ни были.
+     *
+     * @return list<array{id: int, place: string, view: array, options: InsertOptions}>
+     */
+    public function inserts(): array
+    {
+        $result = [];
+        foreach ($this->rows(['like', 'p.place', self::INSERT.'%', false], false, true) as $row) {
+            $result[] = ['place' => self::insertOf($row), 'options' => InsertOptions::read($row['options'])] + $row;
+        }
+        usort($result, fn ($a, $b) => [$a['options']->order, $a['id']] <=> [$b['options']->order, $b['id']]);
+
+        return $result;
+    }
+
+    /** Есть ли у сайта хоть одна вставка. Помнится так же, как о шапке. */
+    public static function hasInserts(int $siteId, CacheInterface $store): bool
+    {
+        return self::has('inserts', null, $siteId, $store);
     }
 
     /** @return list<array> все места сайта, и выключенные; то, что готовит только набор, — нет */
@@ -497,8 +566,8 @@ final class PlaceStore
         return self::has('lists', self::lists(), $siteId, $store);
     }
 
-    /** @param list<string> $places */
-    private static function has(string $kind, array $places, int $siteId, CacheInterface $store): bool
+    /** @param list<string>|null $places null — вставки: имена их мест знает не этот пакет */
+    private static function has(string $kind, ?array $places, int $siteId, CacheInterface $store): bool
     {
         $cache = new BlockCache($store, 600);
         $key = ["has-$kind", $siteId];
@@ -507,7 +576,7 @@ final class PlaceStore
             $dependency = $cache->depend([DataTags::views($siteId)]);
             try {
                 // С основного сервера, как общие CSS и JS: отставшая реплика отдала бы прежнее, а кеш держал бы его.
-                $value = CmsSiteView::getDb()->useMaster(fn ($db) => (new Query)->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $siteId, 'place' => $places, 'is_active' => 1])->exists($db)) ? 'yes' : 'no';
+                $value = CmsSiteView::getDb()->useMaster(fn ($db) => (new Query)->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $siteId, 'is_active' => 1])->andWhere($places === null ? ['like', 'place', self::INSERT.'%', false] : ['place' => $places])->exists($db)) ? 'yes' : 'no';
             } catch (\yii\db\Exception) {
                 return false; // код обновили раньше, чем применили миграцию
             }
@@ -635,12 +704,15 @@ final class PlaceStore
     {
         $custom = [];
         $result = [];
+        $inserts = null;
         foreach ([...(new Query)->select(['place', 'scope_type', 'scope_id'])->from(CmsSiteViewPlace::tableName())->andWhere(['cms_site_id' => $this->siteId])->all(CmsSiteView::getDb()), ...$also] as $key) {
             $content = self::contentOf($key);
             $area = self::areaOf($key);
             $list = self::listOf($key);
             $page = self::pageOf($key);
-            if ($page !== null) {
+            if (self::insertOf($key) !== null) {
+                $code = ($inserts ??= array_column(array_filter($this->rows(['like', 'p.place', self::INSERT.'%', false]), fn ($row) => $row['view']['active'] && $row['view']['version']), 'view', 'scope_id'))[$key['scope_id']]['code'] ?? null;
+            } elseif ($page !== null) {
                 $view = $this->recordPageFor($page, (int) $key['scope_id']);
                 $code = $view && $view['active'] && $view['version'] ? $view['code'] : null;
             } elseif ($content !== null || $area !== null || $list !== null) {
@@ -720,7 +792,29 @@ final class PlaceStore
             }
         }
 
+        foreach ($this->inserts() as $row) {
+            if ($why = $this->whyInsertIdle($row)) {
+                $result[$row['id']] = "вставка «{$row['view']['code']}» ({$row['place']}): $why, на странице её нет";
+            }
+        }
+
         return $result;
+    }
+
+    private function whyInsertIdle(array $row): ?string
+    {
+        $view = $row['view'];
+        $places = $this->blocks->insertPlaces();
+        $about = $places?->insertPlaces()[$row['place']] ?? null;
+
+        return match (true) {
+            !SiteBlocks::areInsertsEnabled() => 'вставки на этом сайте не включены',
+            !$about => 'такого места у установленного магазина нет',
+            $view['purpose'] !== 'insert' || $view['source'] !== '' && $view['source'] !== $about['source'] => 'шаблон этому месту не подходит',
+            !$view['active'] => 'шаблон выключен',
+            !$view['version'] => 'шаблон не опубликован',
+            default => $row['options']->describe($places, $this->context())[1] ?? $this->insertEffect($row['place'])['off'],
+        };
     }
 
     private function whyIdle(array $row): ?string
@@ -814,7 +908,7 @@ final class PlaceStore
         return $this->blocks->pageSource((string) self::pageOf($key))?->pageWarnings(null, $record, $this->theme(), $this->context()) ?? [self::noPages((string) self::pageOf($key))];
     }
 
-    private function context(): SourceContext
+    public function context(): SourceContext
     {
         return new SourceContext(CmsSite::findOne($this->siteId), new BlockCache(new \yii\caching\ArrayCache, 60));
     }
@@ -883,6 +977,24 @@ final class PlaceStore
             return $owner instanceof RecordSource ? $owner->listWarnings($this->theme()) : ['off' => 'установленный магазин своих карточек в списках ещё не умеет, обновите его вместе с темой', 'partly' => []];
         } catch (\Throwable $error) {
             return ['off' => null, 'partly' => ['Не удалось узнать, чем сайт выводит списки: назначенный шаблон может не подействовать']];
+        }
+    }
+
+    /** Почему вставка может не показаться, хотя место верное: какие страницы выводит файл проекта. @return list<string> */
+    public function insertWarnings(string $place): array
+    {
+        $effect = $this->insertEffect($place);
+
+        return $effect['off'] !== null ? ["Вставка не покажется: {$effect['off']}"] : $effect['partly'];
+    }
+
+    /** @return array{off: string|null, partly: list<string>} */
+    private function insertEffect(string $place): array
+    {
+        try {
+            return $this->blocks->insertPlaces()?->insertWarnings($place, $this->theme()) ?? ['off' => 'мест для вставок на этом сайте нет', 'partly' => []];
+        } catch (\Throwable $error) {
+            return ['off' => null, 'partly' => ['Не удалось узнать, чем сайт выводит страницу: вставка может не показаться']];
         }
     }
 
