@@ -3163,8 +3163,9 @@ class SiteBlocks extends Component
         }
         $fields = function (Type $type, string $path = 'item') use (&$fields): array {
             $result = [];
-            foreach ($type->fields() as $name => $field) {
-                $result["$path.$name"] = trim($field->label().($field->kind === 'list' ? ' из: '.$field->item->label() : '').(($field->item ?? $field)->link ? ', связь' : '').($field->title === '' ? '' : ' — '.$field->title).($field->example === '' ? '' : ", например: {$field->example}"));
+            foreach ($type->names() as $name => $title) {
+                $field = $type->fields()[$name];
+                $result["$path.$name"] = trim($field->label().($field->kind === 'list' ? ' из: '.$field->item->label() : '').(($field->item ?? $field)->link ? ', связь' : '').($title === '' ? '' : ' — '.$title).($field->example === '' ? '' : ", например: {$field->example}"));
                 $inner = $field->kind === 'list' ? $field->item : $field;
                 // Вложенные разделы и пункты меню повторяют те же поля, а связанная запись — поля своего источника.
                 if ($inner->isRecord() && !$inner->link && !($field->kind === 'list' && $inner->name === $type->name)) {

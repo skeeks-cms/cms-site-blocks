@@ -431,7 +431,7 @@ final class FieldChecker
             } else {
                 $fields = $type->isRecord() ? $type->fields() : [];
                 if (!isset($fields[$name])) {
-                    $this->issue('field.unknown', $fields ? "У «{$shown}» нет поля «{$name}», есть: ".implode(', ', array_keys($fields)).self::hint($type, strtolower((string) $name)) : "«{$shown}» — {$type->label()}, полей у него нет");
+                    $this->issue('field.unknown', $fields ? "У «{$shown}» нет поля «{$name}», есть: ".implode(', ', array_keys($type->names())).self::hint($type, strtolower((string) $name)) : "«{$shown}» — {$type->label()}, полей у него нет");
 
                     return $nothing;
                 }

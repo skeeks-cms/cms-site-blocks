@@ -152,7 +152,7 @@ final class ListParts
             return [null, ['part.source', "Часть «{$name}» работает с источниками ".($name === 'map' ? 'content, section и contacts' : 'content и section')]];
         }
         $fields = $properties->ofKinds($name === 'map' ? ['point'] : self::CHOICES);
-        $list = $fields ? 'есть: '.implode(', ', array_keys($fields)) : ($name === 'map' ? 'а поля с точкой («Yandex карта») нет ни одного: его создают в дополнительных полях' : 'а подходящих полей нет');
+        $list = ($named = array_intersect_key($fields, $properties->listed())) ? 'есть: '.implode(', ', array_keys($named)) : ($name === 'map' ? 'а поля с точкой («Yandex карта») нет ни одного: его создают в дополнительных полях' : 'а подходящих полей нет');
         if ($code !== null) {
             return isset($fields[$code]) ? [$code, null] : [null, ['part.field', $properties->about($code)
                 ? "Часть «{$name}»: поле «{$code}» другого вида, нужн".($name === 'map' ? 'а точка на карте' : 'ы строка, список, запись или раздел').", $list" : "Часть «{$name}»: поля «{$code}» нет, $list"]];

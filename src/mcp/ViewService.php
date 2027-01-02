@@ -105,7 +105,8 @@ final class ViewService extends Service
             $functions[$name] = ['input' => $input, 'output' => $output === '=' ? $input : $output, 'arguments' => $required, 'optional' => $optional] + ($name === 'date' ? ['example' => '{{ item.date | date: "%d.%m.%Y" }} — 05.03.2027, "%-d %B %Y" — 5 марта 2027'] : []);
         }
 
-        return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? []) + [
+        return ['source' => $code] + $this->blocks()->describe($code, $this->map($arguments, 'with') ?? [])
+            + (in_array($code, ['section', 'menu'], true) ? ['fields_message' => 'Дополнительные поля (props) — тех типов разделов, какие на этом сайте уже есть. Поля другого типа — cms_tree_type_property_list: в шаблоне они работают так же, item.props.<код>.'] : []) + [
             'common' => [...self::COMMON, 'loop.index', 'loop.first', 'loop.last', 'loop.count'],
             'wrapper' => ['items' => 'элементы', 'count' => 'сколько выведено', 'total' => 'сколько подходит всего, без limit и skip; обёртка с одним числом, без items, записей не загружает'],
             'tags' => ['if', 'unless', 'case', 'for', 'tablerow', 'break', 'continue', 'assign', 'render', 'raw', 'comment'],

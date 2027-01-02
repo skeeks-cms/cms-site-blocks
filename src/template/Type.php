@@ -22,6 +22,8 @@ final class Type
         public readonly string $example = '',
         /** @var array<string, string> чего здесь нет => что взять вместо; '' — что сказать, если значение пробуют пересчитать */
         public readonly array $hints = [],
+        /** какие из полей называть в ответах; null — все */
+        private readonly ?\Closure $listed = null,
     ) {
         $this->fields = $fields;
     }
@@ -59,18 +61,34 @@ final class Type
 
     public function optional(): self
     {
-        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, true, $this->title, $this->example, $this->hints);
+        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, true, $this->title, $this->example, $this->hints, $this->listed);
     }
 
     public function about(string $title, string $example = ''): self
     {
-        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, $this->optional, $title, $example, $this->hints);
+        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, $this->optional, $title, $example, $this->hints, $this->listed);
     }
 
     /** Подсказки к ошибкам шаблона: автор ищет поле под другим именем или считает готовое. @param array<string, string> $hints */
     public function hints(array $hints): self
     {
-        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, $this->optional, $this->title, $this->example, $hints);
+        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, $this->optional, $this->title, $this->example, $hints, $this->listed);
+    }
+
+    /**
+     * Поля, которые называют в описании и в ошибках. Проверка шаблонов видит все: поле, которое здесь не названо, в прежнем шаблоне работает по-прежнему.
+     *
+     * @param \Closure(): array<string, string> $listed имя => подпись
+     */
+    public function listed(\Closure $listed): self
+    {
+        return new self($this->kind, $this->name, $this->fields, $this->item, $this->link, $this->optional, $this->title, $this->example, $this->hints, $listed);
+    }
+
+    /** @return array<string, string> имена полей, которые можно назвать в ответе, и их подписи */
+    public function names(): array
+    {
+        return $this->listed ? array_intersect_key(($this->listed)(), $this->fields()) : array_map(fn (Type $field) => $field->title, $this->fields());
     }
 
     /** @return array<string, Type> */

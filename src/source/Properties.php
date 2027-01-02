@@ -34,6 +34,8 @@ final class Properties
         private readonly string $valueTable,
         private readonly string $enumTable,
         private readonly array $fields,
+        /** поля, которые на этом сайте есть к чему отнести: код => название; null — все */
+        private readonly ?\Closure $own = null,
     ) {}
 
     /** Поля вида содержимого, а без него — все поля записей этого сайта. */
@@ -41,7 +43,13 @@ final class Properties
     {
         $fields = $context->cache->remember(['props', $siteId, (int) $contentId, MoreLinks::names()], [DataTags::schema()], fn () => self::contentFields($siteId, $contentId));
 
-        return new self('{{%cms_content_element_property}}', '{{%cms_content_property_enum}}', $fields);
+        // Вид не назван — поля берутся у всех видов установки. Называем только поля тех, чьи записи на этом сайте есть.
+        $own = $contentId !== null ? null : fn () => $context->cache->remember(['props-own', $siteId], [DataTags::schema(), DataTags::contents($siteId)], fn () => self::titles((new Query)->select(['p.code', 'p.name'])
+            ->from(['p' => '{{%cms_content_property}}'])->innerJoin(['l' => '{{%cms_content_property2content}}'], 'l.cms_content_property_id = p.id')->andWhere(['p.is_active' => 1])->andWhere(['or', ['p.cms_site_id' => null], ['p.cms_site_id' => $siteId]])
+            ->andWhere(['l.cms_content_id' => (new Query)->select('content_id')->distinct()->from('{{%cms_content_element}}')->where(['cms_site_id' => $siteId])])
+            ->orderBy(['p.cms_site_id' => SORT_DESC, 'p.priority' => SORT_ASC, 'p.id' => SORT_ASC])->all(\Yii::$app->db)));
+
+        return new self('{{%cms_content_element_property}}', '{{%cms_content_property_enum}}', $fields, $own);
     }
 
     private static function contentFields(int $siteId, ?int $contentId): array
@@ -64,7 +72,31 @@ final class Properties
         $fields = $context->cache->remember(['tree-props', MoreLinks::names()], [DataTags::schema()], fn () => self::fields((new Query)->select(['id', 'code', 'name', 'property_type', 'component', 'component_settings', 'is_multiple'])->from('{{%cms_tree_type_property}}')
             ->andWhere(['is_active' => 1])->orderBy(['priority' => SORT_ASC, 'id' => SORT_ASC])->all(\Yii::$app->db), true));
 
-        return new self('{{%cms_tree_property}}', '{{%cms_tree_type_property_enum}}', $fields);
+        // У типов разделов сайта-владельца нет: называем поля тех типов, какие есть у разделов этого сайта, выключенных тоже.
+        $siteId = (int) $context->site->id;
+        $own = fn () => $context->cache->remember(['tree-props-own', $siteId], [DataTags::schema(), DataTags::tree($siteId)], fn () => self::titles((new Query)->select(['p.code', 'p.name'])
+            ->from(['p' => '{{%cms_tree_type_property}}'])->innerJoin(['l' => '{{%cms_tree_type_property2type}}'], 'l.cms_tree_type_property_id = p.id')->andWhere(['p.is_active' => 1])
+            ->andWhere(['l.cms_tree_type_id' => (new Query)->select('tree_type_id')->distinct()->from('{{%cms_tree}}')->where(['cms_site_id' => $siteId])->andWhere(['not', ['tree_type_id' => null]])])
+            ->orderBy(['p.priority' => SORT_ASC, 'p.id' => SORT_ASC])->all(\Yii::$app->db)));
+
+        return new self('{{%cms_tree_property}}', '{{%cms_tree_type_property_enum}}', $fields, $own);
+    }
+
+    /** Первое по порядку название каждого кода. @return array<string, string> */
+    private static function titles(array $rows): array
+    {
+        $titles = [];
+        foreach ($rows as $row) {
+            $titles[(string) $row['code']] ??= (string) $row['name'];
+        }
+
+        return $titles;
+    }
+
+    /** Поля, которые можно назвать в ответе: код => название. Отбирать и выводить можно по любому. @return array<string, string> */
+    public function listed(): array
+    {
+        return $this->own ? array_intersect_key(($this->own)(), $this->fields) : array_map(fn ($field) => $field['name'], $this->fields);
     }
 
     private static function fields(array $rows, bool $together): array
@@ -172,7 +204,9 @@ final class Properties
             $types[$code] = ($field['multiple'] ? Type::list($type) : $type)->about($field['name']);
         }
 
-        return Type::object('props', $types)->about('Дополнительные поля');
+        $type = Type::object('props', $types)->about('Дополнительные поля');
+
+        return $this->own ? $type->listed(fn () => $this->listed()) : $type;
     }
 
     /** @return array<int, array<string, mixed>> запись => код => значение */
@@ -348,7 +382,7 @@ final class Properties
      */
     public function assertSame(string $name, ?self $open): void
     {
-        [$code, $field] = $this->field($name) ?? throw new BlockError('param.filter', "Поля $name для отбора нет, есть: ".implode(', ', array_keys($this->fields)));
+        [$code, $field] = $this->field($name) ?? throw new BlockError('param.filter', "Поля $name для отбора нет, есть: ".implode(', ', array_keys($this->listed())));
         if (!in_array($field['kind'], ['string', 'number', 'enum', 'bool', ...self::LINKS], true)) {
             throw new BlockError('param.filter', "По полю $code отбирать нельзя");
         }
@@ -435,7 +469,7 @@ final class Properties
     {
         $codes = array_values(array_filter(array_keys($this->fields), fn ($code) => strcasecmp($code, $name) === 0));
         if (count($codes) !== 1) {
-            throw new BlockError('param.filter', $codes ? "Полей с кодом $name несколько: они различаются только регистром" : "Поля $name для отбора нет, есть: ".implode(', ', array_keys($this->fields)));
+            throw new BlockError('param.filter', $codes ? "Полей с кодом $name несколько: они различаются только регистром" : "Поля $name для отбора нет, есть: ".implode(', ', array_keys($this->listed())));
         }
         $field = $this->fields[$codes[0]];
         if (isset($values['same'])) {
