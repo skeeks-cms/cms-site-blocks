@@ -233,7 +233,7 @@ final class ChangeSetService extends Service
             }
         }
         // Страницы без раздела — после остальных.
-        $links = [...array_values(array_map(fn ($page) => ['title' => (string) $page->name, 'url' => PreviewLink::sign($set, (string) $page->getUrl(true), $moment)] + ($page->active === 'Y' ? [] : ['warning' => 'Страница выключена: посетителю она не открывается, запись не откроется и здесь']), $pages)), ...$links];
+        $links = [...array_values(array_map(fn ($page) => ['title' => (string) $page->name, 'url' => PreviewLink::sign($set, (string) $page->getUrl(true), $moment)] + ($page->active === 'Y' ? [] : ['warning' => $page instanceof \skeeks\cms\models\CmsTree ? 'Раздел выключен: его нет в меню, списках и карте сайта, но по прямому адресу он открывается' : 'Запись выключена: посетителю она не открывается, не откроется и здесь']), $pages)), ...$links];
 
         $scripts = $sets->hasNewScripts($set);
         $warnings = $sets->assetWarnings($set);

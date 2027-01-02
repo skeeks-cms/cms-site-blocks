@@ -10,6 +10,10 @@ $SI = 'shop:blocks/ShopInserts.php';
 $PI = 'shop:helpers/PageInserts.php';
 
 return [
+    'вставки: о подборках не сказано' => [$PL, "(\$shown['with_filter'] ?? null) === false ?", 'false ?', 'inserts', 'inserts.partial'],
+    'вставки: о подборках сказано зря' => [$PL, "(\$shown['with_filter'] ?? null) === false ?", "isset(\$shown['with_filter']) ?", 'inserts', 'inserts.partial'],
+    'вставки: без миграции — сбой вместо отказа' => [$PS, "if (!(new CmsSiteViewPlace)->hasAttribute('options')) {", 'if (false) {', 'inserts', 'inserts.update'],
+    'просмотр: о выключенном разделе неправда' => ['mcp/ChangeSetService.php', '$page instanceof \\skeeks\\cms\\models\\CmsTree ?', 'false ?', 'inserts', 'inserts.disabled'],
     'вставки: сайт без них платит' => [$SB, 'return $has ? \\Yii::$app->get(', 'return true ? \\Yii::$app->get(', 'inserts', 'inserts.none'],
     'вставки: порядок забыт' => [$PS, "usort(\$result, fn (\$a, \$b) => [\$a['options']->order, \$a['id']] <=> [\$b['options']->order, \$b['id']]);", '', 'inserts', 'inserts.order'],
     'вставки: повтор пишет историю' => [$PS, ' && self::optionsOf($place) === $options : !$place', ' && $options === null : !$place', 'inserts', 'inserts.order'],

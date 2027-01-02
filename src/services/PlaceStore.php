@@ -146,6 +146,9 @@ final class PlaceStore
     public function insertKey(string $place, CmsSiteView $view): array
     {
         $this->insertPlace($place);
+        if (!(new CmsSiteViewPlace)->hasAttribute('options')) {
+            throw new BlockError('place.insert', 'Вставок пока нет: обновление базы для них не выполнено. Примените миграции пакета skeeks/cms-site-blocks');
+        }
 
         return ['place' => self::INSERT.$place, 'scope_type' => 'view', 'scope_id' => (int) $view->id];
     }

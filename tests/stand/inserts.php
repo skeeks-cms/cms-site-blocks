@@ -139,7 +139,10 @@ test('inserts.when', function () use ($save, $put, $seen, $color, $brands) {
 });
 test('inserts.partial', function () use ($save, $put, $row) {
     $save('p', '<b>да</b>');
-    $put('catalog-ad', 'p', ['after' => 4, 'section' => 'svet', 'when' => ['until' => '2099-01-01']]);
+    $said = $put('catalog-ad', 'p', ['after' => 4, 'section' => 'svet', 'when' => ['until' => '2099-01-01']])['message'];
+    ok(str_contains($said, 'на подборках') && str_contains($said, 'with_filter=true'), "о фильтре и подборках сказано сразу: $said");
+    ok(!str_contains($put('catalog-ad', 'p', ['with_filter' => true])['message'], 'подборках'), 'включено — говорить не о чем');
+    $put('catalog-ad', 'p', ['with_filter' => false]);
     $put('catalog-ad', 'p', ['order' => 7]);
     $now = $row('p');
     same([7, 4, false, 'catalog/svet', '2099-01-01 00:00'], [$now['order'], $now['after'], $now['with_filter'], $now['section'], ((array) $now['when'])['until'] ?? null], 'чего нет в вызове, остаётся');
@@ -313,6 +316,35 @@ test('inserts.refuse', function () use ($save, $put, $color) {
     denied('Вставки: product-price', fn () => call('cms_view_place_set', ['place' => 'under-price', 'view' => 'r']));
     view('r-card', 'product', ['item' => '<b>{{ item.name }}</b>']);
     denied('сделан как card', fn () => $put('product-price', 'r-card'));
+});
+test('inserts.update', function () use ($save, $put, $db) {
+    $save('u', '<b>да</b>');
+    $schema = $db->getTableSchema('{{%cms_site_view_place}}');
+    $columns = $schema->columns;
+    try {
+        unset($schema->columns['options']); // код уже новый, миграция ещё не применена
+        denied('Примените миграции', fn () => $put('product-price', 'u'));
+    } finally {
+        $schema->columns = $columns;
+    }
+    same('published', $put('product-price', 'u')['state']);
+});
+test('inserts.disabled', function () use ($save, $put, $db, $site, $ids) {
+    $save('dis', '<b>да</b>');
+    $set = newSet('Выключенное');
+    $put('catalog-top', 'dis', [], $set);
+    $tree = (int) $db->createCommand("SELECT id FROM {{%cms_tree}} WHERE cms_site_id = $site AND dir = 'catalog/svet'")->queryScalar();
+    $said = fn (string $object, int $id) => call('cms_change_set_preview', ['change_set_id' => $set, 'object' => $object, 'id' => $id])['links'][0]['warning'] ?? '';
+    same('', $said('cms_tree', $tree));
+    try {
+        $db->createCommand("UPDATE {{%cms_tree}} SET active = 'N' WHERE id = $tree")->execute();
+        $db->createCommand("UPDATE {{%cms_content_element}} SET active = 'N' WHERE id = {$ids['a']}")->execute();
+        ok(str_contains($said('cms_tree', $tree), 'по прямому адресу он открывается'), 'раздел: '.$said('cms_tree', $tree));
+        ok(str_contains($said('cms_content_element', (int) $ids['a']), 'не открывается'), 'запись: '.$said('cms_content_element', (int) $ids['a']));
+    } finally {
+        $db->createCommand("UPDATE {{%cms_tree}} SET active = 'Y' WHERE id = $tree")->execute();
+        $db->createCommand("UPDATE {{%cms_content_element}} SET active = 'Y' WHERE id = {$ids['a']}")->execute();
+    }
 });
 test('inserts.set', function () use ($save, $put, $seen, $revision, $row, $db, $site) {
     $save('s1', '<b>было</b>'); $put('product-price', 's1', ['order' => 3, 'when' => ['stock' => 'in_stock']]);

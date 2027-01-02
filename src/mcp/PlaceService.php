@@ -145,6 +145,8 @@ final class PlaceService extends Service
         $setId = $this->number($arguments, 'change_set_id');
         $options = $isInsert && $code !== null ? $this->insertOptions($arguments, $places, $key, $setId) : null;
         $shown = $options === null ? [] : $this->options($places, $options);
+        // О подборках не догадаться: выбор одного значения фильтра ведёт именно на них.
+        $note = $code !== null && ($shown['with_filter'] ?? null) === false ? ' Там, где посетитель выбрал фильтр, и на подборках (раздел и бренд, раздел и значение поля) этой карточки не будет: её включает там with_filter=true.' : '';
         $check = $arguments['check'] ?? false;
         if ($setId !== null) {
             if ($check) {
@@ -156,7 +158,7 @@ final class PlaceService extends Service
 
             return ['state' => 'draft', 'changed' => $result['changed'], 'title' => PlaceStore::title($key), 'view' => $code] + $shown + ['revision' => $result['item'] ? \skeeks\siteblocks\changes\PlaceKind::draftRevision($result['item']) : $revision, 'change_set' => ChangeSetService::brief($set)]
                 + $this->effect($this->blocks(), $sets->after($set), $set) + self::warn($code === null ? [] : $this->warnings($sets->after($set)->views()->places(), $key))
-                + ['message' => $result['changed'] ? 'Изменён черновик набора, сайт прежний. Проверить — cms_change_set_validate, посмотреть на страницах — cms_change_set_preview.' : 'Так и есть, ничего не изменено.'];
+                + ['message' => ($result['changed'] ? 'Изменён черновик набора, сайт прежний. Проверить — cms_change_set_validate, посмотреть на страницах — cms_change_set_preview.' : 'Так и есть, ничего не изменено.').$note];
         }
         $view = $code === null ? null : ($this->blocks()->views()->find($code) ?? throw self::viewUnknown($code));
         // Посчитать «после» можно только до правки: черновиком, который тут же отменяется.
@@ -188,7 +190,7 @@ final class PlaceService extends Service
                 PlaceStore::listOf($key) !== null && $code !== null => 'Видно на сайте сразу: это карточка во всех списках, какие выводит тема'.($key['scope_id'] ? ' в этом разделе' : '').'. Из шаблона взята часть item с её CSS и фрагментами; сетка, число колонок, фильтр и подгрузка — темы, обёртка и скрипт шаблона не участвуют. Вернуть карточку темы — is_active=false с revision из этого ответа.',
                 $isInsert => $code === null ? 'Вставки на сайте больше нет.' : 'Видно на сайте сразу. Убрать — тот же place и view с is_active=false и revision из этого ответа.',
                 default => 'Видно на сайте сразу. Вернуть — назначить прежний шаблон или выключить место с revision из этого ответа.',
-            }];
+            }.$note];
     }
 
     private function key(array $arguments, PlaceStore $places): array
